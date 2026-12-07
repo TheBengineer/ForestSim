@@ -25,6 +25,31 @@ they differ. Existing scenes (`forest`, `grid`) are references only.
 Rendering: the overview paints each stand polygon in a colour for its cover type and age class;
 a tract view shows stand outlines and canopy texture; the stand view draws trees.
 
+## Rendering: a satellite view of New England
+
+The overview should read as a satellite image of New England: a top-down view with hillshaded
+relief, forest canopy that looks like canopy, water, roads and clearings. Not a flat colour map.
+
+- **Hillshade.** Shade each raster cell from its slope and aspect (standard sun angle, a low
+  northwest sun, as in aerial photographs). Relief shows the Green Mountain spine and the valleys.
+- **Canopy texture.** Each stand gets a texture from its cover type: conifer (hemlock, spruce,
+  fir) dark and fine-grained; northern hardwood mixed and textured; birch and young regrowth
+  lighter and brighter. Texture is per pixel, from noise scaled to the crown size, so it does
+  not repeat in blocks.
+- **Stand edges.** Edges show as a soft tone change, not hard polygon outlines, as in imagery.
+  Recent cuts show as bright clearings with slash and skid trails; roads show as pale lines.
+- **Water.** Lakes, rivers and the sea in blue with a soft specular tint. Wetlands darker and
+  mottled.
+- **Seasons.** The palette moves with the season in stage 7: green in summer, yellow-orange in
+  autumn, grey-brown in winter with snow on the high ground.
+
+Resolution note: the raster stays at about 100 m for simulation, but the view is drawn per screen
+pixel from the stand map and the textures, so it stays sharp at zoom. Imagery is not drawn from
+cells, so a 100 m raster does not show as blocks.
+
+Decision for the user: how much of the island should fit on screen at once (about 1/4, or the
+whole island with the tract zoom)?
+
 ## Decisions for the user
 
 1. **Island size and cell size.** Proposed: 100 m raster, about 160 x 100 km island.

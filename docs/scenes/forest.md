@@ -4,6 +4,41 @@
 (3 minutes) and a management phase (3 minutes). Simulated time runs at 4 years per second in both
 phases, so growth covers about 720 years and management about 720 more.
 
+## Run and build
+
+```bash
+make -C tron RAYLIB=$HOME/.local
+./tron/tron_web --scene forest --windowed --size 1280x720 --seed N
+./tron/tron_web --scene forest --windowed --size 1280x720 --seed N --shot FILE --shot-after 60
+```
+
+- `--seed N` makes the land, rivers, fires and crew choices repeatable. `forest_init` reseeds the
+  xorshift RNG from the seed.
+- `--shot-after N` saves a frame after N seconds. Use 60 for the growth phase and 240 for
+  management, and give `timeout` more than that.
+- Build flags are `-O2 -Wall -Wextra -std=c11`. The file compiles with no warnings.
+
+## Scene interface
+
+`scene_forest` is `const Scene { "forest", SCENE_SECS, forest_init, forest_update, draw_forest, forest_hud }`,
+from `tron/scene.h`:
+
+- `forest_init(seed)`: generates the land, rivers and first trees, resets state, and logs the seed.
+- `forest_update(dt)`: advances scene time, switches to management at `GROW_SECS` (once), runs
+  the yearly steps at `YEARS_PER_SEC`, and moves the crews.
+- `draw_forest(t)`: draws the map and the side panel.
+- `forest_hud(t)`: one line (phase, year, trees, health, seed). Shown only with `--hud`.
+
+## Timeline
+
+Constants at the top of `scene_forest.c`: `GROW_SECS 180`, `MGMT_SECS 180`, `SCENE_SECS` is their
+sum (360 s).
+
+| Phase | Time | What runs |
+| --- | --- | --- |
+| 1: growth | 0–180 s | `step_year` (ageing, seeding, fire) |
+| 2: management | 180–360 s | `step_year` plus `mgmt_year` (stands, roads, crews, sawmills, replanting) |
+
 ## The landscape
 
 A 120 x 80 grid. Elevation is fractal value noise, pulled down near the map edge so that a sea

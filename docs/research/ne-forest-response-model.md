@@ -87,3 +87,26 @@ The island model uses FVS-NE's growth, competition and mortality equations uncha
 - Calibration gaps from the published FVS-NE evaluation (bias for height, diameter growth and mortality for most species) carry over. Treat outputs as FVS-NE's predictions, not measured New England stands.
 - The light-layer proposal in this note is kept as a later option, not dropped.
 - Open for later: licence terms for FVS and FIA data (not checked), and the species list (plan's 6–7 versus FVS-NE's full code set).
+
+## Revised decision: canopy light layer on top of FVS-NE (user, this session)
+
+The earlier decision (FVS-NE as is) is superseded. The island model keeps FVS-NE's growth equations and adds a canopy light layer that scales them. The layer is not a new growth model.
+
+**How it sits on FVS-NE**
+
+1. **Light at each crown.** For each tree, relative light at its crown = the fraction of open sun left after the crowns above it. Compute it from FVS-NE's own outputs: crown ratio and crown width (sec. 4.3, 4.4), and percent canopy cover by height stratum (PCC, from crown widths). Light transmission through a stratum is exp(−k × cover above), with k a stand constant **[bg]**.
+2. **Shade response per species.** A light multiplier on potential growth, by shade class (Table 1 of NRS-132): very tolerant (beech, hemlock) keep growing at low relative light; tolerant (sugar maple, red spruce); intermediate (yellow birch, white ash, red maple, red oak, black cherry, white pine); intolerant (paper birch, aspen) need high light. The curve shapes are **[bg]**; they need a source.
+3. **Apply it.** Realised growth = FVS-NE growth × light multiplier. The multiplier applies to diameter and height growth only, so FVS-NE's own BAL and RELHT competition still applies.
+
+**Avoid double counting.** FVS-NE already has a shade-tolerance mortality modifier (MWT, sec. 5.0). The light layer should either replace MWT or be checked so light is not counted twice. Decide before coding.
+
+**Sources and gaps**
+
+- Shade classes and site requirement: NRS-132 Table 1 (sourced).
+- Crown width and ratio, cover: FVS-NE sec. 4.3, 4.4 (sourced).
+- Light extinction constant k, shade-response curves, and the MWT replacement question: not yet sourced; **[bg]**. Candidate sources: the shade-tolerance literature, or FIA light data. Not searched yet.
+
+**Open questions**
+
+1. Replace FVS-NE's MWT shade modifier with the light multiplier, or keep both and rescale?
+2. Source for light extinction and shade-response curves?

@@ -96,6 +96,10 @@
         <option value="fall">fall foliage (illustrative)</option>
         <option value="rel_light" disabled>rel_light (placeholder)</option>
       </select></label>
+      <label>Look <select id="look">
+        <option value="flat" selected>flat</option>
+        <option value="real">realistic (experimental shaders)</option>
+      </select></label>
       <button id="overview" type="button" disabled>Overview</button>
       <span class="muted">Drag to orbit, wheel to zoom, click a stand to select it, double-click to zoom to it.</span>
     </div>
@@ -162,7 +166,7 @@ var el = {
   ph: document.querySelector('.placeholders'),
   mortNote: $('mortNote'), siNote: $('siNote'),
   play: $('play'), year: $('year'), yearLabel: $('yearLabel'), snap: $('snap'), speed: $('speed'),
-  colorBy: $('colorBy'), overview: $('overview'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
+  colorBy: $('colorBy'), look: $('look'), overview: $('overview'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
   stand: $('stand'), standInfo: $('standInfo'),
   capBA: $('capBA'), capTPA: $('capTPA'), capQMD: $('capQMD'), capSAW: $('capSAW'),
   cBA: $('cBA'), cTPA: $('cTPA'), cQMD: $('cQMD'), cSAW: $('cSAW'), cStock: $('cStock')
@@ -205,7 +209,13 @@ try {
   scene.add(new THREE.AmbientLight(0xffffff, 0.6));
   var sun = new THREE.DirectionalLight(0xffffff, 0.75);
   sun.position.set(0.6, 1, 0.4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
   scene.add(sun);
+  scene.add(sun.target);
+  S.sun = sun;
+  S.hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4a35, 0);
+  scene.add(S.hemi);
   S.ground = new THREE.Group();
   scene.add(S.ground);
   S.cam.target = new THREE.Vector3(0, 0, 0);
@@ -218,6 +228,67 @@ var _m = null, _p = null, _s = null, _q = null, _c = null, GREY_COL = null;
 if (renderer) {
   _m = new THREE.Matrix4(); _p = new THREE.Vector3(); _s = new THREE.Vector3(); _q = new THREE.Quaternion();
   _c = new THREE.Color(); GREY_COL = new THREE.Color(GREY);
+}
+
+// ---- looks: flat (Lambert, as before) or realistic (experimental shaders) ----
+// Foliage: Standard material with two cheap additions in the shader. Brightness varies per
+// leaf-cluster cell (hash of world xz/y), and the lower part of each crown is darker (a
+// stand-in for ambient occlusion). Ground: procedural noise texture. Sky: gradient background,
+// distance fog, soft shadows from the sun, hemisphere light. Experimental: not calibrated.
+function makeFoliageMat(real) {
+  if (!real) return new THREE.MeshLambertMaterial();
+  var m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+  m.onBeforeCompile = function (sh) {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.8 + 0.35 * lv;\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(-0.5, 0.5, vLocalY));');
+  };
+  return m;
+}
+function makeGroundMat() {
+  if (!S.real) return new THREE.MeshLambertMaterial({ color: GROUND_BASE });
+  return new THREE.MeshStandardMaterial({ color: GROUND_BASE, map: S.groundTex, roughness: 1, metalness: 0 });
+}
+function makeGroundTex() {
+  var cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+  var c = cv.getContext('2d'), img = c.createImageData(256, 256);
+  for (var i = 0; i < img.data.length; i += 4) {
+    var v = 165 + Math.random() * 70;
+    img.data[i] = v; img.data[i + 1] = v * 0.93; img.data[i + 2] = v * 0.78; img.data[i + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+  var t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(24, 24);
+  return t;
+}
+function makeSky() {
+  var cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
+  var c = cv.getContext('2d'), g = c.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#5b92c9'); g.addColorStop(0.6, '#bcd9ee'); g.addColorStop(1, '#e9f2f7');
+  c.fillStyle = g; c.fillRect(0, 0, 4, 256);
+  return new THREE.CanvasTexture(cv);
+}
+function setLook(real) {
+  S.real = !!real;
+  if (!renderer) return;
+  renderer.shadowMap.enabled = S.real;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = S.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  S.hemi.intensity = S.real ? 0.8 : 0;
+  scene.background = S.real ? S.sky : null;
+  scene.fog = S.real ? S.fog : null;
+  renderer.setClearColor(0xf4f6f2, 1);
+  [S.mesh, S.sphere].forEach(function (m) {
+    if (!m) return;
+    m.material = S.real ? S.foliage.real : S.foliage.flat;
+    m.castShadow = S.real; m.receiveShadow = S.real;
+  });
+  buildGround();
+  S.dirty = true;
 }
 
 function resizeScene() {
@@ -236,6 +307,7 @@ function applyCamera() {
                       c.target.y + c.dist * Math.cos(c.phi),
                       c.target.z + c.dist * sp * Math.cos(c.theta));
   camera.lookAt(c.target);
+  if (S.real && scene.fog) { scene.fog.near = c.dist * 0.9; scene.fog.far = c.dist * 4; }
 }
 
 function standOrigin(id) {
@@ -271,7 +343,6 @@ function buildGround() {
     var o = S.ground.children.pop();
     if (o.geometry) o.geometry.dispose();
     if (o.material) {
-      if (o.material.map) o.material.map.dispose();
       o.material.dispose();
     }
   }
@@ -281,7 +352,8 @@ function buildGround() {
   ids.forEach(function (id) {
     var o = standOrigin(id);
     var geo = new THREE.PlaneGeometry(SIDE, SIDE);
-    var plane = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: GROUND_BASE }));
+    var plane = new THREE.Mesh(geo, makeGroundMat());
+    plane.receiveShadow = !!S.real;
     plane.rotation.x = -Math.PI / 2;
     plane.position.set(o[0] + SIDE / 2, 0, o[1] + SIDE / 2);
     plane.userData.stand = id;
@@ -299,6 +371,16 @@ function buildGround() {
     maxx = Math.max(maxx, o[0] + SIDE); maxy = Math.max(maxy, o[1] + SIDE);
   });
   S.bounds = ids.length ? { minx: minx, miny: miny, maxx: maxx, maxy: maxy } : null;
+  if (S.sun && S.bounds) {
+    // fit the shadow camera to the scene and put the sun in the south-west, high
+    var b = S.bounds, cx = (b.minx + b.maxx) / 2, cz = (b.miny + b.maxy) / 2;
+    var R = Math.max(b.maxx - b.minx, b.maxy - b.miny) / 2 + 200;
+    S.sun.target.position.set(cx, 0, cz);
+    S.sun.position.set(cx + 1.2 * R, 2 * R, cz + 0.8 * R);
+    var sc = S.sun.shadow.camera;
+    sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 1; sc.far = 8 * R;
+    sc.updateProjectionMatrix();
+  }
   refreshHighlight();
 }
 
@@ -500,14 +582,18 @@ function buildTreeMesh() {
     if (!m) return;
     scene.remove(m);
     m.geometry.dispose();
-    m.material.dispose();
   });
   S.mesh = null; S.sphere = null;
   if (!S.idx || S.idx.slots === 0) return;
   // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
-  var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), new THREE.MeshLambertMaterial(), S.idx.slots);
-  var sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshLambertMaterial(), S.idx.slots);
-  [cone, sph].forEach(function (m) { m.count = 0; m.frustumCulled = false; scene.add(m); });
+  var mat = S.real ? S.foliage.real : S.foliage.flat;
+  var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), mat, S.idx.slots);
+  var sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), mat, S.idx.slots);
+  [cone, sph].forEach(function (m) {
+    m.count = 0; m.frustumCulled = false;
+    m.castShadow = !!S.real; m.receiveShadow = !!S.real;
+    scene.add(m);
+  });
   S.mesh = cone; S.sphere = sph;
 }
 
@@ -998,6 +1084,13 @@ el.scene.addEventListener('wheel', function (e) {
 }, { passive: false });
 
 // ---- start -----------------------------------------------------------------
+if (renderer) {
+  S.foliage = { flat: makeFoliageMat(false), real: makeFoliageMat(true) };
+  S.groundTex = makeGroundTex();
+  S.sky = makeSky();
+  S.fog = new THREE.Fog(0xdde9f0, 1, 1);
+}
+el.look.addEventListener('change', function () { setLook(el.look.value === 'real'); });
 resizeScene();
 updateNotes();
 updateTimeline();

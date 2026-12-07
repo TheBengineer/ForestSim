@@ -131,3 +131,65 @@ Purpose: measure a generated stand the same way a landowner would measure a real
 **Sampling in the 3 × 3 tiled stand:** place plot points at fixed positions in the centre tile, and check that edge tiles give the same result. A mismatch is a wrap or light-layer problem (see the tiled test section above), not a stocking problem.
 
 **Field use:** the same counting procedure is the landowner method. A 10-factor prism is needed; a fist or a 2° thumb is only a rough check (see the previous commit's notes).
+
+## Open items resolved (second pass)
+
+### 1. Crown-width equation forms (FVS-NE sec. 4.4)
+
+The last two digits of the equation number give the source. Most key species use **source 01 (Bechtold 2003)**:
+
+- DBH > 5 in: FCW = a1 + a2·DBH + a3·DBH² + a4·CR + a5·HI
+- DBH < 5 in: FCW = [a1 + a2·5 + a3·5² + a4·CR + a5·HI] · (DBH/5)
+
+where CR is crown ratio in percent and HI is the Hopkins index. Missing a3 means 0. Check against sugar maple: a1 4.9399, a2 1.0727, a3 0, a4 0.1096 (on CR), a5 0.0493 (on HI). The other sources are Bragg 2001 (02, a1 + a2·DBH^a3), Ek 1974 (03, open-grown), Krajicek 1961 (04) and Smith 1992 (05). Only 01 appears in the forest-grown rows for the species above, except NS (02) and RM (03 in the open-grown table).
+
+**Hopkins index for the island:** HI = (elevation − 887)/100 + (latitude − 39.54)·4 + (−82.52 − longitude)·1.25. Choose island elevation, latitude and longitude, or set HI to a fixed value for a first pass.
+
+### 2. Crown-ratio species groups (Table 4.3.1.1)
+
+Each species uses the group in the FVS-NE species table (Table 3.2.1). The table's combined rows apply to every group listed. Key species:
+
+| Species | Group | Coefficients row |
+|---|---|---|
+| Balsam fir (BF) | 1 | 5.630, 0.0047, 3.523, −0.0689 |
+| Tamarack (TA) | 2 | 6.000, 0.0053, 0.431, −0.0012 |
+| White spruce (WS) | 3 | 7.840, 0.0057, 1.272, −0.1420 |
+| Red spruce (RS), Norway spruce (NS), black spruce (BS), spruce (PI), red pine (RN) | 4, 5 | 5.540, 0.0072, 4.200, −0.0530 |
+| Eastern white pine (WP) | 6 | 6.640, 0.0135, 3.200, −0.0518 |
+| Eastern hemlock (EH, HM) | 10 | 5.710, 0.0077, 2.290, −0.2530 |
+| Red maple (RM) | 12 | 3.400, 0.0066, 2.870, −0.4340 |
+| Sugar maple (SM, BM), yellow birch (YB) | 13, 14 | 4.180, 0.0025, 1.410, −0.5120 |
+| Paper and gray birch (PB, GB) | 15 | 5.000, 0.0066, 4.920, −0.0263 |
+| Hickory (HI, PH, SL, SH, MH) | 16 | 4.000, 0.0024, −2.830, 0.0210 |
+| American beech (AB) | 17 | 6.210, 0.0073, 9.990, −0.0100 |
+| Ash (WA, BA, GA, PA), yellow-poplar (YP), black cherry (BC) | 18, 19, 21 | 3.733, 0.0040, 3.632, −0.0412 |
+| Bigtooth aspen (BT) | 20 | 4.500, 0.0032, 0.795, −0.1050 |
+| White oak (WO) | 22 | 4.110, 0.0054, 1.650, −0.1100 |
+| Northern red oak (RO) | 25 | 5.840, 0.0082, 3.260, −0.0490 |
+| Black oak (BO) | 26 | 4.200, 0.0016, 2.760, −0.0250 |
+| Striped maple (ST), basswood (BW, WB), elm (EL) | 27, 28 | 4.000, 0.0024, −2.830, 0.0210 |
+
+Group 13 vs 14 and group 16 vs 27/28 use the same row in the table; groups in the same row share one coefficient set. Species not listed use the group of their nearest listed relative.
+
+### 3. Diameter-distribution rule (proposed default)
+
+The guide gives no numbers for a diameter distribution. It has two sources that conflict:
+
+- Older guide (Leak et al. 1987): reverse-J with a constant q-factor. q = 1.5 gives about 30 ft² poletimber, 20 ft² small sawtimber and 20 ft² of trees ≥16 in (USDA p.5).
+- Current guide: "somewhat sigmoid, with an abundance of small sawtimber" (USDA p.8). Structure across size classes matters more than the exact shape.
+
+**Proposed default for the generator:** a reverse-J with q = 1.5, scaled so the basal area matches the chosen target (60–80 ft²/ac with at least 25 ft² sawtimber). The current guide's sigmoid is the alternative for a second run. This is a choice, not a sourced value; confirm before coding.
+
+**Stem count:** read trees/ac from the silviculture note's B-line at the chosen mean diameter (about 55–65 ft² at low density, falling to about 55 ft² at 600 trees/ac). Use the C-line (35–50 ft²) as the minimum and the A-line (90–125 ft²) as the maximum.
+
+### 4. Light parameters (partial)
+
+Source: Beaudet et al. (2002), SORTIE light model for northern hardwoods.
+
+- Crown depth = 0.45 × tree height (m).
+- Crown radius = 0.1 × DBH (cm → m).
+- Crown openness: 20% (base), 10% (the value used for the validation test).
+- GLI: growing season 1 May to 15 September; beam fraction 0.5; clear-sky transmission 0.65; 18 altitude × 36 azimuth grids.
+- Height–DBH exponent h = 1.2 (base); crown-depth d = 0.45; crown radius c = 0.1.
+
+**Still open (blocking step 2):** the shade-response curve for each species (how growth responds to the light received), and the light-extinction coefficient for leaf-on deciduous and evergreen crowns. Beaudet gives the crown geometry and openness, but not per-species shade response. The guide's shade-tolerance classes (Table 1) give only a rank, not a curve.

@@ -244,7 +244,8 @@ function makeFoliageMat(real) {
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.8 + 0.35 * lv;\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(-0.5, 0.5, vLocalY));');
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.8 + 0.35 * lv;\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(-0.5, 0.5, vLocalY));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n// leaf-cluster bumps: jitter the normal per cell so the sphere reads as foliage, not plastic\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 1.7)), hash21(floor(vWorldP.yz * 1.7) + 7.0), hash21(floor(vWorldP.zx * 1.7) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.9 * bump);');
   };
   return m;
 }
@@ -278,7 +279,8 @@ function setLook(real) {
   renderer.shadowMap.enabled = S.real;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = S.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-  S.hemi.intensity = S.real ? 0.8 : 0;
+  S.hemi.intensity = S.real ? 0.5 : 0;
+  S.sun.intensity = S.real ? 1.6 : 0.75;
   scene.background = S.real ? S.sky : null;
   scene.fog = S.real ? S.fog : null;
   renderer.setClearColor(0xf4f6f2, 1);

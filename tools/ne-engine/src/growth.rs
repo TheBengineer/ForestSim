@@ -5,7 +5,8 @@
 use crate::constants::*;
 use crate::generator::{crown_ratio_pct, crown_width_ft, ba_per_tree};
 use crate::generator::Rng;
-use crate::light::{growth_multiplier, relative_light, CrownLight};
+use crate::generator::block_side_ft;
+use crate::light::{growth_multiplier, relative_light, CrownLight, LightMode};
 use crate::{Summary, Tree};
 
 /// Run options. Mortality is off by default; MWT is a placeholder (see constants).
@@ -13,14 +14,16 @@ use crate::{Summary, Tree};
 pub struct Options {
     pub mortality: bool,
     /// Light layer: scales diameter growth by the species' shade multiplier (placeholder curve).
-    pub light: bool,
+    pub light: LightMode,
+    /// Torus wrap at the block edges (for light distances).
+    pub wrap: bool,
     /// Seed for mortality draws; the batch runner passes the stand id.
     pub seed: u64,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { mortality: false, light: false, seed: 0 }
+        Options { mortality: false, light: LightMode::Off, wrap: false, seed: 0 }
     }
 }
 
@@ -192,22 +195,24 @@ pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight])>(
     mut on_cycle: F,
 ) -> Vec<Summary> {
     let mut rows = vec![summary(trees, 0)];
-    let light_now = |t: &[Tree]| if opts.light { relative_light(t) } else { Vec::new() };
+    let wrap_len = if opts.wrap { Some(block_side_ft() * 0.3048) } else { None };
+    let light_now = |t: &[Tree]| relative_light(t, opts.light, wrap_len);
     on_cycle(0, trees, &light_now(trees));
     let mut rng = Rng::new(opts.seed ^ 0x5DEE_CE66_D1CE_4E5B);
     let mut y = 0;
     while y < years {
         let step = CYCLE_YEARS.min(years - y);
-        let mult: Option<Vec<f64>> = if opts.light {
+        let lights = relative_light(trees, opts.light, wrap_len);
+        let mult: Option<Vec<f64>> = if lights.is_empty() {
+            None
+        } else {
             Some(
-                relative_light(trees)
+                lights
                     .iter()
                     .zip(trees.iter())
                     .map(|(l, t)| growth_multiplier(t.species, l.growth))
                     .collect(),
             )
-        } else {
-            None
         };
         cycle_growth(trees, si, step, mult.as_deref());
         if opts.mortality {

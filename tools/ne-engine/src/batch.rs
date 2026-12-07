@@ -11,6 +11,7 @@
 use crate::constants::*;
 use crate::generator::{block_side_ft, generate_seeded};
 use crate::growth;
+use crate::light::LightMode;
 use crate::Summary;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -29,8 +30,10 @@ pub struct StandSpec {
     pub origin: (f64, f64),
     /// Run with mortality (placeholder MWT; see constants).
     pub mortality: bool,
-    /// Run with the light layer (placeholder shade curve; see constants).
-    pub light: bool,
+    /// Light layer: off, flat (plan overlap) or sun (shadows). Placeholder shade curve.
+    pub light: LightMode,
+    /// Torus wrap at block edges, for light distances.
+    pub wrap: bool,
 }
 
 /// One tree at one logged year. Positions are absolute (block origin included), in ft.
@@ -78,7 +81,8 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
                     (i / LAYOUT_COLUMNS) as f64 * side,
                 ),
                 mortality: false,
-                light: false,
+                light: LightMode::Off,
+                wrap: false,
             }
         })
         .collect()
@@ -89,7 +93,7 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
 pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
     let mut trees = generate_seeded(spec.ba_target, &spec.mix, spec.id as u64, spec.origin);
     let mut log: Vec<TreeRow> = Vec::new();
-    let opts = growth::Options { mortality: spec.mortality, light: spec.light, seed: spec.id as u64 };
+    let opts = growth::Options { mortality: spec.mortality, light: spec.light, wrap: spec.wrap, seed: spec.id as u64 };
     let rows = if log_trees {
         growth::run_full(&mut trees, spec.site_index, years, opts, |year, ts, light| {
             for (i, t) in ts.iter().enumerate() {

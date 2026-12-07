@@ -229,3 +229,15 @@ Notes:
 - Evergreens (hemlock, TSCA; red spruce; white pine) are not in this table. The file lists TSCA (hemlock) and PIST (white pine) but they are not deciduous, so their leaves are on all year.
 - Site and sample: Harvard Forest, Massachusetts, 42.5° N, 335–365 m; 33 years. Not island-specific. The UVM sugar maple figure (full leaf-out DOY 137) is a different measure from the 75 % DOY 140 here; they agree within a few days.
 - Shadbush (AMLA) and some other species are not in the spring file.
+
+## Evergreens in HF003 (checked, this session)
+
+Evergreens do not have a leaf-on period. They shade the understory in every month. What the HF003 files can give is the timing of new-shoot and bud development, which matters for when light reaches the understory beneath them.
+
+- **Eastern hemlock (TSCA), 12 years of spring data:** bud break median DOY 144; 75 % shoot development DOY 162. Its fall rows (colour and "leaf fall", DOY 273 and 284) are not needle drop and should not be read as a leaf-on end.
+- **White pine (PIST), 9–12 years:** bud break median DOY 158; 75 % shoot development DOY 181. Fall rows (DOY 276 and 285) again do not describe needle drop.
+- **Red spruce and balsam fir:** not in HF003. Red spruce's code in the file is not present, and CRSP is hawthorn (Crataegus), not spruce. No phenology data here for those species.
+
+**Consequence for the light layer:** evergreens need a year-round shade term, not a leaf-on window. Their shoot flush in late May to late June is a seasonal change in crown density that could be modelled, but the data for it is thin (few years, many missing values). The HF003 fall rows for evergreens should be excluded from any leaf-on calculation.
+
+**Gaps:** red spruce and balsam fir phenology and crown density by season, from another source; needle retention (years of needles held) for hemlock and spruce, which controls year-round crown density. Not yet searched.

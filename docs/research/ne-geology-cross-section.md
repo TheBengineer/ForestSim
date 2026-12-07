@@ -98,7 +98,14 @@ Each band differs in more than rock. Bedrock, soil parent material, drainage, sl
 
 A practical rule for the generator: compute the site class from the four inputs first, then look up species composition and growth in that class. The band names are labels for where the inputs usually fall together; they are not the inputs.
 
-**Status:** this is a design proposal from the notes, not a sourced result. The drainage effects, the marble-plus-poor-drainage case, and the species responses are **[bg]** until checked against the NRCS soil survey and the USDA guide.
+**Status:** this is a design proposal from the notes. The checks below now give sourced support for parts of it; the rest stays **[bg]**.
+
+**Checks against sources (third pass):**
+
+- **Calcareous till, well drained (NRCS Stockbridge series, soilseries.sc.egov.usda.gov/OSD_Docs/S/STOCKBRIDGE.html):** very deep, well drained, formed in loamy calcareous till with weathered limestone fragments. Surface moderately acid, subsoil neutral, lower C moderately alkaline. Mapped in NY and VT as well as CT and MA. This is the rich-site class the rule above predicts: calcareous parent material plus good drainage.
+- **Shallow calcareous soil over limestone (NRCS Benson series, soilseries.sc.egov.usda.gov/OSD_Docs/B/BENSON.html; VT, ME, NY, PA):** shallow, 10–20 in to limestone or calcareous shale, somewhat excessively to excessively drained, rock fragments 35–70 %. Calcareous lower horizon, but drought-prone. This shows that a marble or limestone band does not guarantee a rich forest: drainage and depth can cancel the calcium.
+- **Drainage and forest outcome (USDA gtr_nrs132, as summarised in docs/research/ne-northern-hardwood-silviculture.md in the shared worktree, from the silviculture session):** the guide's richness order is calcareous tills > enriched granite or schist with organic accumulation > northern hardwood tills > sandy or hardpan tills > shallow or wet soils. Sugar maple and white ash dominate regeneration on calcareous or enriched sites (p.17). Maximum tree size by soil class (Table 19) and basal area by drainage class (Table 11) are in that summary. **Limit:** those tables are from granitic-till plots in the White Mountains (NH), not Vermont marble, so they support the ordering but not the numbers for the marble band.
+- **Still [bg]:** the marble-plus-poor-drainage case (an acid, nutrient-poor outcome) and any drainage-class numbers for Vermont marble valleys. No Vermont marble-valley soil series was checked.
 
 ## What I could not verify
 

@@ -159,9 +159,6 @@ at stage 0.
 
 ## Decisions for the user
 
-5. **Area.** Current island (about 40 x 25 km or 160 x 100 km), or a larger region? The tiled engine
-   scales with area; the stand count sets the simulation cost.
-
 1. **Scale.** Small island (about 40 x 25 km, 25 m raster, about 3000 stands of about 33 ha) or
    full island (about 160 x 100 km, 100 m raster, compartments with tracts split on demand)?
 2. **Seasons clock.** Slowest 1 year per 4 s with variable speed up to growth (proposed). Pick how
@@ -169,6 +166,8 @@ at stage 0.
 3. **Marking display.** Proposed: one per-stand list of removals by diameter class, shown as a
    spreading fill in the tract view and as marks on trees in the tree view.
 4. **Language.** TypeScript, or C compiled to WebAssembly (decide before stage 0).
+5. **Area.** Current island (about 40 x 25 km or 160 x 100 km), or a larger region? The tiled engine
+   scales with area; the stand count sets the simulation cost.
 
 ## Not decided yet
 

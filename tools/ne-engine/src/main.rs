@@ -6,7 +6,7 @@
 //!       stands.csv: one row per stand per cycle (summary).
 //!       trees.csv:  one row per tree per cycle (positions, DBH, height, crown), for animation.
 //!       Without a trees.csv path, tree logging is off.
-//!       Pass `mortality` as the 6th argument to turn mortality on (placeholder MWT, see constants).
+//!       6th argument: comma list of `mortality` and/or `light` (both placeholders; see constants).
 
 use ne_engine::constants::*;
 use ne_engine::{batch, generator, growth};
@@ -37,11 +37,14 @@ fn batch_cmd(args: &[String]) {
         .unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
     let stands_path = args.get(3).filter(|s| !s.is_empty());
     let trees_path = args.get(4).filter(|s| !s.is_empty());
-    let mortality = args.get(5).map(|s| s == "mortality").unwrap_or(false);
+    let flags: Vec<&str> = args.get(5).map(|s| s.split(',').collect()).unwrap_or_default();
+    let mortality = flags.contains(&"mortality");
+    let light = flags.contains(&"light");
 
     let mut specs = batch::grid(n);
     for sp in specs.iter_mut() {
         sp.mortality = mortality;
+        sp.light = light;
     }
     let t0 = Instant::now();
     let results = batch::run_batch(&specs, years, threads, trees_path.is_some());
@@ -61,7 +64,7 @@ fn batch_cmd(args: &[String]) {
         n,
         years,
         threads,
-        if mortality { "ON (placeholder MWT)" } else { "off" },
+        format!("{}, light {}", if mortality { "ON (placeholder MWT)" } else { "off" }, if light { "ON (placeholder curve)" } else { "off" }),
         secs,
         (n as f64 * years as f64) / secs,
         tree_rows

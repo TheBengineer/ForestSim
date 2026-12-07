@@ -41,7 +41,7 @@ fn fifty_year_basal_area_matches_python() {
 fn no_diameter_decreases_in_first_cycle() {
     let mut trees = generator::generate(65.0, &MIX_DEFAULT);
     let before: Vec<f64> = trees.iter().map(|t| t.dbh).collect();
-    growth::cycle_growth(&mut trees, SITE_INDEX_BASE, 10);
+    growth::cycle_growth(&mut trees, SITE_INDEX_BASE, 10, None);
     for (t, d0) in trees.iter().zip(before) {
         assert!(t.dbh >= d0, "DBH shrank: {} -> {}", d0, t.dbh);
     }

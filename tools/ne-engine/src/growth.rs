@@ -5,19 +5,22 @@
 use crate::constants::*;
 use crate::generator::{crown_ratio_pct, crown_width_ft, ba_per_tree};
 use crate::generator::Rng;
+use crate::light::{growth_multiplier, relative_light, CrownLight};
 use crate::{Summary, Tree};
 
 /// Run options. Mortality is off by default; MWT is a placeholder (see constants).
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     pub mortality: bool,
+    /// Light layer: scales diameter growth by the species' shade multiplier (placeholder curve).
+    pub light: bool,
     /// Seed for mortality draws; the batch runner passes the stand id.
     pub seed: u64,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { mortality: false, seed: 0 }
+        Options { mortality: false, light: false, seed: 0 }
     }
 }
 
@@ -115,18 +118,19 @@ pub fn age_from_height(s: usize, ht: f64, si: f64) -> f64 {
 }
 
 /// Advance the stand by one cycle of `years`. Mutates `trees` in place.
-pub fn cycle_growth(trees: &mut Vec<Tree>, si: f64, years: u32) {
+pub fn cycle_growth(trees: &mut Vec<Tree>, si: f64, years: u32, mult: Option<&[f64]>) {
     let ba_stand = stand_ba_per_acre(trees);
     let bals = bal_per_tree(trees);
     let relhts = relht_per_tree(trees);
     let yrs = years as f64;
     for (i, t) in trees.iter_mut().enumerate() {
         let s = t.species;
-        let g = gmod(s, bals[i]);
+        let g = gmod(s, bals[i]) * mult.map_or(1.0, |m| m[i]);
         // height: potential 10-year change in the curve, scaled by PHMOD
         let age0 = age_from_height(s, t.height, si);
         let pot_h = carmean_ht(s, age0 + yrs, si) - carmean_ht(s, age0, si);
-        let phmod = (1.0 - (1.0 - g) * (1.0 - relhts[i])) * PHMOD_FACTOR;
+        let g_bal = gmod(s, bals[i]);
+        let phmod = (1.0 - (1.0 - g_bal) * (1.0 - relhts[i])) * PHMOD_FACTOR;
         t.height += pot_h * phmod;
         // diameter: annual basal-area growth (ft2/yr), BAL and stand BA fixed for the cycle
         let mut ba = ba_per_tree(t.dbh);
@@ -163,12 +167,12 @@ pub fn summary(trees: &[Tree], year: u32) -> Summary {
 
 /// Run `years` in cycles of `CYCLE_YEARS`, returning a summary at year 0 and each cycle end.
 pub fn run(trees: &mut Vec<Tree>, si: f64, years: u32) -> Vec<Summary> {
-    run_with_callback(trees, si, years, |_, _| {})
+    run_with_callback(trees, si, years, |_, _, _| {})
 }
 
 /// As `run`, and calls `on_cycle(year, trees)` at year 0 and at the end of every cycle, so a
 /// caller can log tree state. Tree state is the cycle-end state; growth is not interpolated.
-pub fn run_with_callback<F: FnMut(u32, &[Tree])>(
+pub fn run_with_callback<F: FnMut(u32, &[Tree], &[CrownLight])>(
     trees: &mut Vec<Tree>,
     si: f64,
     years: u32,
@@ -177,8 +181,10 @@ pub fn run_with_callback<F: FnMut(u32, &[Tree])>(
     run_full(trees, si, years, Options::default(), on_cycle)
 }
 
-/// Full run: growth, then (optionally) mortality, each cycle. Logs at year 0 and each cycle end.
-pub fn run_full<F: FnMut(u32, &[Tree])>(
+/// Full run: each cycle, light (if on) at cycle start scales diameter growth; growth; then
+/// mortality (if on). Calls `on_cycle(year, trees, light)` at year 0 and each cycle end, with light
+/// recomputed at that state (empty when the light layer is off).
+pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight])>(
     trees: &mut Vec<Tree>,
     si: f64,
     years: u32,
@@ -186,18 +192,30 @@ pub fn run_full<F: FnMut(u32, &[Tree])>(
     mut on_cycle: F,
 ) -> Vec<Summary> {
     let mut rows = vec![summary(trees, 0)];
-    on_cycle(0, trees);
+    let light_now = |t: &[Tree]| if opts.light { relative_light(t) } else { Vec::new() };
+    on_cycle(0, trees, &light_now(trees));
     let mut rng = Rng::new(opts.seed ^ 0x5DEE_CE66_D1CE_4E5B);
     let mut y = 0;
     while y < years {
         let step = CYCLE_YEARS.min(years - y);
-        cycle_growth(trees, si, step);
+        let mult: Option<Vec<f64>> = if opts.light {
+            Some(
+                relative_light(trees)
+                    .iter()
+                    .zip(trees.iter())
+                    .map(|(l, t)| growth_multiplier(t.species, l.growth))
+                    .collect(),
+            )
+        } else {
+            None
+        };
+        cycle_growth(trees, si, step, mult.as_deref());
         if opts.mortality {
             mortality_cycle(trees, step, &mut rng);
         }
         y += step;
         rows.push(summary(trees, y));
-        on_cycle(y, trees);
+        on_cycle(y, trees, &light_now(trees));
     }
     rows
 }

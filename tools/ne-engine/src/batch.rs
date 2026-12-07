@@ -29,6 +29,8 @@ pub struct StandSpec {
     pub origin: (f64, f64),
     /// Run with mortality (placeholder MWT; see constants).
     pub mortality: bool,
+    /// Run with the light layer (placeholder shade curve; see constants).
+    pub light: bool,
 }
 
 /// One tree at one logged year. Positions are absolute (block origin included), in ft.
@@ -44,6 +46,8 @@ pub struct TreeRow {
     pub height: f64,
     pub cr: Option<f64>,
     pub fcw: Option<f64>,
+    /// Relative light driving growth (1 = full sun); `None` when the light layer is off.
+    pub rel_light: Option<f64>,
 }
 
 /// Summaries for one stand, plus its tree log when logging is on.
@@ -74,6 +78,7 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
                     (i / LAYOUT_COLUMNS) as f64 * side,
                 ),
                 mortality: false,
+                light: false,
             }
         })
         .collect()
@@ -84,11 +89,12 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
 pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
     let mut trees = generate_seeded(spec.ba_target, &spec.mix, spec.id as u64, spec.origin);
     let mut log: Vec<TreeRow> = Vec::new();
-    let opts = growth::Options { mortality: spec.mortality, seed: spec.id as u64 };
+    let opts = growth::Options { mortality: spec.mortality, light: spec.light, seed: spec.id as u64 };
     let rows = if log_trees {
-        growth::run_full(&mut trees, spec.site_index, years, opts, |year, ts| {
-            for t in ts.iter() {
+        growth::run_full(&mut trees, spec.site_index, years, opts, |year, ts, light| {
+            for (i, t) in ts.iter().enumerate() {
                 log.push(TreeRow {
+                    rel_light: light.get(i).map(|l| l.growth),
                     stand_id: spec.id,
                     year,
                     tree_id: t.id,
@@ -103,7 +109,7 @@ pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
             }
         })
     } else {
-        growth::run_full(&mut trees, spec.site_index, years, opts, |_, _| {})
+        growth::run_full(&mut trees, spec.site_index, years, opts, |_, _, _| {})
     };
     StandResult { spec: spec.clone(), rows, trees: log }
 }
@@ -153,15 +159,16 @@ pub fn to_csv(results: &[StandResult]) -> String {
 /// species has no coefficients for that quantity.
 pub fn trees_to_csv(results: &[StandResult]) -> String {
     let mut out = String::from(
-        "stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft\n",
+        "stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft,rel_light\n",
     );
     for r in results {
         for t in &r.trees {
             out.push_str(&format!(
-                "{},{},{},{},{:.2},{:.2},{:.3},{:.2},{},{}\n",
+                "{},{},{},{},{:.2},{:.2},{:.3},{:.2},{},{},{}\n",
                 t.stand_id, t.year, t.tree_id, t.species, t.x, t.y, t.dbh, t.height,
                 t.cr.map(|v| format!("{v:.2}")).unwrap_or_default(),
                 t.fcw.map(|v| format!("{v:.2}")).unwrap_or_default(),
+                t.rel_light.map(|v| format!("{v:.4}")).unwrap_or_default(),
             ));
         }
     }

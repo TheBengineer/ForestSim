@@ -117,3 +117,27 @@ pub const SPECIES: [Species; 8] = [
 
 /// Generator default mix as basal-area shares, same order as `SPECIES`.
 pub const MIX_DEFAULT: [f64; 8] = [0.35, 0.15, 0.15, 0.10, 0.05, 0.10, 0.05, 0.05];
+
+// ---------------------------------------------------------------- light layer (off by default)
+// Crown geometry (Beaudet et al. 2002, sourced): crown depth = 0.45 * height (m); crown radius =
+// 0.1 * DBH (cm -> m). Units as recorded in the notes; confirm against the paper.
+pub const CROWN_DEPTH_COEF: f64 = 0.45;
+pub const CROWN_RADIUS_COEF: f64 = 0.1;
+/// Extinction per unit of crown overlap (Beer-Lambert on plan cover), leaf-on deciduous.
+/// Sourced as LAI extinction (Vose et al. 1995, 0.53-0.67); applied here to cover, which is a
+/// modelling choice (placeholder in its use). Range 0.53-0.67.
+pub const K_DECIDUOUS: f64 = 0.55;
+/// Evergreen extinction: placeholder, no source found. Range 0.5-1.0.
+pub const K_EVERGREEN: f64 = 0.75;
+/// Leaf-on fraction of the year for deciduous species: placeholder (about 153 days; the notes
+/// give a 122-160 day proxy). Range 0.33-0.44.
+pub const LEAF_ON_FRACTION: f64 = 0.42;
+
+/// Evergreen flag per `SPECIES` index (eastern hemlock, white pine, red spruce).
+pub const EVERGREEN: [bool; 8] = [false, false, false, false, false, true, true, true];
+
+/// Shade-response exponent per `SPECIES` index: growth multiplier = relative light ^ exponent.
+/// PLACEHOLDER, rank-based from NRS-132 Table 1 shade classes: very tolerant (beech, hemlock)
+/// 0.5; tolerant (sugar maple, red spruce) 0.75; intermediate (birch, red maple, ash, white pine)
+/// 1.0. No numeric curve is sourced.
+pub const SHADE_EXPONENT: [f64; 8] = [0.75, 1.0, 0.5, 1.0, 1.0, 0.5, 1.0, 0.75];

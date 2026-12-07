@@ -43,6 +43,7 @@ Stands sit on a 10-wide grid of 10-acre blocks. Stand `id` has origin `((id % 10
 | height_ft | height, ft |
 | crown_ratio_pct | crown ratio, % (empty if the species has no coefficients) |
 | crown_width_ft | forest-grown crown width, ft (empty for red spruce) |
+| rel_light | relative light driving growth, 0–1 (empty unless the light layer is on) |
 
 Size: 100 stands × 50 years with logging is about 1.0 million tree rows (53 MB as CSV), and takes 0.4 s on 8 threads.
 
@@ -64,6 +65,20 @@ cargo run --release -- batch 100 50 8 out/stands.csv out/trees.csv mortality
 Each tree dies in a cycle with probability `1 − (1 − p)^10`, where `p = MR(RELHT) × (1 − MWT) × 0.1` per year, and MR is the FVS-NE sec. 5.0 expression. Draws come from a per-stand seed, so results are the same for any thread count.
 
 **Not trustworthy yet.** MWT is unsourced and set to 0 for all species. MR barely varies with RELHT, so the formula gives about 8.4% mortality per year for every tree. In one test stand, trees per acre fell from 146 to 64 in 10 years and to 2 by year 50. That is not plausible, so either the 0.1 scale or the MR form is misread in the notes. Check the FVS-NE PDF before using mortality output. Density-related mortality (maximum SDI) is not implemented.
+
+## Light layer (placeholder, off by default)
+
+Pass `light` in the sixth argument (alone, or with `mortality`, comma-separated):
+
+```bash
+cargo run --release -- batch 100 50 8 out/stands.csv out/trees.csv light
+```
+
+Each tree's relative light is exp(−Σ k_j × overlap_ij), summed over taller trees j whose crowns overlap its crown in plan. Crown geometry from Beaudet et al. 2002 (crown depth 0.45 × height; radius 0.1 × DBH in cm). Deciduous crowns shade only in leaf-on months, which is a placeholder 42% of the year. Evergreen crowns shade all year. Growth is scaled by relative light raised to a shade exponent. Exponents are rank-based placeholders (0.5 very tolerant, 0.75 tolerant, 1.0 intermediate), and the evergreen k (0.75) is a placeholder. Height growth is not scaled.
+
+Effect on the test stand (60 ft²/ac, 50 years, SI 60): basal area 115 ft²/ac with light off, 104 with it on. Mean relative light at year 0 is 0.80, and 11% of trees are below 0.5.
+
+**Limits:** no sun direction, so the seasonal effect is only leaf-on versus leaf-off. No wrap at block edges, so edge trees get too much light. Crown density inside the crown is ignored. The shade curve and k values are not sourced; treat the light numbers as a structure test, not a calibration.
 
 ## Determinism
 

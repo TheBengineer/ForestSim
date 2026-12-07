@@ -8,6 +8,7 @@ pub mod batch;
 pub mod constants;
 pub mod generator;
 pub mod growth;
+pub mod light;
 
 /// One stem.
 #[derive(Clone, Debug)]

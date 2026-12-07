@@ -79,6 +79,9 @@ DIAM_GROWTH = {
 DIAM_GROWTH_SOURCE = "FVS-NE Table 4.7.1.1, text extract; verify against PDF"
 GMOD_FLOOR = Const(0.5, "sourced", "FVS-NE sec. 4.7.1 (bounded 0.5 < GMOD)")
 POTBAG_FACTOR = Const(0.7, "sourced", "FVS-NE sec. 4.7.1")
+BAL_CLASS_OFFSET_IN = Const(0, "placeholder", "source: 'basal area of trees two 1-inch classes larger'; "
+                            "read as strictly larger DBH (offset 0); offset not confirmed",
+                            "in", range=(0, 2))
 GROWTH_CYCLE_YEARS = Const(10, "choice", "FVS-NE 10-year diameter growth step", "yr")
 SITE_INDEX_BASE = Const(60.0, "placeholder", "not sourced; site index per species/site class",
                         "ft (base age 50)", range=(40.0, 80.0),
@@ -145,7 +148,7 @@ def placeholders_and_open():
     """List every constant that is not sourced or confirmed (for review before the run)."""
     out = []
     groups = dict(GENERATOR=GENERATOR, STOCKING=STOCKING, LIGHT=LIGHT, SIM=SIM,
-                  GROWTH=dict(GMOD_FLOOR=GMOD_FLOOR, POTBAG_FACTOR=POTBAG_FACTOR,
+                  GROWTH=dict(BAL_CLASS_OFFSET_IN=BAL_CLASS_OFFSET_IN, GMOD_FLOOR=GMOD_FLOOR, POTBAG_FACTOR=POTBAG_FACTOR,
                               GROWTH_CYCLE_YEARS=GROWTH_CYCLE_YEARS,
                               SITE_INDEX_BASE=SITE_INDEX_BASE, PHMOD_FACTOR=PHMOD_FACTOR),
                   CROWN=dict(CROWN_RATIO_UNITS=CROWN_RATIO_UNITS,

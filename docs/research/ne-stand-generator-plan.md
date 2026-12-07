@@ -24,3 +24,19 @@ Status: plan, not started. Depends on the forest response model ([ne-forest-resp
 ## Proposed sub-session
 
 Start after the light parameters are sourced, or start now on step 1 (stand generator) alone, since it does not depend on light. Brief for the sub-session: build the stand generator, output one stand as a species-by-diameter table, and document it under `docs/scenes/`.
+
+## Decision: wait for light parameters (user, this session)
+
+The sub-session does not start yet. It waits until the light-layer parameters are sourced: light extinction, shade-response curves, and the decision on the FVS-NE shade modifier (see the forest response model).
+
+## Visuals for the stand simulation (user request)
+
+Build visual output for the stand, so results can be inspected later:
+
+- **Stand plan view:** tree crowns as circles, sized by crown radius, coloured by species, over the 3 × 3 tiled plot, with the wrap-around edges visible.
+- **Light map:** relative light at each crown and at ground level, for a chosen date and sun position, so the edge shading can be checked by eye.
+- **Stratum profile:** height against diameter by species, showing overstory and understory.
+- **Time series:** basal area, stems per hectare, and light received by species, per year.
+- **Leaf-on overlay:** a band showing each deciduous species' leaf-on period (from the Harvard Forest table), so the winter light gap is visible.
+
+Output format and tool: to be chosen when the sub-session starts (a static image per run, or a page that can be replayed).

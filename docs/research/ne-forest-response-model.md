@@ -78,3 +78,12 @@ Correct link (the earlier URL returned 404): https://www.fs.usda.gov/sites/defau
 - FVS-NE has **no explicit light-transmission or canopy-layer model**. Shade is handled indirectly: competition through BAL (diameter growth) and RELHT (height growth and mortality), plus a shade-tolerance mortality modifier. The model is individual-tree and distance-independent.
 - So the hemlock-under-beech effect is represented only through BAL, RELHT and MWT, not through light at the crown. A canopy-layer light model (as proposed above) would add something FVS-NE does not have. Whether that is worth the cost is still open (open question 1).
 - Reusable as-is: site index conventions, the height and diameter growth forms, the mortality form and shade-tolerance modifier, and the species crown-width equations. The coefficients are in the PDF's tables.
+
+## Decision: use FVS-NE as is (user, this session)
+
+The island model uses FVS-NE's growth, competition and mortality equations unchanged for the first version. No canopy-light layer is added. Consequences:
+
+- Shade-driven species interactions (for example hemlock in the understory under beech) come only from BAL, relative height and the shade-tolerance mortality modifier. Expect the hemlock-under-beech growth contrast to be weaker than in the field until a light layer is added later.
+- Calibration gaps from the published FVS-NE evaluation (bias for height, diameter growth and mortality for most species) carry over. Treat outputs as FVS-NE's predictions, not measured New England stands.
+- The light-layer proposal in this note is kept as a later option, not dropped.
+- Open for later: licence terms for FVS and FIA data (not checked), and the species list (plan's 6–7 versus FVS-NE's full code set).

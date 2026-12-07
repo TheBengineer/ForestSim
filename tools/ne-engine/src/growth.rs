@@ -1,0 +1,139 @@
+//! Growth cycle: port of `ne_stand_sim.py` (diameter, height, crown ratio). Light and mortality
+//! are not implemented. Each tree depends only on stand-level reductions (BA, BAL, RELHT
+//! top-40 mean), which are computed once per cycle, so trees update independently.
+
+use crate::constants::*;
+use crate::generator::{crown_ratio_pct, crown_width_ft, ba_per_tree};
+use crate::{Summary, Tree};
+
+pub fn stand_ba_per_acre(trees: &[Tree]) -> f64 {
+    trees.iter().map(|t| ba_per_tree(t.dbh)).sum::<f64>() / ACRES
+}
+
+/// Basal area per acre of trees with DBH > own DBH + offset, for each tree.
+pub fn bal_per_tree(trees: &[Tree]) -> Vec<f64> {
+    let mut order: Vec<usize> = (0..trees.len()).collect();
+    order.sort_by(|&a, &b| trees[a].dbh.partial_cmp(&trees[b].dbh).unwrap());
+    let dbhs: Vec<f64> = order.iter().map(|&i| trees[i].dbh).collect();
+    let mut suffix = vec![0.0f64; order.len() + 1];
+    for j in (0..order.len()).rev() {
+        suffix[j] = suffix[j + 1] + ba_per_tree(dbhs[j]);
+    }
+    let mut out = vec![0.0f64; trees.len()];
+    for &i in order.iter() {
+        let thresh = trees[i].dbh + BAL_CLASS_OFFSET_IN;
+        // bisect_right: first index with dbh > thresh
+        let j = dbhs.partition_point(|&x| x <= thresh);
+        out[i] = suffix[j] / ACRES;
+    }
+    out
+}
+
+/// RELHT = height / mean height of the 40 largest trees per acre (40 * ACRES in the block).
+pub fn relht_per_tree(trees: &[Tree]) -> Vec<f64> {
+    let n_top = trees.len().min((40.0 * ACRES) as usize);
+    let mut idx: Vec<usize> = (0..trees.len()).collect();
+    idx.sort_by(|&a, &b| trees[b].dbh.partial_cmp(&trees[a].dbh).unwrap());
+    let mean_top: f64 =
+        idx[..n_top].iter().map(|&i| trees[i].height).sum::<f64>() / n_top as f64;
+    trees.iter().map(|t| t.height / mean_top).collect()
+}
+
+pub fn potbag(s: usize, dbh: f64, si: f64) -> f64 {
+    let (b1, b2, _) = SPECIES[s].dg;
+    b1 * si * (1.0 - (-b2 * dbh).exp()) * POTBAG_FACTOR
+}
+
+pub fn gmod(s: usize, bal: f64) -> f64 {
+    let (_, _, b3) = SPECIES[s].dg;
+    GMOD_FLOOR.max((-b3 * bal).exp())
+}
+
+/// Carmean height curve, HT = b1 * SI^b2 * (1 - exp(b3 A))^(b4 SI^b5), b6 = 0.
+pub fn carmean_ht(s: usize, age: f64, si: f64) -> f64 {
+    let (b1, b2, b3, b4, b5) = SPECIES[s].hg;
+    let base = b1 * si.powf(b2);
+    let expo = b4 * si.powf(b5);
+    let frac = 1.0 - (b3 * age).exp();
+    if frac <= 0.0 {
+        return 0.0;
+    }
+    base * frac.powf(expo)
+}
+
+/// Invert the Carmean curve by bisection (HT increases with age), as in the Python reference.
+pub fn age_from_height(s: usize, ht: f64, si: f64) -> f64 {
+    let (mut lo, mut hi) = (1.0f64, 400.0f64);
+    if carmean_ht(s, hi, si) < ht {
+        return hi;
+    }
+    for _ in 0..80 {
+        let mid = 0.5 * (lo + hi);
+        if carmean_ht(s, mid, si) < ht {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    0.5 * (lo + hi)
+}
+
+/// Advance the stand by one cycle of `years`. Mutates `trees` in place.
+pub fn cycle_growth(trees: &mut [Tree], si: f64, years: u32) {
+    let ba_stand = stand_ba_per_acre(trees);
+    let bals = bal_per_tree(trees);
+    let relhts = relht_per_tree(trees);
+    let yrs = years as f64;
+    for (i, t) in trees.iter_mut().enumerate() {
+        let s = t.species;
+        let g = gmod(s, bals[i]);
+        // height: potential 10-year change in the curve, scaled by PHMOD
+        let age0 = age_from_height(s, t.height, si);
+        let pot_h = carmean_ht(s, age0 + yrs, si) - carmean_ht(s, age0, si);
+        let phmod = (1.0 - (1.0 - g) * (1.0 - relhts[i])) * PHMOD_FACTOR;
+        t.height += pot_h * phmod;
+        // diameter: annual basal-area growth (ft2/yr), BAL and stand BA fixed for the cycle
+        let mut ba = ba_per_tree(t.dbh);
+        for _ in 0..years {
+            let dbh = (ba / BA_PER_IN2).sqrt();
+            ba += potbag(s, dbh, si) * g;
+        }
+        t.dbh = (ba / BA_PER_IN2).sqrt();
+        // crown ratio and width, change capped per year
+        if let Some(old) = t.cr {
+            if let Some(new) = crown_ratio_pct(s, t.dbh, ba_stand) {
+                let cap = CR_CHANGE_CAP_PER_YEAR * yrs;
+                let cr = old + (new - old).clamp(-cap, cap);
+                t.cr = Some(cr);
+                t.fcw = crown_width_ft(s, t.dbh, cr, HOPKINS_INDEX);
+            }
+        }
+    }
+}
+
+pub fn summary(trees: &[Tree], year: u32) -> Summary {
+    let n = trees.len() as f64 / ACRES;
+    let ba = stand_ba_per_acre(trees);
+    let saw = trees
+        .iter()
+        .filter(|t| t.dbh > SAWTIMBER_MIN_DBH)
+        .map(|t| ba_per_tree(t.dbh))
+        .sum::<f64>()
+        / ACRES;
+    let qmd = if n > 0.0 { (ba / (n * BA_PER_IN2)).sqrt() } else { 0.0 };
+    let mean_ht = trees.iter().map(|t| t.height).sum::<f64>() / trees.len() as f64;
+    Summary { year, tpa: n, ba, saw_ba: saw, qmd, mean_ht }
+}
+
+/// Run `years` in cycles of `CYCLE_YEARS`, returning a summary at year 0 and each cycle end.
+pub fn run(trees: &mut [Tree], si: f64, years: u32) -> Vec<Summary> {
+    let mut rows = vec![summary(trees, 0)];
+    let mut y = 0;
+    while y < years {
+        let step = CYCLE_YEARS.min(years - y);
+        cycle_growth(trees, si, step);
+        y += step;
+        rows.push(summary(trees, y));
+    }
+    rows
+}

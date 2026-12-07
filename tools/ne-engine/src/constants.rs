@@ -1,0 +1,111 @@
+//! Constants, copied from `tools/ne_constants.py` and `tools/ne_stand_generator.py`.
+//! Keep in step with those files; a change there is a change here.
+
+pub const ACRES: f64 = 10.0; // generator block, choice
+pub const BA_PER_IN2: f64 = 0.005454154; // ft2 per in2 of DBH
+pub const SAWTIMBER_MIN_DBH: f64 = 10.5; // sourced, USDA NRS-132 Table 5
+pub const Q_FACTOR: f64 = 1.5; // choice (reverse-J per 2-in class)
+pub const CLASS_MIDPOINTS: [f64; 10] = [4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0];
+
+pub const GMOD_FLOOR: f64 = 0.5; // sourced FVS-NE sec. 4.7.1
+pub const POTBAG_FACTOR: f64 = 0.7; // sourced FVS-NE sec. 4.7.1
+pub const PHMOD_FACTOR: f64 = 0.8; // sourced FVS-NE sec. 4.7.2
+pub const BAL_CLASS_OFFSET_IN: f64 = 0.0; // placeholder (range 0-2)
+pub const SITE_INDEX_BASE: f64 = 60.0; // placeholder
+pub const CYCLE_YEARS: u32 = 10; // choice
+pub const CR_CHANGE_CAP_PER_YEAR: f64 = 1.0; // percentage points per year, sec. 4.3.2
+pub const HOPKINS_INDEX: f64 = 0.0; // placeholder
+
+/// Height-diameter equation form.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HtEq {
+    /// Curtis-Arney: HT = 4.5 + P2 exp(-P3 DBH^P4)
+    CurtisArney { p2: f64, p3: f64, p4: f64 },
+    /// Wykoff: HT = 4.5 + exp(B1 + B2/(DBH+1))
+    Wykoff { b1: f64, b2: f64 },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Species {
+    pub code: &'static str,
+    pub ht: HtEq,
+    /// Diameter growth B1, B2, B3 (FVS-NE Table 4.7.1.1; text extract, verify against PDF).
+    pub dg: (f64, f64, f64),
+    /// Height growth b1..b5 (Carmean; b6 = 0). Table 4.7.2.1; text extract.
+    pub hg: (f64, f64, f64, f64, f64),
+    /// Crown-ratio coefficients b1..b4 (Table 4.3.1.1 group row); units of BA/DBH inferred.
+    pub cr: Option<(f64, f64, f64, f64)>,
+    /// Crown-width coefficients a1..a5 (source 01; Table 4.4.1). YB row suspect.
+    pub cw: Option<(f64, f64, f64, f64, f64)>,
+}
+
+/// Species in the generator's default mix, in parse order.
+pub const SPECIES: [Species; 8] = [
+    Species {
+        code: "SM",
+        ht: HtEq::CurtisArney { p2: 209.8555, p3: 2.9528, p4: -0.3679 },
+        dg: (0.0007439, 0.0706905, 0.016240),
+        hg: (3.3721, 0.8407, -0.0150, 2.6208, -0.2661),
+        cr: Some((4.180, 0.0025, 1.410, -0.5120)),
+        cw: Some((4.9399, 1.0727, 0.0, 0.1096, 0.0493)),
+    },
+    Species {
+        code: "YB",
+        ht: HtEq::Wykoff { b1: 4.4388, b2: -4.0872 },
+        dg: (0.0006668, 0.0768212, 0.019046),
+        hg: (2.2835, 0.9794, -0.0054, 0.5819, -0.0281),
+        cr: Some((4.180, 0.0025, 1.410, -0.5120)),
+        cw: Some((-1.1151, 2.2888, 0.0493, 0.0985, 0.0396)),
+    },
+    Species {
+        code: "AB",
+        ht: HtEq::Wykoff { b1: 4.4772, b2: -4.7206 },
+        dg: (0.0006911, 0.0730441, 0.013029),
+        hg: (29.7300, 0.3631, -0.0127, 16.7616, -0.6804),
+        cr: Some((6.210, 0.0073, 9.990, -0.0100)),
+        cw: Some((3.9361, 1.1500, 0.0, 0.1237, 0.0691)),
+    },
+    Species {
+        code: "RM",
+        ht: HtEq::Wykoff { b1: 4.3379, b2: -3.8214 },
+        dg: (0.0007906, 0.0651982, 0.016191),
+        hg: (2.9435, 0.9132, -0.0141, 1.6580, -0.1095),
+        cr: Some((3.400, 0.0066, 2.870, -0.4340)),
+        cw: Some((2.7563, 1.4212, 0.0143, 0.0993, 0.0276)),
+    },
+    Species {
+        code: "WA",
+        ht: HtEq::Wykoff { b1: 4.5959, b2: -6.4497 },
+        dg: (0.0008992, 0.0925395, 0.015004),
+        hg: (1.5768, 0.9978, -0.0156, 0.6705, 0.0182),
+        cr: Some((3.733, 0.0040, 3.632, -0.0412)),
+        cw: Some((1.7625, 1.3413, 0.0, 0.0957, 0.0)),
+    },
+    Species {
+        code: "EH",
+        ht: HtEq::CurtisArney { p2: 266.4562, p3: 3.9931, p4: -0.3860 },
+        dg: (0.0008737, 0.0940538, 0.009149),
+        hg: (2.1493, 0.9979, -0.0175, 1.4086, -0.0008),
+        cr: Some((5.710, 0.0077, 2.290, -0.2530)),
+        cw: Some((6.1924, 1.4491, -0.0178, 0.0341, 0.0)),
+    },
+    Species {
+        code: "WP",
+        ht: HtEq::CurtisArney { p2: 2108.8442, p3: 5.6595, p4: -0.1856 },
+        dg: (0.0011303, 0.0934796, 0.015496),
+        hg: (3.2425, 0.7980, -0.0435, 52.0549, -0.7064),
+        cr: Some((6.640, 0.0135, 3.200, -0.0518)),
+        cw: Some((0.3914, 0.9923, 0.0, 0.1080, 0.0)),
+    },
+    Species {
+        code: "RS",
+        ht: HtEq::CurtisArney { p2: 2163.9468, p3: 6.2688, p4: -0.2161 },
+        dg: (0.0008236, 0.0549439, 0.011942),
+        hg: (1.3307, 1.0442, -0.0496, 3.5829, 0.0945),
+        cr: Some((5.540, 0.0072, 4.200, -0.0530)),
+        cw: None,
+    },
+];
+
+/// Generator default mix as basal-area shares, same order as `SPECIES`.
+pub const MIX_DEFAULT: [f64; 8] = [0.35, 0.15, 0.15, 0.10, 0.05, 0.10, 0.05, 0.05];

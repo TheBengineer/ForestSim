@@ -1,0 +1,33 @@
+//! Parallel NE stand growth engine. Port of `tools/ne_stand_sim.py` (reference) and
+//! `tools/ne_stand_generator.py`. Constants are copied from `tools/ne_constants.py`; each
+//! value's status is recorded there. Light layer and mortality are not implemented (off).
+//!
+//! Units: DBH in, height ft, basal area ft2 (per tree) and ft2/ac (per stand), ABAG ft2/yr.
+
+pub mod constants;
+pub mod generator;
+pub mod growth;
+
+/// One stem.
+#[derive(Clone, Debug)]
+pub struct Tree {
+    /// Index into `constants::SPECIES`.
+    pub species: usize,
+    pub dbh: f64,
+    pub height: f64,
+    /// Crown ratio, percent; `None` where the species has no crown-ratio coefficients.
+    pub cr: Option<f64>,
+    /// Crown width, ft; `None` where the species has no crown-width row.
+    pub fcw: Option<f64>,
+}
+
+/// Stand summary per acre.
+#[derive(Clone, Copy, Debug)]
+pub struct Summary {
+    pub year: u32,
+    pub tpa: f64,
+    pub ba: f64,
+    pub saw_ba: f64,
+    pub qmd: f64,
+    pub mean_ht: f64,
+}

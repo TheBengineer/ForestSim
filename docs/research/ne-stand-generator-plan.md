@@ -61,7 +61,7 @@ Default equation is Curtis-Arney (C) for most species, Wykoff (W) for others. Cu
 | Spruce/fir (BF, RS, NS, BS, PI, WS) | C | 2163.9468 | 6.2688 | −0.2161 | 0.1–0.2 | 4.5084 | −6.0116 |
 | Eastern white pine (WP) | C | 2108.8442 | 5.6595 | −0.1856 | 0.4 | 4.6090 | −6.1896 |
 
-All 80+ species rows are in the FVS-NE Table 4.1.1 text extract (scratchpad fvs-ne.txt, lines ~539–600). Species with no own data use a surrogate (for example, RN uses hemlock; BM uses sugar maple).
+The full Table 4.1.1 is in the FVS-NE text extract (scratchpad fvs-ne.txt, from line ~539); only the species in the table above were copied into this note. Species with no own data use a surrogate (for example, RN uses hemlock; BM uses sugar maple).
 
 ### Crown ratio (FVS-NE sec. 4.3, Holdaway 1986, Table 4.3.1.1)
 

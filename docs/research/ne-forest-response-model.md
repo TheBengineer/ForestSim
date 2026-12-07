@@ -170,3 +170,19 @@ The light integration must follow leaf display, not the whole calendar year. The
 **Implementation note:** the light multiplier needs a per-species leaf-on fraction (or leaf-on dates) and an evergreen flag, in addition to the shade class. FVS-NE's own model has no leaf phenology (it is an annual growth model), so this is an addition to it, not a replacement.
 
 **Open:** leaf-on dates for New England, to be taken from a source; not yet looked up. Marked **[bg]** until sourced.
+
+## Leaf-on dates (fetched, this session)
+
+Source: UVM Forest Ecosystem Monitoring Cooperative, Forest Phenology, 2015 update (sugar maple, Mount Mansfield, Vermont): https://www.uvm.edu/femc/products/long_term_update/2015/phenology
+
+- **Leaf-out (sugar maple, lower site, 415 m):** full leaf expansion at about day of year 137 (mid-May) as the long-term mean, from 1991 onward. The 2015 value (DOY 132) was 5 days earlier than that mean, which fixes the mean at about 137.
+- **Bud break:** long-term mean about DOY 124.
+- **Leaf drop (lower site):** the long-term trend is a 6.9-day cumulative delay over 1991–2015. The absolute mean DOY for full leaf drop is in Figure 9 and was not extracted from the text. Not yet a number.
+- **Upper site (670 m):** no trend in fall phenology reported.
+- **Caveat (UVM text):** the date of leaf drop can follow weather events, not only senescence.
+
+**Leaf-on period, sugar maple, lower Mansfield:** about DOY 137 to the full leaf-drop mean. With a late-October drop, that is roughly 150–160 days, but the drop date is **[bg]** until read from Figure 9 or a numeric table.
+
+**Other species:** the UVM data are sugar maple only. Leaf-on dates for beech, yellow birch, white ash and the other deciduous species are not yet sourced. Harvard Forest dataset HF003 (bud break and leaf-fall for sugar maple, red maple, yellow birch) is the next source.
+
+**Tripler et al. (2005):** citation confirmed as Tripler, C. E., Canham, C. D., Inouye, R. S. and Schnurr, J. L. (2005), "Competitive hierarchies of temperate tree species: interactions between resource availability and white-tailed deer", Ecoscience 12: 494–505. Full text not retrieved; the Cary Institute reprint link (bibcite reference 2700) was not opened.

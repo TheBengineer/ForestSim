@@ -95,7 +95,7 @@
       <div id="sceneMsg"></div>
     </div>
     <div class="legend" id="legend"></div>
-    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height.</p>
+    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species (sugar maple, yellow birch, beech, red maple, white ash) are drawn as oblate spheroids; evergreens (hemlock, white pine, red spruce) as cones. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height.</p>
   </section>
 
   <section class="card" aria-label="Stand time series">
@@ -130,6 +130,8 @@ var SPECIES = {
   WP: ['white pine', '#B8A100'], RS: ['red spruce', '#444E8C']
 };
 var GREY = '#9a9a9a';
+// deciduous species are drawn as oblate spheroids; the rest (evergreen conifers, unknown codes) as cones
+var DECIDUOUS = { SM: 1, YB: 1, AB: 1, RM: 1, WA: 1 };
 var RAMP = ['#440154', '#31688e', '#35b779', '#fde725'].map(function (c) { return new THREE.Color(c); });
 var GROUND_BASE = 0xdde8d3, GROUND_SEL = 0xf2e3a0;
 var STOCK_LINES = [
@@ -161,7 +163,7 @@ var S = {
   standYears: [],      // logged years from stands.csv
   trees: null,         // parsed trees.csv (typed arrays)
   idx: null,           // tree index: sidList, sidIndex, base, slots, years, rowOf
-  mesh: null,
+  mesh: null, sphere: null,   // cones (evergreen) and oblate spheroids (deciduous)
   ground: null, planes: [], bounds: null, framed: false,
   cam: { theta: 0.6, phi: 0.95, dist: 3000, target: null },
   t: 0, playing: false, lastTs: 0, dirty: true, selected: null
@@ -368,6 +370,7 @@ function parseTrees(text) {
     if (!isNaN(T.rl[i])) rlCount++;
   }
   T.hasRL = rlCount > 0; T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
+  T.deciduous = T.spCodes.map(function (c) { return DECIDUOUS[c] === 1 ? 1 : 0; });
   T.spColor = T.spCodes.map(function (code) {
     var sp = SPECIES[code];
     return new THREE.Color(sp ? sp[1] : GREY);
@@ -465,20 +468,19 @@ async function loadSample() {
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {
   if (!renderer) return;
-  if (S.mesh) {
-    scene.remove(S.mesh);
-    S.mesh.geometry.dispose();
-    S.mesh.material.dispose();
-    S.mesh = null;
-  }
+  [S.mesh, S.sphere].forEach(function (m) {
+    if (!m) return;
+    scene.remove(m);
+    m.geometry.dispose();
+    m.material.dispose();
+  });
+  S.mesh = null; S.sphere = null;
   if (!S.idx || S.idx.slots === 0) return;
-  var geo = new THREE.ConeGeometry(1, 1, 9, 1); // unit cone: apex at +0.5, base at -0.5
-  var mat = new THREE.MeshLambertMaterial();
-  var m = new THREE.InstancedMesh(geo, mat, S.idx.slots);
-  m.count = 0;
-  m.frustumCulled = false;
-  scene.add(m);
-  S.mesh = m;
+  // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
+  var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), new THREE.MeshLambertMaterial(), S.idx.slots);
+  var sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshLambertMaterial(), S.idx.slots);
+  [cone, sph].forEach(function (m) { m.count = 0; m.frustumCulled = false; scene.add(m); });
+  S.mesh = cone; S.sphere = sph;
 }
 
 function bracket(Y, t) {
@@ -504,13 +506,13 @@ function rampColor(v, out) {
 }
 
 function renderTrees(t, snap) {
-  var T = S.trees, I = S.idx, mesh = S.mesh;
-  if (!mesh || !T || !I) return 0;
+  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere;
+  if (!mesh || !sph || !T || !I) return 0;
+  var nCone = 0, nSph = 0;
   var br = bracket(I.years, t), k0 = br[0], k1 = br[1], f = br[2];
   var slots = I.slots, rowOf = I.rowOf;
   var n0 = k0 * slots, n1 = k1 * slots;
   var colourByRL = el.colorBy.value === 'rel_light' && T.hasRL;
-  var count = 0;
   for (var s = 0; s < slots; s++) {
     var r0 = rowOf[n0 + s], r1 = rowOf[n1 + s];
     if (r0 < 0 && r1 < 0) continue;  // tree not logged at either bracketing year
@@ -535,21 +537,30 @@ function renderTrees(t, snap) {
     var base = ht * (1 - crown);
     var h = ht - base;
     _p.set(x, base + h / 2, y);
-    _s.set(radius, h, radius);
+    var target, n;
+    if (T.deciduous[sp]) {
+      // oblate spheroid: horizontal radius = crown radius, vertical semi-axis = half the crown depth
+      _s.set(radius, h / 2, radius);
+      target = sph; n = nSph++;
+    } else {
+      _s.set(radius, h, radius);
+      target = mesh; n = nCone++;
+    }
     _m.compose(_p, _q, _s);
-    mesh.setMatrixAt(count, _m);
+    target.setMatrixAt(n, _m);
     if (colourByRL) {
       if (isNaN(rl)) _c.copy(GREY_COL); else rampColor(rl, _c);
     } else {
       _c.copy(T.spColor[sp]);
     }
-    mesh.setColorAt(count, _c);
-    count++;
+    target.setColorAt(n, _c);
   }
-  mesh.count = count;
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  return count;
+  [mesh, sph].forEach(function (m, j) {
+    m.count = j === 0 ? nCone : nSph;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  });
+  return nCone + nSph;
 }
 
 // ---- legend, notes, timeline ----------------------------------------------

@@ -86,6 +86,20 @@ The generator should lay out the belts as stacked north-south strips, with the i
 
 These are for a generator; the forest silviculture session should map them to species through the USDA guide.
 
+## Crossing the layers: site classes, not single bands
+
+Each band differs in more than rock. Bedrock, soil parent material, drainage, slope and tree growth all change from one band to the next, and they change in combination. A marble valley on till with good drainage is not the same site as a marble valley on lake clay with poor drainage, even though both sit on the same bedrock. The generator should therefore assign each cell a **site class** built from several inputs, not a single band label:
+
+- **Bedrock** (hardness, calcareousness): sets the base pH, calcium, and weathering rate.
+- **Surficial material** (till, outwash, lake clay, marine clay, thin ledge): sets texture, water-holding and depth.
+- **Drainage class** (well, moderately well, somewhat poorly, poorly drained): decided by the surficial material and the slope position; it modifies the effect of the bedrock. Poorly drained soils on marble can be as acid and as nutrient-poor as well-drained soils on granite, because waterlogging and organic accumulation override the rock.
+- **Slope and aspect**: move water and soil, and set the local temperature and moisture.
+- **Tree growth class**: a result of the four inputs above, not an input. The silviculture session should supply the growth response for each class from the USDA guide (gtr_nrs132).
+
+A practical rule for the generator: compute the site class from the four inputs first, then look up species composition and growth in that class. The band names are labels for where the inputs usually fall together; they are not the inputs.
+
+**Status:** this is a design proposal from the notes, not a sourced result. The drainage effects, the marble-plus-poor-drainage case, and the species responses are **[bg]** until checked against the NRCS soil survey and the USDA guide.
+
 ## What I could not verify
 
 - Any full USGS Geolex unit entry (Cheshire, Monkton, Portland, Concord Granite, New Hampshire). All returned 403.

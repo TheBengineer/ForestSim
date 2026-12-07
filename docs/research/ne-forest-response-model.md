@@ -128,3 +128,17 @@ Search (WebSearch, extended) gave qualitative results and leads; no per-species 
 - **SORTIE light model (Lieffers 1999 review; Predictions of understorey light in northern hardwoods):** uses gap light index (percentage of PAR transmitted to a point over the growing season), calibrated against leaf area index. A calibrated k is the route to a light multiplier. Links: https://sortie-nd.org/research/pubs/Tripler_et_al_2005_Ecoscience_12-494-505.pdf (competitive hierarchies; 2005 Ecoscience, not retrieved: the server's certificate failed in curl, exit 60) ; https://archipel.uqam.ca/1611/1/1999_028_Lieffers.pdf.
 
 **Gap:** no numeric light extinction coefficient or shade-response curve for the species in the full FVS-NE set. Next step: read Beaudet et al. (2002) and the SORTIE-ND parameter tables (Tripler et al. 2005) through a route that works (Chrome for PDFs has no text layer; the curl certificate fault needs another route).
+
+## Solar angle for the light layer (user proposal, refined)
+
+The user proposed modelling light as arriving at 45° rather than straight down, since New England sits near 45° N. The latitude point is right, but a fixed 45° is not the right model:
+
+- At 45° N, the sun's noon elevation is about 45° only at the equinoxes. It is about 68° at the June solstice and about 22° at the December solstice. (Geometry: noon elevation = 90° − latitude + solar declination; declination ranges ±23.4°.) Source for the geometry: standard solar geometry, **[bg]** (not checked against a published text).
+- The light entering the canopy therefore varies by day and by season. Growing-season light is higher than the annual mean, because the leaf-on months (roughly May to September) have high sun.
+- The path length through a crown or stratum scales as 1/sin(elevation). Low winter sun crosses more canopy per unit height; high summer sun crosses less. That is why the angle matters for transmission.
+
+**Recommended model:** compute sun elevation from latitude and day of year (and hour, if daily light is integrated), then integrate transmission over the leaf-on period. A fixed 45° can be a first approximation for an annual mean, but label it as such, and do not present it as the sun's angle.
+
+**Also:** the sun is not only a height effect. Its azimuth moves through the day, so which side of a crown is shaded changes too. FVS-NE is distance-independent and has no azimuth, so direction of shade is outside what it models. The light layer would be the first place it enters, if at all.
+
+**Open:** whether to integrate over the season (more accurate, more cost) or use the 45° mean for the first version (cheap, approximate). The user's decision.

@@ -132,7 +132,8 @@ pub fn generate_seeded(ba_target: f64, mix: &[f64; 8], seed: u64, origin: (f64, 
         for _ in 0..n {
             let x = origin.0 + rng.unit() * side;
             let y = origin.1 + rng.unit() * side;
-            trees.push(Tree { species: s, dbh: d, height: h, cr, fcw, x, y });
+            let id = trees.len();
+            trees.push(Tree { id, species: s, dbh: d, height: h, cr, fcw, x, y });
         }
     }
     trees

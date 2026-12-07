@@ -53,6 +53,18 @@ Size: 100 stands × 50 years with logging is about 1.0 million tree rows (53 MB 
 - **No mortality or ingrowth:** tree counts stay the same across years. Stands past about year 40 exceed the A-line (see the single-stand run), so late frames show over-dense stands.
 - **Crown widths:** yellow birch values are suspect (see the one-stand note).
 
+## Mortality (placeholder, off by default)
+
+Pass `mortality` as the sixth argument to `ne-engine batch` to turn it on:
+
+```bash
+cargo run --release -- batch 100 50 8 out/stands.csv out/trees.csv mortality
+```
+
+Each tree dies in a cycle with probability `1 − (1 − p)^10`, where `p = MR(RELHT) × (1 − MWT) × 0.1` per year, and MR is the FVS-NE sec. 5.0 expression. Draws come from a per-stand seed, so results are the same for any thread count.
+
+**Not trustworthy yet.** MWT is unsourced and set to 0 for all species. MR barely varies with RELHT, so the formula gives about 8.4% mortality per year for every tree. In one test stand, trees per acre fell from 146 to 64 in 10 years and to 2 by year 50. That is not plausible, so either the 0.1 scale or the MR form is misread in the notes. Check the FVS-NE PDF before using mortality output. Density-related mortality (maximum SDI) is not implemented.
+
 ## Determinism
 
 Output does not depend on the thread count: the batch tests check that 1 and 4 threads give identical CSVs.

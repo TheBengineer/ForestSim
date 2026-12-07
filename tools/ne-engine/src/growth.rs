@@ -4,7 +4,43 @@
 
 use crate::constants::*;
 use crate::generator::{crown_ratio_pct, crown_width_ft, ba_per_tree};
+use crate::generator::Rng;
 use crate::{Summary, Tree};
+
+/// Run options. Mortality is off by default; MWT is a placeholder (see constants).
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub mortality: bool,
+    /// Seed for mortality draws; the batch runner passes the stand id.
+    pub seed: u64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { mortality: false, seed: 0 }
+    }
+}
+
+/// Annual mortality probability for one tree: MR(RELHT) * (1 - MWT) * scale, clamped to [0, 1].
+pub fn annual_mortality(species: usize, relht: f64) -> f64 {
+    let (a, b, c) = MORT_MR;
+    let mr = a + b * relht + c * relht * relht * relht;
+    (mr * (1.0 - MWT_PLACEHOLDER[species]) * MORT_SCALE).clamp(0.0, 1.0)
+}
+
+/// Remove trees that die during a cycle of `years`. Deterministic for a given RNG state.
+pub fn mortality_cycle(trees: &mut Vec<Tree>, years: u32, rng: &mut Rng) {
+    let relhts = relht_per_tree(trees);
+    let mut keep = Vec::with_capacity(trees.len());
+    for (t, relht) in trees.drain(..).zip(relhts) {
+        let p_yr = annual_mortality(t.species, relht);
+        let p_cycle = 1.0 - (1.0 - p_yr).powi(years as i32);
+        if rng.unit() >= p_cycle {
+            keep.push(t);
+        }
+    }
+    *trees = keep;
+}
 
 pub fn stand_ba_per_acre(trees: &[Tree]) -> f64 {
     trees.iter().map(|t| ba_per_tree(t.dbh)).sum::<f64>() / ACRES
@@ -79,7 +115,7 @@ pub fn age_from_height(s: usize, ht: f64, si: f64) -> f64 {
 }
 
 /// Advance the stand by one cycle of `years`. Mutates `trees` in place.
-pub fn cycle_growth(trees: &mut [Tree], si: f64, years: u32) {
+pub fn cycle_growth(trees: &mut Vec<Tree>, si: f64, years: u32) {
     let ba_stand = stand_ba_per_acre(trees);
     let bals = bal_per_tree(trees);
     let relhts = relht_per_tree(trees);
@@ -126,24 +162,39 @@ pub fn summary(trees: &[Tree], year: u32) -> Summary {
 }
 
 /// Run `years` in cycles of `CYCLE_YEARS`, returning a summary at year 0 and each cycle end.
-pub fn run(trees: &mut [Tree], si: f64, years: u32) -> Vec<Summary> {
+pub fn run(trees: &mut Vec<Tree>, si: f64, years: u32) -> Vec<Summary> {
     run_with_callback(trees, si, years, |_, _| {})
 }
 
 /// As `run`, and calls `on_cycle(year, trees)` at year 0 and at the end of every cycle, so a
 /// caller can log tree state. Tree state is the cycle-end state; growth is not interpolated.
 pub fn run_with_callback<F: FnMut(u32, &[Tree])>(
-    trees: &mut [Tree],
+    trees: &mut Vec<Tree>,
     si: f64,
     years: u32,
+    on_cycle: F,
+) -> Vec<Summary> {
+    run_full(trees, si, years, Options::default(), on_cycle)
+}
+
+/// Full run: growth, then (optionally) mortality, each cycle. Logs at year 0 and each cycle end.
+pub fn run_full<F: FnMut(u32, &[Tree])>(
+    trees: &mut Vec<Tree>,
+    si: f64,
+    years: u32,
+    opts: Options,
     mut on_cycle: F,
 ) -> Vec<Summary> {
     let mut rows = vec![summary(trees, 0)];
     on_cycle(0, trees);
+    let mut rng = Rng::new(opts.seed ^ 0x5DEE_CE66_D1CE_4E5B);
     let mut y = 0;
     while y < years {
         let step = CYCLE_YEARS.min(years - y);
         cycle_growth(trees, si, step);
+        if opts.mortality {
+            mortality_cycle(trees, step, &mut rng);
+        }
         y += step;
         rows.push(summary(trees, y));
         on_cycle(y, trees);

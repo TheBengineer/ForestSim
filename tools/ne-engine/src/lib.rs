@@ -12,6 +12,8 @@ pub mod growth;
 /// One stem.
 #[derive(Clone, Debug)]
 pub struct Tree {
+    /// Stable id within the stand (index at generation); survives mortality.
+    pub id: usize,
     /// Index into `constants::SPECIES`.
     pub species: usize,
     pub dbh: f64,

@@ -6,6 +6,7 @@
 //!       stands.csv: one row per stand per cycle (summary).
 //!       trees.csv:  one row per tree per cycle (positions, DBH, height, crown), for animation.
 //!       Without a trees.csv path, tree logging is off.
+//!       Pass `mortality` as the 6th argument to turn mortality on (placeholder MWT, see constants).
 
 use ne_engine::constants::*;
 use ne_engine::{batch, generator, growth};
@@ -34,10 +35,14 @@ fn batch_cmd(args: &[String]) {
         .get(2)
         .and_then(|s| s.parse().ok())
         .unwrap_or_else(|| std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1));
-    let stands_path = args.get(3);
-    let trees_path = args.get(4);
+    let stands_path = args.get(3).filter(|s| !s.is_empty());
+    let trees_path = args.get(4).filter(|s| !s.is_empty());
+    let mortality = args.get(5).map(|s| s == "mortality").unwrap_or(false);
 
-    let specs = batch::grid(n);
+    let mut specs = batch::grid(n);
+    for sp in specs.iter_mut() {
+        sp.mortality = mortality;
+    }
     let t0 = Instant::now();
     let results = batch::run_batch(&specs, years, threads, trees_path.is_some());
     let secs = t0.elapsed().as_secs_f64();
@@ -52,10 +57,11 @@ fn batch_cmd(args: &[String]) {
     }
     let tree_rows: usize = results.iter().map(|r| r.trees.len()).sum();
     eprintln!(
-        "{} stands x {} years on {} threads in {:.3} s ({:.1} stand-years/s); tree rows logged: {}",
+        "{} stands x {} years on {} threads, mortality {}, in {:.3} s ({:.1} stand-years/s); tree rows logged: {}",
         n,
         years,
         threads,
+        if mortality { "ON (placeholder MWT)" } else { "off" },
         secs,
         (n as f64 * years as f64) / secs,
         tree_rows

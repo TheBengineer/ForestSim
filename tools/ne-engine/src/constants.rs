@@ -16,6 +16,14 @@ pub const CYCLE_YEARS: u32 = 10; // choice
 pub const CR_CHANGE_CAP_PER_YEAR: f64 = 1.0; // percentage points per year, sec. 4.3.2
 pub const HOPKINS_INDEX: f64 = 0.0; // placeholder
 
+// Mortality (FVS-NE sec. 5.0). MR = 0.84525 - 0.01074 RELHT + 0.0000002 RELHT^3;
+// MORT = MR * (1 - MWT) * 0.1. MWT per species is NOT sourced (placeholder, 0 = no shade
+// tolerance modifier). The scale 0.1 and MR form are as recorded in the research notes; at
+// MWT 0 they give about 8% per year for every tree, which looks too high. Verify before use.
+pub const MORT_MR: (f64, f64, f64) = (0.84525, -0.01074, 0.0000002);
+pub const MORT_SCALE: f64 = 0.1;
+pub const MWT_PLACEHOLDER: [f64; 8] = [0.0; 8];
+
 /// Height-diameter equation form.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum HtEq {

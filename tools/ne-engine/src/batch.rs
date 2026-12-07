@@ -27,6 +27,8 @@ pub struct StandSpec {
     pub mix: [f64; 8],
     /// Origin of the stand's block, ft.
     pub origin: (f64, f64),
+    /// Run with mortality (placeholder MWT; see constants).
+    pub mortality: bool,
 }
 
 /// One tree at one logged year. Positions are absolute (block origin included), in ft.
@@ -71,6 +73,7 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
                     (i % LAYOUT_COLUMNS) as f64 * side,
                     (i / LAYOUT_COLUMNS) as f64 * side,
                 ),
+                mortality: false,
             }
         })
         .collect()
@@ -81,13 +84,14 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
 pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
     let mut trees = generate_seeded(spec.ba_target, &spec.mix, spec.id as u64, spec.origin);
     let mut log: Vec<TreeRow> = Vec::new();
+    let opts = growth::Options { mortality: spec.mortality, seed: spec.id as u64 };
     let rows = if log_trees {
-        growth::run_with_callback(&mut trees, spec.site_index, years, |year, ts| {
-            for (tree_id, t) in ts.iter().enumerate() {
+        growth::run_full(&mut trees, spec.site_index, years, opts, |year, ts| {
+            for t in ts.iter() {
                 log.push(TreeRow {
                     stand_id: spec.id,
                     year,
-                    tree_id,
+                    tree_id: t.id,
                     species: SPECIES[t.species].code,
                     x: t.x,
                     y: t.y,
@@ -99,7 +103,7 @@ pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
             }
         })
     } else {
-        growth::run(&mut trees, spec.site_index, years)
+        growth::run_full(&mut trees, spec.site_index, years, opts, |_, _| {})
     };
     StandResult { spec: spec.clone(), rows, trees: log }
 }
@@ -221,6 +225,41 @@ mod tests {
         for s in &r.rows {
             assert!((ba_at(s.year) - s.ba).abs() < 1e-6, "year {}", s.year);
         }
+    }
+
+    #[test]
+    fn mortality_off_by_default_and_on_removes_trees() {
+        let mut off = grid(1);
+        let on = {
+            let mut s = off[0].clone();
+            s.mortality = true;
+            vec![s]
+        };
+        let off_res = run_batch(&off, 30, 1, true);
+        let on_res = run_batch(&on, 30, 1, true);
+        assert_eq!(off_res[0].trees.iter().filter(|t| t.year == 30).count(),
+                   off_res[0].trees.iter().filter(|t| t.year == 0).count());
+        let n0 = on_res[0].trees.iter().filter(|t| t.year == 0).count();
+        let n30 = on_res[0].trees.iter().filter(|t| t.year == 30).count();
+        assert!(n30 < n0, "mortality should remove trees: {n0} -> {n30}");
+        // ids stay unique within a logged year and refer to the year-0 stems
+        let mut ids: Vec<usize> = on_res[0].trees.iter().filter(|t| t.year == 30).map(|t| t.tree_id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), n30);
+        off.clear();
+    }
+
+    #[test]
+    fn mortality_is_deterministic_across_threads() {
+        let mut specs = grid(6);
+        for s in specs.iter_mut() {
+            s.mortality = true;
+        }
+        assert_eq!(
+            trees_to_csv(&run_batch(&specs, 20, 1, true)),
+            trees_to_csv(&run_batch(&specs, 20, 3, true))
+        );
     }
 
     #[test]

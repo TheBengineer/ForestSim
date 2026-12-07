@@ -202,3 +202,30 @@ Source: Harvard Forest Data Archive HF003, Phenology of Woody Species at Harvard
 - These are pooled means over species. The per-species CSVs (the full hf003-06 and hf003-08 data files, not the previews) give species-level dates and were not downloaded. Those are the next step for a per-species leaf-on table.
 - The site is Massachusetts, not Vermont or New Hampshire, and at lower elevation than much of the island. Expect a few days' difference for northern sites.
 - Harvard Forest's species include beech, yellow birch, white ash, red maple, red oak and white oak, which overlap the island's northern hardwood species.
+
+## Per-species leaf-on dates, Harvard Forest HF003 (full data, this session)
+
+Files: hf003-06-spring-mean-spp.csv (spring, 1990–2023) and hf003-08-fall-mean-spp.csv (fall, 1991–2023), from https://harvardforest.fas.harvard.edu/data/p00/hf003/ . Medians of yearly species means (33 years per species). Day of year (DOY).
+
+| Species (code) | Bud break DOY | 75 % leaf size DOY | 50 % colour DOY | 50 % leaf fall DOY | Leaf-on proxy (days, fall − 75 %) |
+|---|---|---|---|---|---|
+| Sugar maple (ACSA) | 122 | 140 | 281 | 293 | 153 |
+| Red maple (ACRU) | 128 | 148 | 272 | 282 | 134 |
+| Striped maple (ACPE) | 127 | 148 | 280 | 290 | 142 |
+| Yellow birch (BEAL) | 128 | 145 | 274 | 283 | 138 |
+| Black birch (BELE) | 131 | 145 | 279 | 289 | 144 |
+| Paper birch (BEPA) | 125 | 141 | 277 | 288 | 147 |
+| Beech (FAGR) | 128 | 143 | 292 | 303 | 160 |
+| White ash (FRAM) | 132 | 153 | 273 | 283 | 130 |
+| Red oak (QURU) | 128 | 150 | 290 | 304 | 154 |
+| White oak (QUAL) | 134 | 154 | 282 | 294 | 140 |
+| Black oak (QUVE) | 130 | 154 | 284 | 293 | 140 |
+| Black cherry (PRSE) | 112 | 143 | 284 | 291 | 148 |
+| Black gum (NYSY) | 137 | 161 | 273 | 283 | 122 |
+
+Notes:
+- The "leaf-on proxy" is the days from 75 % leaf size to 50 % leaf fall. It is a proxy for the period when the crown shades the understory, not an exact leaf-on duration. Full leaf-out is earlier, and leaf fall is spread over several weeks after the 50 % point.
+- Beech and red oak hold leaves longest (about 155–160 days); white ash and black gum shortest (about 122–130 days). This ordering matters for the light layer: beech under-storey is shaded longest.
+- Evergreens (hemlock, TSCA; red spruce; white pine) are not in this table. The file lists TSCA (hemlock) and PIST (white pine) but they are not deciduous, so their leaves are on all year.
+- Site and sample: Harvard Forest, Massachusetts, 42.5° N, 335–365 m; 33 years. Not island-specific. The UVM sugar maple figure (full leaf-out DOY 137) is a different measure from the 75 % DOY 140 here; they agree within a few days.
+- Shadbush (AMLA) and some other species are not in the spring file.

@@ -40,3 +40,61 @@ Build visual output for the stand, so results can be inspected later:
 - **Leaf-on overlay:** a band showing each deciduous species' leaf-on period (from the Harvard Forest table), so the winter light gap is visible.
 
 Output format and tool: to be chosen when the sub-session starts (a static image per run, or a page that can be replayed).
+
+## Generator inputs gathered (FVS-NE tables and USDA guide)
+
+Source values are copied from the FVS-NE Northeast Variant Overview (62 pp, text extract) and the USDA guide gtr_nrs132. The crown-width values come from a text extract in which some multi-coefficient columns are misaligned; check them against the PDF before coding.
+
+### Height-diameter (FVS-NE sec. 4.1, Table 4.1.1)
+
+Default equation is Curtis-Arney (C) for most species, Wykoff (W) for others. Curtis-Arney form: HT = 4.5 + P2·exp(−P3·DBH^P4) for DBH ≥ 3 in; below 3 in a linear blend to bud-width height Dbw. Wykoff form: HT = 4.5 + exp(B1 + B2/(DBH + 1)).
+
+| Species (code) | Eq | P2 | P3 | P4 | Dbw (ft) | B1 | B2 |
+|---|---|---|---|---|---|---|---|
+| Sugar maple (SM, BM) | C / W | 209.8555 | 2.9528 | −0.3679 | 0.2 | 4.4834 | −4.5431 |
+| Red maple (RM) | W | 268.5564 | 3.1143 | −0.2941 | 0.2 | 4.3379 | −3.8214 |
+| Yellow birch (YB) | W | 170.5253 | 2.6883 | −0.4008 | 0.1 | 4.4388 | −4.0872 |
+| American beech (AB) | W | 526.1393 | 3.8923 | −0.2259 | 0.1 | 4.4772 | −4.7206 |
+| White ash (WA) | W | 91.3528 | 6.9961 | −1.2294 | 0.2 | 4.5959 | −6.4497 |
+| Yellow-poplar (YP) | C | 625.7697 | 3.8732 | −0.2335 | 0.2 | 4.6892 | −4.9605 |
+| Hemlock (EH, HM, RN, JP) | C / W | 266.4562 | 3.9931 | −0.3860 | 0.1 | 4.5084 | −6.0116 |
+| Spruce/fir (BF, RS, NS, BS, PI, WS) | C | 2163.9468 | 6.2688 | −0.2161 | 0.1–0.2 | 4.5084 | −6.0116 |
+| Eastern white pine (WP) | C | 2108.8442 | 5.6595 | −0.1856 | 0.4 | 4.6090 | −6.1896 |
+
+All 80+ species rows are in the FVS-NE Table 4.1.1 text extract (scratchpad fvs-ne.txt, lines ~539–600). Species with no own data use a surrogate (for example, RN uses hemlock; BM uses sugar maple).
+
+### Crown ratio (FVS-NE sec. 4.3, Holdaway 1986, Table 4.3.1.1)
+
+Equation {4.3.1.1} is CR = f(b1..b4, BA, DBH) with species grouped into 26 groups. Group coefficients are captured; the species-to-group mapping is not yet. Regeneration crown ratio (equation {4.3.3.1}): CR = 0.89722 − 0.0000461·PCCF + RAN, bounded 0.2 < CR < 0.9.
+
+### Crown width (FVS-NE sec. 4.4, Table 4.4.1)
+
+Each species has an equation number, coefficients a1–a5, and a bound (DBH or FCW). Selected rows:
+
+| Species | Eq | a1 | a2 | a3 | a4 | a5 | Bound |
+|---|---|---|---|---|---|---|---|
+| Balsam fir (BF) | 01201 | 0.6564 | 0.8403 | — | 0.0792 | — | FCW < 34 |
+| Eastern hemlock (EH, HM) | 26101 | 6.1924 | 1.4491 | −0.0178 | 0.0341 | — | DBH < 40 |
+| Eastern white pine (WP) | 12901 | 0.3914 | 0.9923 | — | 0.1080 | — | FCW < 45 |
+| Red maple (RM) | 31601 | 2.7563 | 1.4212 | 0.0143 | 0.0993 | 0.0276 | DBH < 50 |
+| Sugar maple (SM) | 31801 | 4.9399 | 1.0727 | — | 0.1096 | 0.0493 | FCW < 54 |
+| Yellow birch (YB) | 37101 | −1.1151 | 2.2888 | 0.0493 | 0.0985 | 0.0396 | DBH < 30 |
+| American beech (AB) | 53101 | 3.9361 | 1.1500 | — | 0.1237 | 0.0691 | FCW < 80 |
+| White ash (WA) | 54101 | 1.7625 | 1.3413 | — | 0.0957 | — | FCW < 62 |
+| Yellow-poplar (YP) | 62101 | 3.3543 | 1.1627 | — | 0.0857 | — | FCW < 61 |
+| Hickory (HI) | 40701 | 4.5453 | 1.3721 | — | 0.0430 | — | FCW < 54 |
+
+Open: the equation forms for each crown-width number (01201 etc.) and the other species (oaks, black cherry, basswood, birches not listed here) are in the table; the form for each equation number is not yet extracted.
+
+### Stocking targets (USDA guide gtr_nrs132, pp. 5 and 9)
+
+- Current marking guide: aim for 60–80 ft²/ac residual basal area with at least 25 ft² in sawtimber (up to 50–60 ft²) as a reasonable goal (p. 9).
+- On good or excellent sites such as enriched sites and calcareous tills, 50–60 ft² residual sawtimber with 80 ft² total is feasible (p. 5).
+- Bartlett Experimental Forest (Table 5, Leak & Gove 2008): growth of poletimber is much greater under 60 ft² than under 80 ft² residual BA (a more responsive understory). Used as a sensitivity range, not a target.
+- Older guide (Leak et al. 1987): reverse-J structure with q-factor 1.5 gives about 30 ft² poletimber, 20 ft² small sawtimber and 20 ft² of trees ≥16 in. Superseded by the BA-range approach, but usable as a diameter-class check.
+
+### Still open for the generator
+
+- Species-to-group map for Table 4.3.1.1 (crown ratio).
+- Crown-width equation forms for numbers 01201–106xx.
+- Stem density and diameter distribution targets per site class (not in the guide text read so far).

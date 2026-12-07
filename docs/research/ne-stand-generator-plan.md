@@ -98,3 +98,20 @@ Open: the equation forms for each crown-width number (01201 etc.) and the other 
 - Species-to-group map for Table 4.3.1.1 (crown ratio).
 - Crown-width equation forms for numbers 01201–106xx.
 - Stem density and diameter distribution targets per site class (not in the guide text read so far).
+
+## Stocking definitions for the generator (guide numbers)
+
+Basal area is in ft² per acre. The field method is the prism (angle-gauge) scan: each counted tree adds the prism's basal-area factor, so 10 counted trees with a 10-factor prism gives 100 ft²/ac. The limiting-distance rule still needs checking against a forestry text.
+
+These definitions replace the earlier rule of thumb that 100 ft²/ac is "full."
+
+| Term | Hardwood (ft²/ac) | Source |
+|---|---|---|
+| C-line, minimum residual | ~50 at very low density to ~35 at ~400 trees/ac | silviculture note §3.1 (read by eye, ±5–10 ft², ±50 trees/ac) |
+| B-line, fully stocked | ~65 at low density to ~55 at ~600 trees/ac | same |
+| A-line, upper bound | ~125 at very low density to ~90 at ~1,000 trees/ac | same |
+| Residual target for marking | 60–80, with ≥25 in sawtimber (up to 50–60) | USDA gtr_nrs132, p.9 |
+
+Mixed-wood chart runs about 50–60 ft² above the hardwood chart (silviculture note, p.23).
+
+Use for the generator: full stocking is the B-line, about 55–65 ft²/ac for hardwood. The stem count comes from the B-line at the chosen mean diameter. The residual target 60–80 sets the starting basal area for a managed stand. Values are read from a figure by eye, so treat them as ±5–10 ft² until the chart is checked.

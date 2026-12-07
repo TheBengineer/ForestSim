@@ -40,12 +40,24 @@ relief, forest canopy that looks like canopy, water, roads and clearings. Not a 
   Recent cuts show as bright clearings with slash and skid trails; roads show as pale lines.
 - **Water.** Lakes, rivers and the sea in blue with a soft specular tint. Wetlands darker and
   mottled.
-- **Seasons.** The palette moves with the season in stage 7: green in summer, yellow-orange in
-  autumn, grey-brown in winter with snow on the high ground.
+- **Seasons (core, not a late stage).** The whole picture follows the season from the first build.
+  One simulated year is four seasons, so the season is read from the sim clock and changes as the
+  clock runs faster.
+  - Spring: fresh light green on hardwoods, bare brown on the lowland, meltwater in the rivers.
+  - Summer: full green canopy, dark conifers unchanged.
+  - Autumn: hardwood canopy turns yellow, orange and red by species and stand; conifers stay dark.
+  - Winter: deciduous stands go grey-brown (leaf-off, the texture shows the bare crowns);
+    conifers stay dark green. Snow covers the high ground and fades down the slopes with altitude.
+    Lakes and swamps freeze to pale ice, which is what makes them loggable.
+  - Transitions blend over a few weeks of sim time, so the change reads as a gradient.
 
 Resolution note: the raster stays at about 100 m for simulation, but the view is drawn per screen
 pixel from the stand map and the textures, so it stays sharp at zoom. Imagery is not drawn from
 cells, so a 100 m raster does not show as blocks.
+
+Decision for the user (seasons): one simulated year is four seasons, so accelerated time also
+speeds the seasons. Alternative: a separate, slower season clock. Proposed: tie seasons to the
+sim clock.
 
 Decision for the user: how much of the island should fit on screen at once (about 1/4, or the
 whole island with the tract zoom)?

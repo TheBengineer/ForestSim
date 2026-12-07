@@ -63,6 +63,43 @@ SITE_CLASSES = (
     "wet or poorly drained",
 )
 
+# ---------------------------------------------------------------- crown width
+# FVS-NE sec. 4.4, Table 4.4.1, forest-grown rows; equation source 01 (Bechtold 2003) for all
+# species below. Source from the last two digits of the equation number.
+# Form (source 01):
+#   DBH > 5 in: FCW = a1 + a2*DBH + a3*DBH^2 + a4*CR + a5*HI
+#   DBH < 5 in: FCW = [a1 + a2*5 + a3*5^2 + a4*CR + a5*HI] * (DBH/5)
+# CR is crown ratio in percent; HI is the Hopkins index; a3 = 0 when blank.
+# Crown ratio itself is NOT computed yet (its equation form is not recorded), so FCW
+# cannot be output for a tree. The function takes CR as an argument for when it is.
+CROWN_WIDTH = {
+    "SM": dict(eq="31801", a1=4.9399, a2=1.0727, a3=0.0, a4=0.1096, a5=0.0493),
+    "RM": dict(eq="31601", a1=2.7563, a2=1.4212, a3=0.0143, a4=0.0993, a5=0.0276),
+    "YB": dict(eq="37101", a1=-1.1151, a2=2.2888, a3=0.0493, a4=0.0985, a5=0.0396),
+    "AB": dict(eq="53101", a1=3.9361, a2=1.1500, a3=0.0, a4=0.1237, a5=0.0691),
+    "WA": dict(eq="54101", a1=1.7625, a2=1.3413, a3=0.0, a4=0.0957, a5=0.0),
+    "YP": dict(eq="62101", a1=3.3543, a2=1.1627, a3=0.0, a4=0.0857, a5=0.0),
+    "EH": dict(eq="26101", a1=6.1924, a2=1.4491, a3=-0.0178, a4=0.0341, a5=0.0),
+    "WP": dict(eq="12901", a1=0.3914, a2=0.9923, a3=0.0, a4=0.1080, a5=0.0),
+}
+# Notes: the a5 column is blank (0) for WA, YP, EH, WP in the plan note's table.
+# Red spruce has no forest-grown crown-width row in the table, so it is not in this dict.
+
+
+def hopkins_index(elevation_ft, latitude, longitude):
+    """Hopkins bioclimatic index used by FVS-NE (plan note, second pass)."""
+    return (elevation_ft - 887.0) / 100.0 + (latitude - 39.54) * 4.0 + (-82.52 - longitude) * 1.25
+
+
+def crown_width_ft(code, dbh, cr_pct, hi):
+    """Forest-grown crown width (ft), FVS-NE source-01 form. cr_pct is crown ratio in percent."""
+    c = CROWN_WIDTH[code]
+    if dbh > 5.0:
+        return c["a1"] + c["a2"] * dbh + c["a3"] * dbh * dbh + c["a4"] * cr_pct + c["a5"] * hi
+    at5 = c["a1"] + c["a2"] * 5.0 + c["a3"] * 25.0 + c["a4"] * cr_pct + c["a5"] * hi
+    return at5 * (dbh / 5.0)
+
+
 # ---------------------------------------------------------------- stocking
 BAF = 10.0            # 10-factor prism, ft2/ac per counted tree
 PRISM_K = 0.364       # counted if DBH(in) >= 0.364 * distance(ft)

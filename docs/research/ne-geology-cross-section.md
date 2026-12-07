@@ -81,7 +81,9 @@ These are for a generator; the forest silviculture session should map them to sp
 
 - Any full USGS Geolex unit entry (Cheshire, Monkton, Portland, Concord Granite, New Hampshire). All returned 403.
 - The Maine Geological Survey geologic history page. Returned 403.
-- **Vermont marble belt width, thickness and exact extent: NOT verified.** No readable source gave a width. The Brace 1953 and Dennis 1964 bulletins exceeded the fetch size cap; the USGS reports and the Vermont 1994 Port Henry report returned 403. The "few kilometres" figure in the layout section is **[bg]**.
+- **Vermont marble belt width (user's figure, not source-checked):** about 800 ft (about 240 m) across, per the project owner's own knowledge. The band is compressed and folded: it is absent in some places and wider in others, so treat 800 ft as a typical value, not a fixed width. A generator should model it as a discontinuous, folded layer with pinch-outs and thickened hinges.
+- **Source status of the width:** not confirmed from any source read. The USGS SIM 3184 map (Ratcliffe and others, 2011, 1:100,000; `SIM3184_3_front_print.pdf`, downloaded this session) can settle it. The map sheet is readable at 100 dpi; its correlation chart places the Cambrian carbonate units (`€w`, `€d`, `€sp`) in the Vermont valley and Middlebury synclinorium column. The scale-bar measurement is not yet done.
+- Earlier note, now superseded for width only: no readable source gave a width. The Brace 1953 and Dennis 1964 bulletins exceeded the fetch size cap; the USGS reports and the Vermont 1994 Port Henry report returned 403. The "few kilometres" figure in the layout section is **[bg]**.
 - **Shelburne Marble age: NOT resolved.** The table says Ordovician; the search snippet and hobbyist guide disagree on Lower Ordovician versus Upper Cambrian for the marble-bearing units.
 - **Monkton and Danby ages: partly verified** (see the verification summary above). Monkton rests on Wikipedia plus a USGS snippet; Danby on USGS and Brace snippets. Neither age is confirmed from a page read in full.
 - **Shelburne Marble lithology and thickness:** not verified.

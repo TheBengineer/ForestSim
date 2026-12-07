@@ -4,6 +4,7 @@
 //!
 //! Units: DBH in, height ft, basal area ft2 (per tree) and ft2/ac (per stand), ABAG ft2/yr.
 
+pub mod batch;
 pub mod constants;
 pub mod generator;
 pub mod growth;
@@ -19,6 +20,10 @@ pub struct Tree {
     pub cr: Option<f64>,
     /// Crown width, ft; `None` where the species has no crown-width row.
     pub fcw: Option<f64>,
+    /// Position in the stand's block, ft (block side = sqrt(43560 * ACRES)); stand origin added
+    /// by the batch runner. Used for rendering only; growth does not depend on position.
+    pub x: f64,
+    pub y: f64,
 }
 
 /// Stand summary per acre.

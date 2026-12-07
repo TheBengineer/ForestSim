@@ -88,21 +88,57 @@ pub fn allocate(ba_target: f64, mix: &[f64; 8]) -> Vec<(usize, usize, u64)> {
         .collect()
 }
 
-/// Generate the initial stand: one `Tree` per stem in the block.
-pub fn generate(ba_target: f64, mix: &[f64; 8]) -> Vec<Tree> {
+/// Small deterministic RNG (splitmix64) for tree positions; no external crates.
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        Rng(seed.wrapping_add(0x9E37_79B9_7F4A_7C15))
+    }
+    pub fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    /// Uniform in [0, 1).
+    pub fn unit(&mut self) -> f64 {
+        (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// Side of the stand block, ft (one acre per ACRES unit).
+pub fn block_side_ft() -> f64 {
+    (43_560.0 * ACRES).sqrt()
+}
+
+/// Generate the initial stand: one `Tree` per stem in the block, with positions drawn from `seed`
+/// and offset by `origin` (ft). Positions use a different RNG stream from the Python generator,
+/// so they do not match its positions; counts, DBH and heights do match.
+pub fn generate_seeded(ba_target: f64, mix: &[f64; 8], seed: u64, origin: (f64, f64)) -> Vec<Tree> {
     let mut trees = Vec::new();
     // Order by (species code, class), as the Python generator does (sorted(counts.items())).
     // Tie-breaking in the top-40 RELHT selection depends on this order.
     let mut cells = allocate(ba_target, mix);
     cells.sort_by(|a, b| (SPECIES[a.0].code, a.1).cmp(&(SPECIES[b.0].code, b.1)));
+    let side = block_side_ft();
+    let mut rng = Rng::new(seed);
     for (s, k, n) in cells {
         let d = CLASS_MIDPOINTS[k];
         let h = height_ft(s, d);
         let cr = crown_ratio_pct(s, d, ba_target);
         let fcw = cr.and_then(|c| crown_width_ft(s, d, c, HOPKINS_INDEX));
         for _ in 0..n {
-            trees.push(Tree { species: s, dbh: d, height: h, cr, fcw });
+            let x = origin.0 + rng.unit() * side;
+            let y = origin.1 + rng.unit() * side;
+            trees.push(Tree { species: s, dbh: d, height: h, cr, fcw, x, y });
         }
     }
     trees
+}
+
+/// Generate the default stand (seed 0, origin 0,0). Growth results do not depend on positions.
+pub fn generate(ba_target: f64, mix: &[f64; 8]) -> Vec<Tree> {
+    generate_seeded(ba_target, mix, 0, (0.0, 0.0))
 }

@@ -1,0 +1,58 @@
+# Batch output: formats for the 3D view
+
+Status: format for the Rust engine ([tools/ne-engine](../../tools/ne-engine)). Produced by `ne-engine batch`. Light layer and mortality are off; site index is the placeholder grid (50–70 ft).
+
+Run a 100-stand batch with tree logging:
+
+```bash
+cd tools/ne-engine
+cargo run --release -- batch 100 50 8 out/stands.csv out/trees.csv
+```
+
+Arguments: `N years threads stands.csv trees.csv`. Omit `trees.csv` to skip tree logging.
+
+## Layout
+
+Stands sit on a 10-wide grid of 10-acre blocks. Stand `id` has origin `((id % 10) × side, (id ÷ 10) × side)` ft, with `side` = √(43 560 × 10) ≈ 660 ft. A 100-stand batch tiles a 6,600 ft square. Tree positions in `trees.csv` are absolute (origin included), so the viewer does not need to add offsets.
+
+## stands.csv (one row per stand per cycle)
+
+| Column | Meaning |
+|---|---|
+| stand_id | 0 … N−1 |
+| origin_x_ft, origin_y_ft | block origin in the batch layout |
+| ba_target | generator basal-area target, ft²/ac |
+| site_index | site index, ft at base age 50 (placeholder grid) |
+| year | 0, 10, 20 … years |
+| tpa | trees per acre |
+| ba | basal area, ft²/ac |
+| saw_ba | sawtimber (> 10.5 in) basal area, ft²/ac |
+| qmd | quadratic mean DBH, in |
+| mean_ht | mean height, ft |
+
+## trees.csv (one row per tree per logged year)
+
+| Column | Meaning |
+|---|---|
+| stand_id | matches stands.csv |
+| year | logged year (0, then each 10-year cycle end) |
+| tree_id | index within the stand at year 0; stable across years (no mortality yet) |
+| species | guide code: SM, YB, AB, RM, WA, EH, WP, RS |
+| x_ft, y_ft | absolute position, ft |
+| dbh_in | DBH, in |
+| height_ft | height, ft |
+| crown_ratio_pct | crown ratio, % (empty if the species has no coefficients) |
+| crown_width_ft | forest-grown crown width, ft (empty for red spruce) |
+
+Size: 100 stands × 50 years with logging is about 1.0 million tree rows (53 MB as CSV), and takes 0.4 s on 8 threads.
+
+## Limits for animation
+
+- **Time resolution:** growth runs in 10-year cycles, and the log holds cycle-end states only. A smooth yearly animation needs interpolation between logged years (position and size). Interpolation is a display choice, not a simulated result.
+- **Positions are fixed:** trees do not move between years in the model; the animation shows growth in size, not movement. Positions come from the seeded random layout (seed = stand id), so they are reproducible but not the Python generator's positions.
+- **No mortality or ingrowth:** tree counts stay the same across years. Stands past about year 40 exceed the A-line (see the single-stand run), so late frames show over-dense stands.
+- **Crown widths:** yellow birch values are suspect (see the one-stand note).
+
+## Determinism
+
+Output does not depend on the thread count: the batch tests check that 1 and 4 threads give identical CSVs.

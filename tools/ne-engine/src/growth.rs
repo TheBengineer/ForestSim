@@ -127,13 +127,26 @@ pub fn summary(trees: &[Tree], year: u32) -> Summary {
 
 /// Run `years` in cycles of `CYCLE_YEARS`, returning a summary at year 0 and each cycle end.
 pub fn run(trees: &mut [Tree], si: f64, years: u32) -> Vec<Summary> {
+    run_with_callback(trees, si, years, |_, _| {})
+}
+
+/// As `run`, and calls `on_cycle(year, trees)` at year 0 and at the end of every cycle, so a
+/// caller can log tree state. Tree state is the cycle-end state; growth is not interpolated.
+pub fn run_with_callback<F: FnMut(u32, &[Tree])>(
+    trees: &mut [Tree],
+    si: f64,
+    years: u32,
+    mut on_cycle: F,
+) -> Vec<Summary> {
     let mut rows = vec![summary(trees, 0)];
+    on_cycle(0, trees);
     let mut y = 0;
     while y < years {
         let step = CYCLE_YEARS.min(years - y);
         cycle_growth(trees, si, step);
         y += step;
         rows.push(summary(trees, y));
+        on_cycle(y, trees);
     }
     rows
 }

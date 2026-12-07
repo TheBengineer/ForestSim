@@ -110,3 +110,10 @@ The earlier decision (FVS-NE as is) is superseded. The island model keeps FVS-NE
 
 1. Replace FVS-NE's MWT shade modifier with the light multiplier, or keep both and rescale?
 2. Source for light extinction and shade-response curves?
+
+## Species decision: full FVS-NE set, simplify if needed (user, this session)
+
+- Start from the full FVS-NE species set, not the plan's 6–7. Each species keeps FVS-NE's own growth equations and coefficients, and the light layer's shade class from NRS-132 Table 1.
+- Simplify only where cost or screen budget requires it. Candidates to merge if needed: species with the same growth form and shade class (for example, the spruce and fir group, or the oaks), which FVS-NE already groups in places (for example, several species share one Carmean curve in Table 4.7.2.1).
+- Any species without an NRS-132 shade class needs one before it joins the light layer; mark it **[bg]** until sourced.
+- Open: which species go into the first version, and at what point simplification is triggered (performance on the target device, from the island design plan).

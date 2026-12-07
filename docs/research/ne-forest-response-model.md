@@ -117,3 +117,14 @@ The earlier decision (FVS-NE as is) is superseded. The island model keeps FVS-NE
 - Simplify only where cost or screen budget requires it. Candidates to merge if needed: species with the same growth form and shade class (for example, the spruce and fir group, or the oaks), which FVS-NE already groups in places (for example, several species share one Carmean curve in Table 4.7.2.1).
 - Any species without an NRS-132 shade class needs one before it joins the light layer; mark it **[bg]** until sourced.
 - Open: which species go into the first version, and at what point simplification is triggered (performance on the target device, from the island design plan).
+
+## Light sources: search result (this session)
+
+Search (WebSearch, extended) gave qualitative results and leads; no per-species extinction coefficient or response curve values were retrieved.
+
+- **Canham (1988), Ecology:** sapling growth in small gaps (15–75 m²) is up to an order of magnitude faster than under closed canopy; further light gives little response. Maple responds through leaf area and display; beech does not add leaf area in small gaps. Source: https://esajournals.onlinelibrary.wiley.com/doi/abs/10.2307/1941027
+- **Canham et al. (1994), shade tolerance and light extinction:** light extinction tracks shade tolerance and successional status across nine New England species. Beech and hemlock cast deeper shade than red maple, sugar maple and yellow birch. Snippet only; numeric values unconfirmed (one search snippet quotes overstory light-blocking shares of about 24 % hemlock, 22 % beech, 19 % sugar maple, basis not verified).
+- **Beaudet, Messier and Canham (2002), Forest Ecology and Management:** named as the primary source for numeric light parameters. Not retrieved.
+- **SORTIE light model (Lieffers 1999 review; Predictions of understorey light in northern hardwoods):** uses gap light index (percentage of PAR transmitted to a point over the growing season), calibrated against leaf area index. A calibrated k is the route to a light multiplier. Links: https://sortie-nd.org/research/pubs/Tripler_et_al_2005_Ecoscience_12-494-505.pdf (competitive hierarchies; 2005 Ecoscience, not retrieved: the server's certificate failed in curl, exit 60) ; https://archipel.uqam.ca/1611/1/1999_028_Lieffers.pdf.
+
+**Gap:** no numeric light extinction coefficient or shade-response curve for the species in the full FVS-NE set. Next step: read Beaudet et al. (2002) and the SORTIE-ND parameter tables (Tripler et al. 2005) through a route that works (Chrome for PDFs has no text layer; the curl certificate fault needs another route).

@@ -61,17 +61,22 @@ Not a flat colour map.
 - **Automatic camera.** A screensaver-style tour: overview, then tract, then stand. Not
   user-driven zoom unless the web app adds that.
 
-## Seasons: one clock, two speeds
+## Seasons: one clock, a range of speeds
 
-Seasons are part of the picture from the first build. A fixed clock of 4 years per second at 30
-fps (16 seasons per second) would strobe: each season lasts about two frames. So the clock changes
-speed by phase, and seasons are drawn only when a season lasts at least 2–3 s on screen.
+Seasons are part of the picture from the first build. The clock must reach a slow setting of one
+simulated year per 4 seconds (so one season is 1 s), which is the watchable pace for management.
+The clock runs from that slow setting up to a fast growth speed (the revision-1 rate was 4 years
+per second, which strobes at 30 fps: about two frames per season).
 
-- **Growth:** fast. The picture holds at summer, with no seasonal events. The model still uses the
-  winter share of each year to decide whether wet ground can be worked.
-- **Management:** slow, about 20–40 s of screen time per year, so each season gets 5–10 s.
-  Marking, felling and hauling run here.
-- **Fit check:** a 15–20 year selection cycle only fits a 360 s scene with this split.
+- **Slowest (management):** 1 year per 4 s. Marking, felling and hauling run here, so a season
+  lasts about 1 s.
+- **Growth:** faster, up to the fast setting. The picture holds at summer, with no seasonal events.
+  The model still uses the winter share of each year to decide whether wet ground can be worked.
+- **Conflict to decide:** at the slowest setting a season lasts 1 s, below the 2–3 s we proposed as
+  the minimum for drawing seasons. Either the season transitions are drawn at 1 s (faster blend,
+  less legible), or the clock's slowest setting is 1 year per 8 s (seasons of 2 s).
+- **Fit check:** at 1 year per 4 s a 15–20 year selection cycle takes 60–80 s of screen time, so it
+  fits a 360 s scene several times.
 
 Season looks (claims from the review are unverified; check against sources before building):
 
@@ -99,7 +104,8 @@ Season looks (claims from the review are unverified; check against sources befor
 
 1. **Scale.** Small island (about 40 x 25 km, 25 m raster, about 3000 stands of about 33 ha) or
    full island (about 160 x 100 km, 100 m raster, compartments with tracts split on demand)?
-2. **Seasons clock.** Variable speed as above (proposed), or a fixed slower clock?
+2. **Seasons clock.** Slowest 1 year per 4 s with variable speed up to growth (proposed). Pick how
+   the 1 s season is drawn, or slow the slowest setting to 1 year per 8 s.
 3. **Marking display.** Proposed: one per-stand list of removals by diameter class, shown as a
    spreading fill in the tract view and as marks on trees in the tree view.
 4. **Language.** TypeScript, or C compiled to WebAssembly (decide before stage 0).

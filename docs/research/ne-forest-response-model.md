@@ -53,3 +53,10 @@ The plan proposes six or seven species. The guide's Table 1 has 12 species relev
 1. Is light (canopy stratum) worth the extra state per cell, or is a single-layer competition enough for the first version?
 2. Which site-index source should drive the growth curves: FIA data, or a simpler table from the guide?
 3. Species set: 6–7 (plan) or the full 12 from Table 1?
+
+## Existing models (checked, partly)
+
+- **Forest Vegetation Simulator, Northeast variant (FVS-NE):** a US Forest Service individual-tree growth and yield model for New England and the Northeast. Overview PDF: https://www.fs.usda.gov/sites/default/files/fvs-ne-overview.pdf (revised January 2025). It is distance-independent and uses a 5.0 in breakpoint DBH. It already covers species growth, site index and competition, so it is the first thing to reuse rather than invent. Not yet read: its site-index and crown-competition sections (the search snippet did not include them).
+- **Evaluation:** a published test (Springer, s40663-016-0086-3) found FVS-NE biased for total and bole height, diameter and height increment, and mortality for most species it examined. An Adirondack test also found height and increment predictions not equivalent for many species. So FVS-NE is a starting point, not a validated truth.
+- **Companion:** Dixon (2002), Essential FVS user's guide, referenced by the overview. Species crosswalks for the eastern variants are distributed with FVS.
+- **Not yet checked:** USFS Forest Inventory and Analysis (FIA) plot data for New England, the source FVS-NE was calibrated on; licence terms for FVS and FIA (the USFS software and data are generally public, not checked here).

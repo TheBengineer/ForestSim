@@ -142,3 +142,18 @@ The user proposed modelling light as arriving at 45° rather than straight down,
 **Also:** the sun is not only a height effect. Its azimuth moves through the day, so which side of a crown is shaded changes too. FVS-NE is distance-independent and has no azimuth, so direction of shade is outside what it models. The light layer would be the first place it enters, if at all.
 
 **Open:** whether to integrate over the season (more accurate, more cost) or use the 45° mean for the first version (cheap, approximate). The user's decision.
+
+## Light parameters, read from Beaudet, Messier and Canham (2002) (this session)
+
+Source: Beaudet, M., Messier, C., Canham, C.D. (2002), "Predictions of understorey light conditions in northern hardwood forests following parameterization, sensitivity analysis, and tests of the SORTIE light model", Forest Ecology and Management 165, 235–248. PDF: https://archipel.uqam.ca/1586/1/2002_050_Beaudet_b.pdf (read via curl; text extracted).
+
+- **Species:** sugar maple, yellow birch and beech, Duchesnay, Quebec (northern hardwoods). Other species were given one shared set of parameters, not measured.
+- **Crown geometry (SORTIE):** height = MaxHeight·[1 − exp(−h·DBH/MaxHeight)], with MaxHeight arbitrarily 30 m; crown depth = d × height, with d = 0.45; crown radius = c × DBH (radius in m, DBH in cm), with c = 0.1.
+- **Crown openness:** about 20 % base value in the sensitivity analysis; shared fallback 10 % (h = 1.45, d = 0.5, c = 0.11, openness 10 %). Species-specific openness is in the paper's table (not extracted).
+- **Light integration (the angle question):** GLI is integrated over a growing season from 1 May to 15 September, with a beam fraction of 0.5, clear-sky transmission of 0.65, and 18 altitude × 36 azimuth sky grids. So the paper integrates the sun over altitude and azimuth across the season. It does **not** use a fixed 45° angle. This supports the latitude-and-season approach in this note.
+- **Sensitivity:** SORTIE's predictions were most sensitive to crown radius and crown depth parameters, less to openness.
+- **Validation:** SORTIE predicted stand-mean light well in unmapped stands (5 m height, basal area 19–27 m²/ha) and tended to overestimate light in dense understorey below 5 m. Spatial precision was weaker in mapped stands.
+
+**What this gives the light layer:** a method (GLI, season integration, sky grid), crown geometry for three northern hardwood species, and a validation caveat. It does not give a per-species extinction coefficient for the full FVS-NE set, and the paper's own light model is spatial (SORTIE), not the distance-independent FVS-NE.
+
+**Still open:** Tripler et al. (2005) competitive hierarchies (certificate error in curl); Canham et al. (1994, 1999), which the paper cites for the openness method; species-specific openness for the full set.

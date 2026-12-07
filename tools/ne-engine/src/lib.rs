@@ -9,6 +9,7 @@ pub mod constants;
 pub mod generator;
 pub mod growth;
 pub mod light;
+pub mod sphere;
 
 /// One stem.
 #[derive(Clone, Debug)]

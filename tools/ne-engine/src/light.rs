@@ -29,6 +29,8 @@ pub enum LightMode {
     Off,
     Flat,
     Sun,
+    /// Crown ellipsoids and ray-traced sun (CPU, BVH). See `sphere`.
+    Sphere,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -56,11 +58,24 @@ fn lens_area(d: f64, r1: f64, r2: f64) -> f64 {
     r1 * r1 * a1 + r2 * r2 * a2 - k
 }
 
-/// Difference a - b, minimum image in a torus of length `wrap` when given.
+/// Difference a - b, minimum image in a torus of length `wrap` when given. Offsets are at most
+/// about one block side, so a single branch replaces a modulo (same result for |d| < 1.5 L).
+#[inline]
 fn delta(a: f64, b: f64, wrap: Option<f64>) -> f64 {
     let mut d = a - b;
     if let Some(l) = wrap {
-        d -= l * (d / l).round();
+        let h = 0.5 * l;
+        if d > h {
+            d -= l;
+            if d > h {
+                d -= l * (d / l).round();
+            }
+        } else if d < -h {
+            d += l;
+            if d < -h {
+                d -= l * (d / l).round();
+            }
+        }
     }
     d
 }
@@ -84,6 +99,8 @@ fn geom(t: &Tree, wrap: Option<f64>) -> (f64, f64, f64, f64, f64) {
 pub struct SunSample {
     pub toward_sun: (f64, f64),
     pub cot_alt: f64,
+    /// Sun altitude, radians.
+    pub alt_rad: f64,
     pub month: u32,
 }
 
@@ -116,6 +133,7 @@ pub fn sun_samples() -> Vec<SunSample> {
             out.push(SunSample {
                 toward_sun: (az_n.sin(), az_n.cos()),
                 cot_alt: 1.0 / alt.tan(),
+                alt_rad: alt,
                 month,
             });
         }
@@ -140,8 +158,13 @@ pub fn shadow_overlap(
     let sy = yj - drop * sun.toward_sun.1;
     let dx = delta(sx, xi, wrap);
     let dy = delta(sy, yi, wrap);
-    let d = (dx * dx + dy * dy).sqrt();
-    let area = lens_area(d, ri, rj);
+    let reach = ri + rj;
+    let d2 = dx * dx + dy * dy;
+    // reject before the square root and the lens formula: most pairs do not overlap
+    if d2 >= reach * reach {
+        return 0.0;
+    }
+    let area = lens_area(d2.sqrt(), ri, rj);
     (area / (std::f64::consts::PI * ri * ri)).min(1.0)
 }
 
@@ -151,6 +174,7 @@ pub fn relative_light(trees: &[Tree], mode: LightMode, wrap: Option<f64>) -> Vec
         LightMode::Off => Vec::new(),
         LightMode::Flat => relative_light_flat(trees, wrap),
         LightMode::Sun => relative_light_sun(trees, wrap),
+        LightMode::Sphere => crate::sphere::relative_light_sphere(trees, wrap),
     }
 }
 

@@ -60,8 +60,8 @@ fn light_on_slows_shaded_growth() {
     ];
     let mut off = base.clone();
     let mut on = base.clone();
-    run_full(&mut off, 60.0, 10, Options { mortality: false, light: LightMode::Off, wrap: false, seed: 0 }, |_, _, _| {});
-    run_full(&mut on, 60.0, 10, Options { mortality: false, light: LightMode::Flat, wrap: false, seed: 0 }, |_, _, _| {});
+    run_full(&mut off, 60.0, 10, Options { light: LightMode::Off, ..Options::default() }, |_, _, _| {});
+    run_full(&mut on, 60.0, 10, Options { light: LightMode::Flat, ..Options::default() }, |_, _, _| {});
     // shaded tree grows less with light on; open tree is unchanged (light 1)
     assert!(on[0].dbh < off[0].dbh, "shaded tree: on {} vs off {}", on[0].dbh, off[0].dbh);
     assert!((on[2].dbh - off[2].dbh).abs() < 1e-9, "open tree should be unaffected");
@@ -84,8 +84,8 @@ fn sun_altitude_matches_solstice_values_at_45n() {
 fn shadow_falls_away_from_the_sun() {
     // receiver at origin, crown radius 2.5 m, mid height 10 m; shader 30 m higher, 26 m south.
     // Sun in the south at 45 deg: the shadow lands 30 m north, on the receiver.
-    let south = SunSample { toward_sun: (0.0, -1.0), cot_alt: 1.0, month: 6 };
-    let north = SunSample { toward_sun: (0.0, 1.0), cot_alt: 1.0, month: 6 };
+    let south = SunSample { toward_sun: (0.0, -1.0), cot_alt: 1.0, alt_rad: std::f64::consts::FRAC_PI_4, month: 6 };
+    let north = SunSample { toward_sun: (0.0, 1.0), cot_alt: 1.0, alt_rad: std::f64::consts::FRAC_PI_4, month: 6 };
     let shader = (0.0, -26.0, 40.0, 3.0);
     let ov_south = shadow_overlap((0.0, 0.0, 2.5), shader, 10.0, &south, None);
     let ov_north = shadow_overlap((0.0, 0.0, 2.5), shader, 10.0, &north, None);

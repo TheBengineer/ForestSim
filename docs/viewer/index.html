@@ -788,8 +788,10 @@ function renderTrees(t, snap) {
       rl = lerpNaN(T.rl[r0], T.rl[r1], f);
       sp = T.sp[r0];
     } else {
-      // one logged state only: the nearer one when snapping, otherwise whichever is present
-      var r = (snap && r1 >= 0 && (f >= 0.5 || r0 < 0)) ? r1 : (r0 >= 0 ? r0 : r1);
+      // one logged state only: the nearer one when snapping, otherwise whichever is present.
+      // A tree first logged at the next year (a seedling) is not drawn until that year.
+      if (!snap && r0 < 0 && k0 !== k1) continue;
+      var r =(snap && r1 >= 0 && (f >= 0.5 || r0 < 0)) ? r1 : (r0 >= 0 ? r0 : r1);
       x = T.x[r]; y = T.y[r]; ht = T.ht[r]; cr = T.cr[r]; cw = T.cw[r]; rl = T.rl[r]; sp = T.sp[r];
     }
     if (isNaN(ht) || isNaN(x) || isNaN(y)) continue;

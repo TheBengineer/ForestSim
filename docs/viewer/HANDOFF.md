@@ -58,7 +58,7 @@ Use this file to resume the work in a new session. Start from the worktree below
 ## Rules for working here
 
 - The engine must not change. The viewer is the only thing to edit.
-- Commit only when asked. The user asked for "commit and push" on 2026-12-07, and that is done for this branch.
+- Commit only when asked. Pushes need the user's own word in their chat.
 - Use `git stash push -u -m "<tag>"` only with a unique tag. Never run bare `git stash` or `git stash pop`, because the stash stack is shared.
 - Port conflicts happen on 8765 and 8781–8788. Use another port (such as 8795) for `http.server`. Stop servers by PID, not with `pkill -f`.
 

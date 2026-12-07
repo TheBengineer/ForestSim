@@ -56,11 +56,24 @@ fn lens_area(d: f64, r1: f64, r2: f64) -> f64 {
     r1 * r1 * a1 + r2 * r2 * a2 - k
 }
 
-/// Difference a - b, minimum image in a torus of length `wrap` when given.
+/// Difference a - b, minimum image in a torus of length `wrap` when given. Offsets are at most
+/// about one block side, so a single branch replaces a modulo (same result for |d| < 1.5 L).
+#[inline]
 fn delta(a: f64, b: f64, wrap: Option<f64>) -> f64 {
     let mut d = a - b;
     if let Some(l) = wrap {
-        d -= l * (d / l).round();
+        let h = 0.5 * l;
+        if d > h {
+            d -= l;
+            if d > h {
+                d -= l * (d / l).round();
+            }
+        } else if d < -h {
+            d += l;
+            if d < -h {
+                d -= l * (d / l).round();
+            }
+        }
     }
     d
 }
@@ -140,8 +153,13 @@ pub fn shadow_overlap(
     let sy = yj - drop * sun.toward_sun.1;
     let dx = delta(sx, xi, wrap);
     let dy = delta(sy, yi, wrap);
-    let d = (dx * dx + dy * dy).sqrt();
-    let area = lens_area(d, ri, rj);
+    let reach = ri + rj;
+    let d2 = dx * dx + dy * dy;
+    // reject before the square root and the lens formula: most pairs do not overlap
+    if d2 >= reach * reach {
+        return 0.0;
+    }
+    let area = lens_area(d2.sqrt(), ri, rj);
     (area / (std::f64::consts::PI * ri * ri)).min(1.0)
 }
 

@@ -772,7 +772,9 @@ function renderTrees(t, snap) {
   var n0 = k0 * slots, n1 = k1 * slots;
   var colourByRL = el.colorBy.value === 'rel_light' && T.hasRL;
   var colArr = el.colorBy.value === 'fall' ? T.fallColor : (el.colorBy.value === 'summer' ? T.summerColor : T.spColor);
-  for (var s = 0; s < slots; s++) {
+  // before the first logged tree year there are no trees to draw (e.g. a pasture at year 0)
+  var nSlots = t < I.years[0] ? 0 : slots;
+  for (var s = 0; s < nSlots; s++) {
     var r0 = rowOf[n0 + s], r1 = rowOf[n1 + s];
     if (r0 < 0 && r1 < 0) continue;  // tree not logged at either bracketing year
     var x, y, ht, cr, cw, rl, sp;
@@ -889,6 +891,10 @@ function updateNotes() {
 }
 
 function timeline() {
+  // union of stand and tree years, so a pasture start at year 0 (no trees logged yet) is reachable
+  if (S.idx && S.standYears.length) {
+    return Array.from(new Set(S.idx.years.concat(S.standYears))).sort(function (a, b) { return a - b; });
+  }
   return S.idx ? S.idx.years : S.standYears;
 }
 

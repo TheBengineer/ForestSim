@@ -60,3 +60,21 @@ The plan proposes six or seven species. The guide's Table 1 has 12 species relev
 - **Evaluation:** a published test (Springer, s40663-016-0086-3) found FVS-NE biased for total and bole height, diameter and height increment, and mortality for most species it examined. An Adirondack test also found height and increment predictions not equivalent for many species. So FVS-NE is a starting point, not a validated truth.
 - **Companion:** Dixon (2002), Essential FVS user's guide, referenced by the overview. Species crosswalks for the eastern variants are distributed with FVS.
 - **Not yet checked:** USFS Forest Inventory and Analysis (FIA) plot data for New England, the source FVS-NE was calibrated on; licence terms for FVS and FIA (the USFS software and data are generally public, not checked here).
+
+## FVS-NE, read (62-page overview, correct URL)
+
+Correct link (the earlier URL returned 404): https://www.fs.usda.gov/sites/default/files/forest-management/fvs-ne-overview.pdf (Northeast Variant Overview, 62 pages; downloaded to the session scratchpad and text-extracted).
+
+- **Site index (sec. 3.4):** Carmean et al. (1989) site-index curves, total age at index age 50. Default: sugar maple, site index 56, if none is given. Other species' site indices are converted from the site species with Hilt (1989) and Teck and Fuller (1987) relations (Table 3.4.1).
+- **Height growth (sec. 4.7.2):** Carmean curves, HT = b6 + b1·SI^b2·(1 − exp(b3·A))^(b4·SI^b5) (coefficients by species, Table 4.7.2.1). Potential height growth is then modified by competition through RELHT (tree height over the mean height of the 40 largest trees) and a second factor.
+- **Diameter growth (sec. 4.7.1):** Teck and Hilt (1991), adapted from NE-TWIGS. Potential basal-area growth is modified by BAL (basal area of trees two 1-inch classes larger) through a growth modifier GMOD, bounded above 0.5.
+- **Competition (sec. 4.5):** crown competition factor (CCF), distance-independent. Individual CCFt = 0.001803 × OCW² (open-grown crown width). Used in some growth and crown-ratio relations, not as explicit light.
+- **Small trees (sec. 4.6):** below 5.0 in DBH, height-driven, blended with large-tree estimates between 1.5 and 5.0 in.
+- **Mortality (sec. 5.0):** MR = 0.84525 − 0.01074·RELHT + 0.0000002·RELHT³; MORT = MR × (1 − MWT) × 0.1, where MWT is a species shade-tolerance modifier. Density-related mortality follows stand SDI against a maximum SDI.
+- **Crown ratio and width (sec. 4.3, 4.4):** crown ratio dubbed from a Holdaway-type equation; crown width by species equations (Table 4.4.1 etc.).
+
+## What this means for the light model
+
+- FVS-NE has **no explicit light-transmission or canopy-layer model**. Shade is handled indirectly: competition through BAL (diameter growth) and RELHT (height growth and mortality), plus a shade-tolerance mortality modifier. The model is individual-tree and distance-independent.
+- So the hemlock-under-beech effect is represented only through BAL, RELHT and MWT, not through light at the crown. A canopy-layer light model (as proposed above) would add something FVS-NE does not have. Whether that is worth the cost is still open (open question 1).
+- Reusable as-is: site index conventions, the height and diameter growth forms, the mortality form and shade-tolerance modifier, and the species crown-width equations. The coefficients are in the PDF's tables.

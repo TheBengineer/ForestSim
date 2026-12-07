@@ -35,8 +35,9 @@ open (see decisions). Two consistent options:
 2. **Stand map** (the management unit). Polygons with a site class, species mix, a
    diameter-class histogram, basal area and age. Drawn from the raster (region growing by
    geology and wetness), with boundaries smoothed to vectors so edges do not stair-step.
-3. **Tree view** (inside one stand, on zoom). Trees generated from the stand's diameter
-   histogram, seeded by the stand id, so the same stand always looks the same.
+3. **Tree view** (click a stand). Trees are drawn from the stand's state on demand and never
+   stored. The generator is seeded by the stand id, so the same stand, in the same state, always
+   renders the same trees. See "Stand as the unit of calculation" below.
 
 Single source of truth: the stand's histogram is the state. The tree view and the canopy texture
 are both drawn from it (crown size from mean diameter, gaps from basal area). Marks write back to
@@ -100,6 +101,23 @@ Season looks (claims from the review are unverified; check against sources befor
   half width, and a few-km marble band would fall to a handful of cells.
 - The Vermont marble width and the Monkton and Danby ages are unverified (see the research note).
 
+## Stand as the unit of calculation
+
+- **State per stand.** Species shares (for example 40% fir, 17% maple, the rest split among the
+  other species), a diameter-class histogram per species, basal area, age, and site class. These
+  are the only stored numbers for trees.
+- **Rare species.** A species whose expected count in a stand is below one tree is kept as a
+  probability of one tree, drawn from the stand's seed. A stand with one lonely cherry tree is a
+  stand whose cherry share rounds to one tree. The count is an expectation, not a stored tree.
+- **Tree view is generated.** Click a stand and the view draws its trees from the state: positions
+  are sampled inside the stand polygon, counts and sizes come from the shares and histogram. The
+  generator is seeded by the stand id. Nothing is saved; the view is rebuilt when the stand is
+  clicked again.
+- **Stable under small changes.** Position and seed order are fixed by the stand id, so a small
+  change in state (one thinning) keeps most trees in place. A large change (a clearcut) is a new
+  set of trees, which is correct.
+- **Marking** writes back to the stand's histogram, so the next tree view shows the marked stand.
+
 ## Map engine: tiled, scroll and zoom (Google Earth style)
 
 The island (or region) is shown as a tiled map, not one texture. The user pans and zooms; the map
@@ -139,8 +157,9 @@ at stage 0.
   6 species x 10 classes). A year of growth is roughly 500 simple operations per stand, so 4000
   stands is about 2 M operations a year. At 1 year per 4 s that is about 0.5 M operations a second,
   which is a small fraction of one core. A stand count near 10 000 still fits.
-- **Trees are never simulated island-wide.** The island holds on the order of 10^8 trees, so
-  individual trees exist only in the tree view, generated on demand from the stand's histogram.
+- **The stand is the smallest unit of calculation.** Individual trees are not simulated or stored;
+  see "Stand as the unit of calculation" below. (Island-wide tree counts are around 10^8. That
+  could be computed in principle, but storing and updating them each year is not worth it here.)
 - **Simulation runs off the main thread.** A Web Worker (WebAssembly for the inner loops) owns the
   stands and the road graph. It sends back only the changed stands, in slices, so no single frame
   waits on a full update. Stands are updated round-robin: a slice of the stands per frame for

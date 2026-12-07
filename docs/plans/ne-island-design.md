@@ -100,6 +100,37 @@ Season looks (claims from the review are unverified; check against sources befor
   half width, and a few-km marble band would fall to a handful of cells.
 - The Vermont marble width and the Monkton and Danby ages are unverified (see the research note).
 
+## Performance budget (web app)
+
+Target: 60 fps on a recent phone and a 2016–2018 laptop with integrated graphics. These are
+estimates from typical per-operation costs, not measurements; they must be checked on real devices
+at stage 0.
+
+- **Raster size.** Both scale options are the same raster: about 1600 x 1000 cells (1.6 M). The
+  choice changes the area per cell, not the compute. Memory for the per-cell layers (elevation,
+  wetness, geology, soil) is about 26 MB as Float32.
+- **Stands are the simulation unit.** Each stand carries a diameter histogram per species (about
+  6 species x 10 classes). A year of growth is roughly 500 simple operations per stand, so 4000
+  stands is about 2 M operations a year. At 1 year per 4 s that is about 0.5 M operations a second,
+  which is a small fraction of one core. A stand count near 10 000 still fits.
+- **Trees are never simulated island-wide.** The island holds on the order of 10^8 trees, so
+  individual trees exist only in the tree view, generated on demand from the stand's histogram.
+- **Simulation runs off the main thread.** A Web Worker (WebAssembly for the inner loops) owns the
+  stands and the road graph. It sends back only the changed stands, in slices, so no single frame
+  waits on a full update. Stands are updated round-robin: a slice of the stands per frame for
+  seasonal and cosmetic state, and event-driven updates for marking and felling in the active tract.
+- **Rendering is GPU-side.** The overview is one raster texture of stand ids plus a small stand
+  table. The fragment shader computes the season colour from a uniform, so a season change
+  re-uploads nothing. The per-frame upload is the stand table (about 40 KB for 4000 stands) and
+  only the dirty stands. Hillshade is precomputed once.
+- **Hauling.** Trucks are a few hundred agents. Routes are cached shortest paths between landings
+  and mills on the road graph, recomputed only when the road network changes.
+- **One-off generation.** Terrain, hydrology (priority flood and flow accumulation on 1.6 M cells)
+  and stand building run once per island, in the worker, with a loading screen. Expect seconds,
+  not frames.
+- **Floor.** On the laptop the overview texture can drop to 1280 px wide and the season blend can
+  step less often. The sim does not change.
+
 ## Decisions for the user
 
 1. **Scale.** Small island (about 40 x 25 km, 25 m raster, about 3000 stands of about 33 ha) or

@@ -193,3 +193,27 @@ Source: Beaudet et al. (2002), SORTIE light model for northern hardwoods.
 - Height–DBH exponent h = 1.2 (base); crown-depth d = 0.45; crown radius c = 0.1.
 
 **Still open (blocking step 2):** the shade-response curve for each species (how growth responds to the light received), and the light-extinction coefficient for leaf-on deciduous and evergreen crowns. Beaudet gives the crown geometry and openness, but not per-species shade response. The guide's shade-tolerance classes (Table 1) give only a rank, not a curve.
+
+## Light values from a second search (shade response and extinction)
+
+Search results only. Values marked **sourced** come from a published abstract or snippet; values marked **open** were not found. Check the full papers before coding.
+
+### Extinction coefficient k (Beer–Lambert, transmittance = exp(−k·LAI))
+
+- **Leaf-on deciduous (sourced):** k = 0.53–0.67 for four mature southern Appalachian hardwood canopies (Vose et al. 1995, Treesearch 4724). Use k = 0.55 as the leaf-on default, with a sensitivity range of 0.53–0.67.
+- **Seasonal variation (sourced):** in a Japanese deciduous broadleaf forest (Saitoh et al. 2012), k ranged from about 0.45 to 1.6 across the season and sky condition. A constant k of 0.53–0.57, taken from cloudy-sky data at full leaf-out, gave adequate LAI estimates. Leaf-out and leaf-fall dates still need separate treatment.
+- **Conifers (open):** no published k for eastern hemlock or red spruce was found. A search suggested needle-leaved canopies transmit more light than broadleaf canopies (NSF-hosted study 4-3), but the result is not specific to hemlock or spruce and was not verified. Western hemlock data exist (Parker et al. 2002) but are a different species. Use a placeholder k for evergreens, with a wide sensitivity range, until a source is found.
+- **Crown-scale note (sourced, boreal mixed canopy thesis):** spruce crowns have dense opaque wood, so transmissivity and reflectivity had to be estimated at the crown scale, not from leaf-level values. Apply the same caution to evergreen crowns in this model.
+
+### Shade response (growth versus light received)
+
+- **Ranking (sourced):** yellow birch has the highest growth and the strongest response to light; sugar maple has the lowest carbon gain of the three; beech casts the deepest shade (Beaudet and Messier 1998; Lechowicz et al. 2004; Duchesnay study; Beaudet et al. 2002).
+- **Gap response (sourced):** yellow birch and beech gain more photosynthetic capacity in gaps than sugar maple.
+- **Loose analogy (sourced, European beech/maple/ash):** maple grows faster as light rises and cannot slow much in deep shade; beech levels off above about 35% of full sun. Different species mix and region, so use only for shape.
+- **Curves (open):** no numeric growth-versus-percent-full-sun coefficients were found for these species. The SORTIE light parameters in Beaudet et al. (2002) are crown geometry and openness only, not shade response.
+
+### What this unblocks
+
+- **Deciduous light layer:** k = 0.55 leaf-on, transmissive leaf-off. This is enough to build step 2 for the hardwood part of the stand.
+- **Evergreens:** blocked. A placeholder k and a wide sensitivity range are needed until a conifer source is found.
+- **Shade response:** a qualitative ranking can set relative responsiveness (birch > maple > beech), but it cannot set growth numbers until curves are sourced. Until then, use FVS-NE's own shade modifier (MWT) and state this as a limitation.

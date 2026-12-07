@@ -18,6 +18,10 @@
   button { padding:4px 10px; border:1px solid #9ca893; border-radius:5px; background:#fff; cursor:pointer; }
   button:hover:not(:disabled) { background:#eef3e8; }
   button:disabled, select:disabled, input:disabled { opacity:.45; cursor:default; }
+  .drop.compact { padding:6px 14px; }
+  .drop.compact .full { display:none; }
+  .drop:not(.compact) .compact { display:none; }
+  .phHead { display:flex; justify-content:space-between; align-items:center; gap:10px; }
   #status { margin-top:8px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; color:var(--muted); white-space:pre-wrap; }
   #status.err { color:#9b1c1c; }
   .placeholders { margin:14px 20px 0; padding:10px 14px; background:var(--warn); border:1px solid var(--warnline); border-radius:8px; }
@@ -50,17 +54,20 @@
 <header>
   <h1>BenSaver stand viewer</h1>
   <div class="drop" id="drop">
-    <span class="hint"><b>Drop stands.csv and trees.csv here</b>, or</span>
-    <button id="pick" type="button">Pick files…</button>
+    <span class="hint full"><b>Drop stands.csv and trees.csv here</b>, or</span>
+    <button class="full" id="pick" type="button">Pick files…</button>
     <input id="files" type="file" accept=".csv,text/csv" multiple hidden>
-    <button id="sample" type="button">Load sample (docs/viewer/sample)</button>
-    <span class="hint">Either file alone fills its views. Output format: docs/scenes/ne-stand-batch-output.md.</span>
+    <button class="full" id="sample" type="button">Load sample (docs/viewer/sample)</button>
+    <span class="hint full">Either file alone fills its views. Output format: docs/scenes/ne-stand-batch-output.md.</span>
+    <span class="loaded compact" id="loaded"></span>
+    <button class="compact" id="replace" type="button">Replace files…</button>
   </div>
   <div id="status">Nothing loaded yet.</div>
+  <button id="showPh" type="button" hidden>Show placeholder notes</button>
 </header>
 
 <section class="placeholders" aria-label="Placeholders in this output">
-  <b>Placeholders in this output, not calibrated results</b>
+  <div class="phHead"><b>Placeholders in this output, not calibrated results</b> <button id="hidePh" type="button">Close</button></div>
   <ul>
     <li><b>Light is a placeholder.</b> <code>rel_light</code> comes from a shade model with unsourced curves and k values. Colour-by rel_light shows that model, not measured light.</li>
     <li><b>Mortality is off by default.</b> <span id="mortNote">Load stands.csv to check whether trees per acre fall in this run.</span></li>
@@ -95,7 +102,7 @@
       <div id="sceneMsg"></div>
     </div>
     <div class="legend" id="legend"></div>
-    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species (sugar maple, yellow birch, beech, red maple, white ash) are drawn as oblate spheroids; evergreens (hemlock, white pine, red spruce) as cones. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height.</p>
+    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species (sugar maple, yellow birch, beech, red maple, white ash) are drawn as oblate spheroids; evergreens (hemlock, white pine, red spruce) as cones. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
   </section>
 
   <section class="card" aria-label="Stand time series">
@@ -144,6 +151,8 @@ var STOCK_LINES = [
 function $(id) { return document.getElementById(id); }
 var el = {
   status: $('status'), drop: $('drop'), files: $('files'), pick: $('pick'), sample: $('sample'),
+  replace: $('replace'), loaded: $('loaded'), hidePh: $('hidePh'), showPh: $('showPh'),
+  ph: document.querySelector('.placeholders'),
   mortNote: $('mortNote'), siNote: $('siNote'),
   play: $('play'), year: $('year'), yearLabel: $('yearLabel'), snap: $('snap'), speed: $('speed'),
   colorBy: $('colorBy'), overview: $('overview'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
@@ -155,6 +164,15 @@ var el = {
 function setStatus(msg, isErr) {
   el.status.textContent = msg;
   el.status.className = isErr ? 'err' : '';
+}
+
+// collapse the file picker to a one-line summary once something is loaded
+function updateDropState() {
+  var parts = [];
+  if (S.stands) parts.push('stands.csv (' + S.stands.size + ' stands)');
+  if (S.trees) parts.push('trees.csv (' + S.trees.n.toLocaleString() + ' rows)');
+  el.loaded.textContent = parts.length ? 'Loaded: ' + parts.join(' · ') : '';
+  el.drop.classList.toggle('compact', parts.length > 0);
 }
 
 // ---- state -----------------------------------------------------------------
@@ -433,6 +451,7 @@ async function loadText(name, text) {
   }
   updateTimeline();
   updateNotes();
+  updateDropState();
   S.dirty = true;
 }
 
@@ -897,6 +916,9 @@ el.stand.addEventListener('change', function () { S.selected = +el.stand.value; 
 el.pick.addEventListener('click', function () { el.files.click(); });
 el.files.addEventListener('change', function () { handleFiles(el.files.files); el.files.value = ''; });
 el.sample.addEventListener('click', loadSample);
+el.replace.addEventListener('click', function () { el.drop.classList.remove('compact'); });
+el.hidePh.addEventListener('click', function () { el.ph.hidden = true; el.showPh.hidden = false; });
+el.showPh.addEventListener('click', function () { el.ph.hidden = false; el.showPh.hidden = true; });
 window.addEventListener('resize', resizeScene);
 
 window.addEventListener('dragenter', function (e) { e.preventDefault(); document.body.classList.add('dragging'); });

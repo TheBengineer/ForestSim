@@ -50,7 +50,7 @@ Size: 100 stands × 50 years with logging is about 1.0 million tree rows (53 MB 
 
 - **Time resolution:** growth runs in 10-year cycles, and the log holds cycle-end states only. A smooth yearly animation needs interpolation between logged years (position and size). Interpolation is a display choice, not a simulated result.
 - **Positions are fixed:** trees do not move between years in the model; the animation shows growth in size, not movement. Positions come from the seeded random layout (seed = stand id), so they are reproducible but not the Python generator's positions.
-- **No mortality or ingrowth:** tree counts stay the same across years. Stands past about year 40 exceed the A-line (see the single-stand run), so late frames show over-dense stands.
+- **Mortality is off by default, and ingrowth is not modelled:** with mortality off, tree counts stay the same across years and stands past about year 40 exceed the A-line (see the single-stand run). With mortality on, the placeholder rate removes most trees (see below), so neither setting gives a realistic late stand yet.
 - **Crown widths:** yellow birch values are suspect (see the one-stand note).
 
 ## Mortality (placeholder, off by default)

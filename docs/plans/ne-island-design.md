@@ -16,6 +16,28 @@ The island is a standalone web app, not a tron_web scene.
   at build time with them.
 - Interactivity becomes possible (pan, zoom, select a tract, mark trees).
 
+## Decided: the larger island (about one New England state)
+
+The island is about 160 x 100 km, which is 16,000 km² (1.6 million ha). That is about two-thirds
+of Vermont (24,900 km²) or New Hampshire (23,200 km²), so "about a state" holds.
+
+How it works at this size:
+
+- **Stands are vectors, not raster cells.** A 100 m cell is 1 ha, so a 15 ha stand is 15 cells and
+  its edges step. Stand boundaries are stored as polygons. The raster (100 m) holds terrain, water,
+  geology and soil only. A tile rasterises stand polygons when it is drawn, so edges stay smooth at
+  every zoom.
+- **Stand count near 100,000.** Management stands of 5–30 ha, averaging about 15 ha, give about
+  100,000 stands on 1.6 M ha. This replaces the 2000–4000 figure from revision 1, which implied
+  400–800 ha stands.
+- **Cost.** At about 500 operations per stand per year, 100,000 stands is 50 M operations a year.
+  At one year per 4 s that is about 12.5 M operations a second, which a worker running WebAssembly
+  can do. At faster growth speeds, stands that are not being worked are updated every N years
+  (for example a decade step during growth), so the cost per simulated year stays near 5 M operations.
+- **Tiles.** Dirty tiles are rebuilt as before; a stand change touches only the tiles it lies in.
+- **Open for the first build:** whether the first build uses 100,000 real stands or a smaller
+  stand set to prove the pipeline. Both use the same design.
+
 ## Scale: a correction
 
 Revision 1 said a 160 x 100 km island has 2000–4000 stands of 2–20 ha. That does not add up:
@@ -178,8 +200,8 @@ at stage 0.
 
 ## Decisions for the user
 
-1. **Scale.** Small island (about 40 x 25 km, 25 m raster, about 3000 stands of about 33 ha) or
-   full island (about 160 x 100 km, 100 m raster, compartments with tracts split on demand)?
+1. **Scale.** Decided: the larger island (about 160 x 100 km, about 100,000 stands). See the section
+   above. The small-island option is dropped.
 2. **Seasons clock.** Slowest 1 year per 4 s with variable speed up to growth (proposed). Pick how
    the 1 s season is drawn, or slow the slowest setting to 1 year per 8 s.
 3. **Marking display.** Proposed: one per-stand list of removals by diameter class, shown as a

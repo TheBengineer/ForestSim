@@ -62,6 +62,19 @@ sim clock.
 Decision for the user: how much of the island should fit on screen at once (about 1/4, or the
 whole island with the tract zoom)?
 
+## Platform (decided: web app)
+
+The island is a standalone web app, not a tron_web scene. Consequences:
+
+- The simulation and renderer run in the browser. The render is a canvas or WebGL view of the
+  stand map and textures; the tron_web raylib code is reference only.
+- The language is open: TypeScript/JavaScript for the whole app, or C compiled to WebAssembly
+  if the simulation code is reused. Decide before stage 0.
+- The screensaver `forest` and `grid` scenes stay as they are. Nothing in the island is shared
+  at build time with them.
+- Interactivity becomes possible (pan, zoom, select a tract, mark trees), which the screensaver
+  could not offer.
+
 ## Decisions for the user
 
 1. **Island size and cell size.** Proposed: 100 m raster, about 160 x 100 km island.

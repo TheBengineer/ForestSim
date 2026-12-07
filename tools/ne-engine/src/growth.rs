@@ -20,8 +20,6 @@ pub struct Options {
     pub densdep: bool,
     /// Seedling establishment each cycle from seed rain, germinated by forest-floor light.
     pub establish: bool,
-    /// Species mix of the seed rain (same order as `SPECIES`).
-    pub mix: [f64; 8],
     /// Block origin, ft; new seedlings are placed inside the block.
     pub origin: (f64, f64),
     /// Light layer: scales diameter growth by the species' shade multiplier (placeholder curve).
@@ -38,7 +36,6 @@ impl Default for Options {
             mortality: false,
             densdep: false,
             establish: false,
-            mix: MIX_DEFAULT,
             origin: (0.0, 0.0),
             light: LightMode::Off,
             wrap: false,
@@ -98,11 +95,29 @@ pub fn germination_fraction(light: f64) -> f64 {
     GERM_MAX * light / (light + GERM_HALF_LIGHT)
 }
 
+/// Share of seed supply per species. Each species gets `SEED_LOCAL_WEIGHT` times its basal-area
+/// share in the stand, plus an even share of the surroundings, so every species in the stand
+/// or within dispersal reach seeds the stand. Sums to 1.
+pub fn seed_shares(trees: &[Tree]) -> [f64; 8] {
+    let mut local_ba = [0.0f64; 8];
+    for t in trees {
+        local_ba[t.species] += ba_per_tree(t.dbh);
+    }
+    let total: f64 = local_ba.iter().sum();
+    let mut shares = [0.0f64; 8];
+    for s in 0..SPECIES.len() {
+        let local = if total > 0.0 { local_ba[s] / total } else { 0.0 };
+        shares[s] = SEED_LOCAL_WEIGHT * local + (1.0 - SEED_LOCAL_WEIGHT) * SEED_NEIGHBOUR_SHARE;
+    }
+    shares
+}
+
 /// Add seedlings for one cycle of `years`. Expected counts per species (seed rain * years *
-/// block acres * mix * germination * survival), rounded to whole trees. New ids continue from
-/// the largest id in the stand, so ids stay unique within a stand (dead ids are not reused).
-pub fn establish_cycle(trees: &mut Vec<Tree>, opts: &Options, years: u32, rng: &mut Rng) {
+/// block acres * seed share * germination * survival), rounded to whole trees. New ids continue
+/// from the largest id in the stand, so ids stay unique within a stand (dead ids are not reused).
+pub fn establish_cycle(trees: &mut Vec<Tree>, years: u32, origin: (f64, f64), rng: &mut Rng) {
     let g = germination_fraction(floor_light(trees));
+    let shares = seed_shares(trees);
     let stand_ba = stand_ba_per_acre(trees);
     let side = block_side_ft();
     let mut next_id = trees.iter().map(|t| t.id + 1).max().unwrap_or(0);
@@ -110,12 +125,12 @@ pub fn establish_cycle(trees: &mut Vec<Tree>, opts: &Options, years: u32, rng: &
         let expected = SEED_RAIN_PER_ACRE_YR
             * years as f64
             * ACRES
-            * opts.mix[s]
+            * shares[s]
             * g
             * SEEDLING_SURVIVAL;
         for _ in 0..expected.round() as usize {
-            let x = opts.origin.0 + rng.unit() * side;
-            let y = opts.origin.1 + rng.unit() * side;
+            let x = origin.0 + rng.unit() * side;
+            let y = origin.1 + rng.unit() * side;
             let cr = crown_ratio_pct(s, SEEDLING_DBH_IN, stand_ba)
                 .map(|c| c.clamp(10.0, 100.0));
             let fcw = cr.and_then(|c| crown_width_ft(s, SEEDLING_DBH_IN, c, HOPKINS_INDEX));
@@ -332,7 +347,7 @@ pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight])>(
             mortality_cycle(trees, step, &mut rng);
         }
         if opts.establish {
-            establish_cycle(trees, &opts, step, &mut rng);
+            establish_cycle(trees, step, opts.origin, &mut rng);
         }
         y += step;
         rows.push(summary(trees, y));

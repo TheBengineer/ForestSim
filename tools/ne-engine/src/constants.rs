@@ -166,9 +166,15 @@ pub const DD_RATE_PER_YEAR: f64 = 0.10;
 /// Background annual mortality, present at any density. Placeholder.
 pub const BACKGROUND_MORT_PER_YEAR: f64 = 0.002;
 
-/// Seed rain from outside the stand, seeds per acre per year, split by the stand's mix.
-/// PLACEHOLDER (sets how fast a pasture fills; not sourced).
+/// Seed supply per acre per year, from trees in the stand and in the surroundings within about
+/// 200 yd (600 ft). PLACEHOLDER (sets how fast a pasture fills; not sourced).
 pub const SEED_RAIN_PER_ACRE_YR: f64 = 200.0;
+/// Share of seed supply from the stand's own trees (by basal area); the rest comes from the
+/// surroundings. PLACEHOLDER: 0.5, not sourced.
+pub const SEED_LOCAL_WEIGHT: f64 = 0.5;
+/// Share of the surrounding seed pool for each species: even across the 8 species, per the
+/// user's observation that seed from every tree type nearby reaches the stand. Choice.
+pub const SEED_NEIGHBOUR_SHARE: f64 = 1.0 / 8.0;
 /// Germination at full forest-floor light, fraction of seeds. Placeholder.
 pub const GERM_MAX: f64 = 0.30;
 /// Forest-floor light at which germination is half its maximum. Placeholder.

@@ -124,8 +124,12 @@ BACKGROUND_MORT_PER_YEAR = Const(0.002, "placeholder", "background annual mortal
                                  range=(0.0, 0.01))
 
 # ----------------------------------------------------------- establishment (seedlings, placeholders)
-SEED_RAIN_PER_ACRE_YR = Const(200.0, "placeholder", "seed rain from outside the stand; not sourced",
+SEED_RAIN_PER_ACRE_YR = Const(200.0, "placeholder", "seed supply per acre per year; not sourced",
                               range=(50.0, 1000.0), note="sets how fast a pasture fills")
+SEED_LOCAL_WEIGHT = Const(0.5, "placeholder", "share of seed from the stand's own trees (basal area); not sourced",
+                          range=(0.2, 0.8), note="remainder from the surroundings within about 200 yd")
+SEED_NEIGHBOUR_SHARE = Const(1 / 8, "choice", "even share per species of the surrounding pool",
+                             note="user observation: seed from every tree type nearby reaches the stand")
 GERM_MAX = Const(0.30, "placeholder", "germination at full forest-floor light; not sourced",
                  range=(0.1, 0.5), note="one value for all species; species differ in practice")
 GERM_HALF_LIGHT = Const(0.20, "placeholder", "forest-floor light at half-maximum germination",

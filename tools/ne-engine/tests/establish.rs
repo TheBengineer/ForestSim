@@ -68,8 +68,7 @@ fn floor_light_is_full_sun_with_no_trees_and_drops_with_cover() {
 
 #[test]
 fn pasture_fills_with_seedlings_and_ids_stay_unique() {
-    let mut opts = Options { establish: true, densdep: true, ..Options::default() };
-    opts.mix = MIX_DEFAULT;
+    let opts = Options { establish: true, densdep: true, ..Options::default() };
     let mut trees: Vec<Tree> = Vec::new();
     let rows = run_full(&mut trees, SITE_INDEX_BASE, 60, opts, |_, _, _| {});
     assert!(!trees.is_empty(), "pasture should be colonised in 60 years");
@@ -118,4 +117,30 @@ fn batch_pasture_runs_are_deterministic_across_threads() {
             assert!((t1.x - t3.x).abs() < 1e-12 && (t1.dbh - t3.dbh).abs() < 1e-12);
         }
     }
+}
+
+#[test]
+fn seed_comes_from_every_species_nearby_not_only_the_stand() {
+    use ne_engine::growth::seed_shares;
+    // A pure sugar maple stand (species 0) still gets every other species' seed from the
+    // surroundings: each share is at least the even neighbour share.
+    let pure_sm = uniform_stand(100.0, 10.0);
+    let shares = seed_shares(&pure_sm);
+    assert!((shares.iter().sum::<f64>() - 1.0).abs() < 1e-9);
+    for s in 1..8 {
+        assert!(shares[s] >= SEED_NEIGHBOUR_SHARE * (1.0 - SEED_LOCAL_WEIGHT) - 1e-12, "species {s}");
+    }
+    assert!(shares[0] > shares[1], "own species weighted higher");
+}
+
+#[test]
+fn pasture_is_seeded_by_all_eight_species_in_one_cycle() {
+    let opts = Options { establish: true, ..Options::default() };
+    let mut trees: Vec<Tree> = Vec::new();
+    run_full(&mut trees, SITE_INDEX_BASE, 10, opts, |_, _, _| {});
+    let mut present = [false; 8];
+    for t in &trees {
+        present[t.species] = true;
+    }
+    assert!(present.iter().all(|&p| p), "species present after one cycle: {present:?}");
 }

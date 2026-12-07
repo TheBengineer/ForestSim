@@ -108,7 +108,6 @@ pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
         mortality: spec.mortality,
         densdep: spec.densdep,
         establish: spec.establish,
-        mix: spec.mix,
         origin: spec.origin,
         light: spec.light,
         wrap: spec.wrap,

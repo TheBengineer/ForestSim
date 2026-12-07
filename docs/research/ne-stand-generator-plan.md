@@ -115,3 +115,19 @@ These definitions replace the earlier rule of thumb that 100 ft²/ac is "full."
 Mixed-wood chart runs about 50–60 ft² above the hardwood chart (silviculture note, p.23).
 
 Use for the generator: full stocking is the B-line, about 55–65 ft²/ac for hardwood. The stem count comes from the B-line at the chosen mean diameter. The residual target 60–80 sets the starting basal area for a managed stand. Values are read from a figure by eye, so treat them as ±5–10 ft² until the chart is checked.
+
+## Virtual prism plot for stocking checks
+
+Purpose: measure a generated stand the same way a landowner would measure a real one, then check it against the guide's A/B/C stocking lines.
+
+**Plot rule (10-factor prism):**
+- A tree is counted if its DBH (in) ≥ 0.364 × distance (ft). Equivalently, limiting distance = 2.75 × DBH (in ft).
+- Each counted tree adds BAF = 10 ft²/ac of basal area.
+- Trees per acre per counted tree = 10 / BA_i (ft²), where BA_i = tree basal area in ft².
+- Stand basal area at a plot point = 10 × (number of counted trees).
+
+**Stocking check:** each plot gives a point (trees/ac, ft²/ac) plus the mean DBH of counted trees. Read it against the silviculture note's A/B/C lines at the matching mean diameter. The charts are by eye, so treat a check within ±5–10 ft² of a line as on that line.
+
+**Sampling in the 3 × 3 tiled stand:** place plot points at fixed positions in the centre tile, and check that edge tiles give the same result. A mismatch is a wrap or light-layer problem (see the tiled test section above), not a stocking problem.
+
+**Field use:** the same counting procedure is the landowner method. A 10-factor prism is needed; a fist or a 2° thumb is only a rough check (see the previous commit's notes).

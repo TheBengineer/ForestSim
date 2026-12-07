@@ -157,3 +157,16 @@ Source: Beaudet, M., Messier, C., Canham, C.D. (2002), "Predictions of understor
 **What this gives the light layer:** a method (GLI, season integration, sky grid), crown geometry for three northern hardwood species, and a validation caveat. It does not give a per-species extinction coefficient for the full FVS-NE set, and the paper's own light model is spatial (SORTIE), not the distance-independent FVS-NE.
 
 **Still open:** Tripler et al. (2005) competitive hierarchies (certificate error in curl); Canham et al. (1994, 1999), which the paper cites for the openness method; species-specific openness for the full set.
+
+## Leaf phenology: the light layer depends on leaves being on (user point, this session)
+
+The light integration must follow leaf display, not the whole calendar year. The earlier wording ("growing season") is too loose for this.
+
+- **Deciduous species** (sugar maple, beech, yellow birch, white ash, red maple, red oak, black cherry, paper birch, aspen, basswood): cast shade only while leaves are on, roughly from leaf-out in late April or May to leaf-fall in October. In December there are no leaves, so these crowns transmit all light. The light layer should set their transmission to near 1 in the leaf-off months.
+- **Evergreen species** (eastern hemlock, red spruce, balsam fir, eastern white pine): keep their needles year-round. They cast shade in every month, including December. The low winter sun (about 22° at 45° N at the December solstice) matters for them: low sun crosses more crown per unit height, so their winter shade is deeper per unit of canopy.
+- **Understory consequence:** under a deciduous canopy, the understory receives most of its light in the leaf-off months (early spring before leaf-out, and late autumn). Hemlock under beech therefore sees strong light for a few months and deep shade in summer. This is a real mechanism and should be in the model.
+- **Sun path:** the season integration in Beaudet et al. (2002) uses 1 May to 15 September. For a full-year model, the integration must cover each stratum's leaf-on months separately, by species class.
+
+**Implementation note:** the light multiplier needs a per-species leaf-on fraction (or leaf-on dates) and an evergreen flag, in addition to the shade class. FVS-NE's own model has no leaf phenology (it is an annual growth model), so this is an addition to it, not a replacement.
+
+**Open:** leaf-on dates for New England, to be taken from a source; not yet looked up. Marked **[bg]** until sourced.

@@ -216,6 +216,9 @@ try {
   S.sun = sun;
   S.hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4a35, 0);
   scene.add(S.hemi);
+  S.fill = new THREE.DirectionalLight(0xdfe9ff, 0);
+  S.fill.position.set(-1, 0.6, -0.5);
+  scene.add(S.fill);
   S.ground = new THREE.Group();
   scene.add(S.ground);
   S.cam.target = new THREE.Vector3(0, 0, 0);
@@ -281,6 +284,8 @@ function setLook(real) {
   renderer.toneMapping = S.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
   S.hemi.intensity = S.real ? 0.5 : 0;
   S.sun.intensity = S.real ? 1.6 : 0.75;
+  S.sun.color.set(S.real ? 0xfff1d6 : 0xffffff);
+  S.fill.intensity = S.real ? 0.35 : 0;
   scene.background = S.real ? S.sky : null;
   scene.fog = S.real ? S.fog : null;
   renderer.setClearColor(0xf4f6f2, 1);
@@ -290,7 +295,142 @@ function setLook(real) {
     m.castShadow = S.real; m.receiveShadow = S.real;
   });
   buildGround();
+  buildProtoMeshes();
   S.dirty = true;
+}
+
+// ---- L-system tree prototypes (realistic look) ----
+// Three prototypes, each one bark mesh and one leaf-cluster mesh: two deciduous branching
+// trees (seeds 11, 12) and one conifer with whorled limbs (seed 21). Each tree in the CSV
+// is an instance of one prototype, scaled to its height and crown width, with a random yaw.
+// Prototypes are generated from a seed, so they are the same on every run. They are not fitted
+// to the crown-width or crown-ratio values in the CSV, and they are shared across trees.
+var UP_AXIS = new THREE.Vector3(0, 1, 0);
+function rng(seed) {
+  var s = seed >>> 0;
+  return function () {
+    s = (s + 0x6D2B79F5) >>> 0;
+    var t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function makeProtoGeos() {
+  if (S.protoGeo) return S.protoGeo;
+  var cyl = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).toNonIndexed();
+  var ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+  function addGeo(acc, src, m) {
+    var nm = new THREE.Matrix3().getNormalMatrix(m);
+    var sp = src.attributes.position.array, sn = src.attributes.normal.array;
+    var v = new THREE.Vector3(), w = new THREE.Vector3();
+    for (var i = 0; i < sp.length; i += 3) {
+      v.set(sp[i], sp[i + 1], sp[i + 2]).applyMatrix4(m);
+      acc.p.push(v.x, v.y, v.z);
+      w.set(sn[i], sn[i + 1], sn[i + 2]).applyMatrix3(nm).normalize();
+      acc.n.push(w.x, w.y, w.z);
+    }
+  }
+  // scale so the tree is 1 unit tall; Rn = max horizontal extent in those units
+  function toProto(bark, leaf) {
+    var H = 0, i, x, z, R = 0;
+    for (i = 1; i < bark.p.length; i += 3) H = Math.max(H, bark.p[i]);
+    for (i = 1; i < leaf.p.length; i += 3) H = Math.max(H, leaf.p[i]);
+    function geo(acc) {
+      var g = new THREE.BufferGeometry();
+      var p = new Float32Array(acc.p.length);
+      for (var j = 0; j < acc.p.length; j++) p[j] = acc.p[j] / H;
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(acc.n), 3));
+      return g;
+    }
+    [bark, leaf].forEach(function (acc) {
+      for (i = 0; i < acc.p.length; i += 3) {
+        x = acc.p[i]; z = acc.p[i + 2];
+        R = Math.max(R, Math.sqrt(x * x + z * z));
+      }
+    });
+    return { bark: geo(bark), leaf: geo(leaf), Rn: R / H };
+  }
+  function perpTo(dir) {
+    var p = Math.abs(dir.y) < 0.9 ? new THREE.Vector3().crossVectors(dir, UP_AXIS) : new THREE.Vector3(1, 0, 0);
+    return p.normalize();
+  }
+  function spread(dir, ang, az) {
+    var p = perpTo(dir), p2 = new THREE.Vector3().crossVectors(dir, p);
+    return dir.clone().multiplyScalar(Math.cos(ang))
+      .addScaledVector(p, Math.sin(ang) * Math.cos(az))
+      .addScaledVector(p2, Math.sin(ang) * Math.sin(az)).normalize();
+  }
+  function buildOne(seed, conifer) {
+    var R = rng(seed), bark = { p: [], n: [] }, leaf = { p: [], n: [] };
+    var M = new THREE.Matrix4(), SC = new THREE.Vector3(), P = new THREE.Vector3();
+    function limb(a, dir, len, r) {
+      var Q = new THREE.Quaternion().setFromUnitVectors(UP_AXIS, dir);
+      P.copy(dir).multiplyScalar(len * 0.5).add(a);
+      M.compose(P, Q, SC.set(r, len, r));
+      addGeo(bark, cyl, M);
+      return a.clone().addScaledVector(dir, len);
+    }
+    function blob(c, size) {
+      M.compose(c, new THREE.Quaternion(), SC.set(size, size * 0.8, size));
+      addGeo(leaf, ico, M);
+    }
+    if (!conifer) {
+      (function branch(a, dir, len, r, depth) {
+        var b = limb(a, dir, len, r);
+        if (depth === 0) {
+          for (var k = 0; k < 3; k++) {
+            blob(b.clone().add(new THREE.Vector3((R() - 0.5) * 0.12, (R() - 0.5) * 0.08, (R() - 0.5) * 0.12)), 0.09 + R() * 0.05);
+          }
+          return;
+        }
+        if (R() < 0.3) blob(b, 0.07);
+        var n = depth > 2 ? 3 : 2;
+        for (var i = 0; i < n; i++) branch(b, spread(dir, 0.35 + R() * 0.35, R() * Math.PI * 2), len * 0.74, r * 0.7, depth - 1);
+      })(new THREE.Vector3(), UP_AXIS.clone(), 0.32, 0.03, 4);
+    } else {
+      limb(new THREE.Vector3(), UP_AXIS.clone(), 1.0, 0.025);
+      for (var w = 0; w < 9; w++) {
+        var y0 = 0.12 + w * 0.1, L = 0.36 * (1 - w / 10) + 0.05;
+        for (var k2 = 0; k2 < 6; k2++) {
+          var az = k2 * Math.PI * 2 / 6 + R() * 0.4;
+          var dir = new THREE.Vector3(Math.cos(az), 0.1 - w * 0.02, Math.sin(az)).normalize();
+          var st = new THREE.Vector3(0, y0, 0);
+          limb(st, dir, L, 0.012);
+          for (var j = 1; j <= 3; j++) blob(st.clone().addScaledVector(dir, L * j / 3.5), 0.05 + 0.02 * R());
+        }
+      }
+    }
+    return toProto(bark, leaf);
+  }
+  S.protoGeo = [buildOne(11, false), buildOne(12, false), buildOne(21, true)];
+  return S.protoGeo;
+}
+function buildProtoMeshes() {
+  if (S.protoMeshes) {
+    S.protoMeshes.forEach(function (p) { scene.remove(p.bark); scene.remove(p.leaf); });
+  }
+  S.protoMeshes = null;
+  if (!renderer || !S.real || !S.idx || S.idx.slots === 0) { applyVisibility(); return; }
+  var G = makeProtoGeos(), slots = S.idx.slots;
+  if (!S.barkMat) S.barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95, metalness: 0 });
+  S.protoMeshes = G.map(function (g) {
+    var bark = new THREE.InstancedMesh(g.bark, S.barkMat, slots);
+    var leaf = new THREE.InstancedMesh(g.leaf, S.foliage.real, slots);
+    [bark, leaf].forEach(function (m) {
+      m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
+      scene.add(m);
+    });
+    return { bark: bark, leaf: leaf, Rn: g.Rn, n: 0 };
+  });
+  applyVisibility();
+}
+function applyVisibility() {
+  var real = !!S.real;
+  if (S.mesh) S.mesh.visible = !real;
+  if (S.sphere) S.sphere.visible = !real;
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { p.bark.visible = real; p.leaf.visible = real; });
 }
 
 function resizeScene() {
@@ -580,6 +720,7 @@ async function loadSample() {
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {
   if (!renderer) return;
+  buildProtoMeshes();
   [S.mesh, S.sphere].forEach(function (m) {
     if (!m) return;
     scene.remove(m);
@@ -592,7 +733,7 @@ function buildTreeMesh() {
   var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), mat, S.idx.slots);
   var sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), mat, S.idx.slots);
   [cone, sph].forEach(function (m) {
-    m.count = 0; m.frustumCulled = false;
+    m.count = 0; m.frustumCulled = false; m.visible = !S.real;
     m.castShadow = !!S.real; m.receiveShadow = !!S.real;
     scene.add(m);
   });
@@ -625,6 +766,7 @@ function renderTrees(t, snap) {
   var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere;
   if (!mesh || !sph || !T || !I) return 0;
   var nCone = 0, nSph = 0;
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { p.n = 0; });
   var br = bracket(I.years, t), k0 = br[0], k1 = br[1], f = br[2];
   var slots = I.slots, rowOf = I.rowOf;
   var n0 = k0 * slots, n1 = k1 * slots;
@@ -653,6 +795,20 @@ function renderTrees(t, snap) {
     var crown = isNaN(cr) ? 0.4 : cr / 100;
     var base = ht * (1 - crown);
     var h = ht - base;
+    if (S.protoMeshes) {
+      // realistic: one L-system prototype per tree, scaled to height and crown width, random yaw
+      var pm = S.protoMeshes[T.deciduous[sp] ? (s % 2) : 2];
+      var sxz = radius / pm.Rn;
+      _p.set(x, 0, y);
+      _q.setFromAxisAngle(UP_AXIS, ((s * 0.618034) % 1) * Math.PI * 2);
+      _s.set(sxz, ht, sxz);
+      _m.compose(_p, _q, _s);
+      pm.bark.setMatrixAt(pm.n, _m);
+      pm.leaf.setMatrixAt(pm.n, _m);
+      pm.leaf.setColorAt(pm.n, colArr[sp]);
+      pm.n++;
+      continue;
+    }
     _p.set(x, base + h / 2, y);
     var target, n;
     if (T.deciduous[sp]) {
@@ -672,6 +828,12 @@ function renderTrees(t, snap) {
     }
     target.setColorAt(n, _c);
   }
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) {
+    p.bark.count = p.n; p.leaf.count = p.n;
+    p.bark.instanceMatrix.needsUpdate = true;
+    p.leaf.instanceMatrix.needsUpdate = true;
+    if (p.leaf.instanceColor) p.leaf.instanceColor.needsUpdate = true;
+  });
   [mesh, sph].forEach(function (m, j) {
     m.count = j === 0 ? nCone : nSph;
     m.instanceMatrix.needsUpdate = true;

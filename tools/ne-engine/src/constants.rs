@@ -147,3 +147,35 @@ pub const SHADE_EXPONENT: [f64; 8] = [0.75, 1.0, 0.5, 1.0, 1.0, 0.5, 1.0, 0.75];
 // diameter of about 6 m. Not sourced.
 pub const K_PER_M_DECIDUOUS: f64 = 0.55 / 6.0;
 pub const K_PER_M_EVERGREEN: f64 = 0.75 / 6.0;
+
+// ---------------------------------------------------- density, mortality and establishment
+// All PLACEHOLDERS unless stated. Mirrored in tools/ne_constants.py (MORTALITY, ESTABLISHMENT).
+/// Reineke stand density index: SDI = TPA * (QMD / 10 in)^exponent. Published form; the
+/// exponent 1.605 is the common value for mixed hardwoods, not checked against a local source.
+pub const SDI_EXPONENT: f64 = 1.605;
+pub const SDI_REF_DBH_IN: f64 = 10.0;
+/// Maximum SDI for the stand. PLACEHOLDER: range 300-500 is a stand-in, not sourced.
+pub const SDI_MAX_PLACEHOLDER: f64 = 400.0;
+/// Relative density (SDI / SDI_MAX) where density-driven mortality starts. Placeholder 0.55
+/// (the usual self-thinning onset in the literature; not sourced here).
+pub const DD_ONSET_RD: f64 = 0.55;
+/// Extra annual mortality at full relative density (RD = 1). Placeholder.
+pub const DD_RATE_PER_YEAR: f64 = 0.10;
+/// Background annual mortality, present at any density. Placeholder.
+pub const BACKGROUND_MORT_PER_YEAR: f64 = 0.002;
+
+/// Seed rain from outside the stand, seeds per acre per year, split by the stand's mix.
+/// PLACEHOLDER (sets how fast a pasture fills; not sourced).
+pub const SEED_RAIN_PER_ACRE_YR: f64 = 200.0;
+/// Germination at full forest-floor light, fraction of seeds. Placeholder.
+pub const GERM_MAX: f64 = 0.30;
+/// Forest-floor light at which germination is half its maximum. Placeholder.
+pub const GERM_HALF_LIGHT: f64 = 0.20;
+/// Fraction of germinated seedlings alive at the end of the cycle. Placeholder.
+pub const SEEDLING_SURVIVAL: f64 = 0.10;
+/// Entry size of a new seedling. Placeholder.
+pub const SEEDLING_DBH_IN: f64 = 0.5;
+pub const SEEDLING_HT_FT: f64 = 1.5;
+/// Crown width for a tree without a crown-width row (red spruce), as ft per inch of DBH.
+/// Placeholder; used only for forest-floor light.
+pub const FALLBACK_CROWN_WIDTH_PER_DBH: f64 = 1.0;

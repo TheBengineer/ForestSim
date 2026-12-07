@@ -111,8 +111,28 @@ CROWN_WIDTH_SUSPECT = Const(["YB"], "open", "crown-width row 37101 check against
 MORT_MR = Const("0.84525 - 0.01074*RELHT + 0.0000002*RELHT^3", "sourced", "FVS-NE sec. 5.0")
 MORT_MWT_SHADE = Const({}, "open", "per-species shade-tolerance modifier MWT not extracted",
                        note="needed for the mortality formula; also the light-layer replacement question")
-MAX_SDI = Const(None, "open", "maximum SDI per species not extracted",
-                note="density mortality needs it")
+MAX_SDI = Const(400.0, "placeholder", "stand-in; maximum SDI not extracted (range 300-500)",
+                range=(300.0, 500.0),
+                note="density mortality: relative density = SDI / MAX_SDI; onset and rate below")
+DD_ONSET_RD = Const(0.55, "placeholder", "usual self-thinning onset; not sourced here",
+                    range=(0.5, 0.6), note="density-dependent mortality starts above this RD")
+DD_RATE_PER_YEAR = Const(0.10, "placeholder", "extra annual mortality at RD = 1; not sourced",
+                         range=(0.02, 0.15))
+BACKGROUND_MORT_PER_YEAR = Const(0.002, "placeholder", "background annual mortality; not sourced",
+                                 range=(0.0, 0.01))
+
+# ----------------------------------------------------------- establishment (seedlings, placeholders)
+SEED_RAIN_PER_ACRE_YR = Const(200.0, "placeholder", "seed rain from outside the stand; not sourced",
+                              range=(50.0, 1000.0), note="sets how fast a pasture fills")
+GERM_MAX = Const(0.30, "placeholder", "germination at full forest-floor light; not sourced",
+                 range=(0.1, 0.5), note="one value for all species; species differ in practice")
+GERM_HALF_LIGHT = Const(0.20, "placeholder", "forest-floor light at half-maximum germination",
+                        range=(0.05, 0.5),
+                        note="forest-floor light is a crown-cover proxy; heat is not modelled apart from it")
+SEEDLING_SURVIVAL = Const(0.10, "placeholder", "fraction of germinated seedlings alive per cycle",
+                          range=(0.01, 0.5))
+SEEDLING_DBH_IN = Const(0.5, "placeholder", "seedling entry DBH; not sourced", "in")
+SEEDLING_HT_FT = Const(1.5, "placeholder", "seedling entry height; not sourced", "ft")
 
 # ----------------------------------------------------------- light layer (Beaudet 2002, Vose 1995)
 LIGHT = {
@@ -153,7 +173,12 @@ def placeholders_and_open():
                               SITE_INDEX_BASE=SITE_INDEX_BASE, PHMOD_FACTOR=PHMOD_FACTOR),
                   CROWN=dict(CROWN_RATIO_UNITS=CROWN_RATIO_UNITS,
                              CROWN_WIDTH_SUSPECT=CROWN_WIDTH_SUSPECT),
-                  MORTALITY=dict(MORT_MR=MORT_MR, MORT_MWT_SHADE=MORT_MWT_SHADE, MAX_SDI=MAX_SDI))
+                  MORTALITY=dict(MORT_MR=MORT_MR, MORT_MWT_SHADE=MORT_MWT_SHADE, MAX_SDI=MAX_SDI,
+                                 DD_ONSET_RD=DD_ONSET_RD, DD_RATE_PER_YEAR=DD_RATE_PER_YEAR,
+                                 BACKGROUND_MORT_PER_YEAR=BACKGROUND_MORT_PER_YEAR),
+                  ESTABLISHMENT=dict(SEED_RAIN_PER_ACRE_YR=SEED_RAIN_PER_ACRE_YR, GERM_MAX=GERM_MAX,
+                                     GERM_HALF_LIGHT=GERM_HALF_LIGHT, SEEDLING_SURVIVAL=SEEDLING_SURVIVAL,
+                                     SEEDLING_DBH_IN=SEEDLING_DBH_IN, SEEDLING_HT_FT=SEEDLING_HT_FT))
     for g, d in groups.items():
         for name, c in d.items():
             if isinstance(c, Const) and c.status in ("placeholder", "choice", "open", "inferred"):

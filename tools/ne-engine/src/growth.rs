@@ -1,6 +1,7 @@
-//! Growth cycle: port of `ne_stand_sim.py` (diameter, height, crown ratio). Light and mortality
-//! are not implemented. Each tree depends only on stand-level reductions (BA, BAL, RELHT
-//! top-40 mean), which are computed once per cycle, so trees update independently.
+//! Growth cycle: port of `ne_stand_sim.py` (diameter, height, crown ratio), plus optional flat
+//! and density-dependent mortality and seedling establishment (placeholders). Each tree depends
+//! only on stand-level reductions (BA, BAL, RELHT top-40 mean), computed once per cycle, so trees
+//! update independently.
 
 use crate::constants::*;
 use crate::generator::{crown_ratio_pct, crown_width_ft, ba_per_tree};
@@ -9,21 +10,127 @@ use crate::generator::block_side_ft;
 use crate::light::{growth_multiplier, relative_light, CrownLight, LightMode};
 use crate::{Summary, Tree};
 
-/// Run options. Mortality is off by default; MWT is a placeholder (see constants).
+/// Run options. Mortality, density mortality and establishment are off by default; MWT and the
+/// density and establishment values are placeholders (see constants).
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
+    /// Flat per-species mortality (FVS-NE form, placeholder MWT). Superseded by `densdep`.
     pub mortality: bool,
+    /// Density-dependent mortality from relative density (SDI / SDI_MAX), plus background.
+    pub densdep: bool,
+    /// Seedling establishment each cycle from seed rain, germinated by forest-floor light.
+    pub establish: bool,
+    /// Species mix of the seed rain (same order as `SPECIES`).
+    pub mix: [f64; 8],
+    /// Block origin, ft; new seedlings are placed inside the block.
+    pub origin: (f64, f64),
     /// Light layer: scales diameter growth by the species' shade multiplier (placeholder curve).
     pub light: LightMode,
     /// Torus wrap at the block edges (for light distances).
     pub wrap: bool,
-    /// Seed for mortality draws; the batch runner passes the stand id.
+    /// Seed for mortality and placement draws; the batch runner passes the stand id.
     pub seed: u64,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { mortality: false, light: LightMode::Off, wrap: false, seed: 0 }
+        Options {
+            mortality: false,
+            densdep: false,
+            establish: false,
+            mix: MIX_DEFAULT,
+            origin: (0.0, 0.0),
+            light: LightMode::Off,
+            wrap: false,
+            seed: 0,
+        }
+    }
+}
+
+/// Stand density index (Reineke), per acre: TPA * (QMD / 10 in)^SDI_EXPONENT. Zero if empty.
+pub fn stand_sdi(trees: &[Tree]) -> f64 {
+    let n = trees.len() as f64 / ACRES;
+    if n <= 0.0 {
+        return 0.0;
+    }
+    let qmd = (stand_ba_per_acre(trees) / (n * BA_PER_IN2)).sqrt();
+    n * (qmd / SDI_REF_DBH_IN).powf(SDI_EXPONENT)
+}
+
+/// Annual mortality probability for the whole stand at a given SDI. Background everywhere, plus
+/// a term that rises linearly from zero at DD_ONSET_RD to DD_RATE_PER_YEAR at full density.
+pub fn density_annual_mortality(sdi: f64) -> f64 {
+    let rd = sdi / SDI_MAX_PLACEHOLDER;
+    let extra = if rd > DD_ONSET_RD {
+        DD_RATE_PER_YEAR * ((rd - DD_ONSET_RD) / (1.0 - DD_ONSET_RD)).min(1.0)
+    } else {
+        0.0
+    };
+    (BACKGROUND_MORT_PER_YEAR + extra).clamp(0.0, 1.0)
+}
+
+/// Remove trees over a cycle at the density-dependent rate. Each tree has the same chance;
+/// thinning is not yet biased to small trees (a known limitation).
+pub fn density_mortality_cycle(trees: &mut Vec<Tree>, years: u32, rng: &mut Rng) {
+    let p_yr = density_annual_mortality(stand_sdi(trees));
+    let p_cycle = 1.0 - (1.0 - p_yr).powi(years as i32);
+    trees.retain(|_| rng.unit() >= p_cycle);
+}
+
+/// Forest-floor light as a fraction of full sun, from crown cover: exp(-k * crown area / block
+/// area), with crown area the circle of each tree's crown width. Heat is not modelled apart from
+/// this light proxy. Returns 1.0 with no trees.
+pub fn floor_light(trees: &[Tree]) -> f64 {
+    let side = block_side_ft();
+    let crown_area: f64 = trees
+        .iter()
+        .map(|t| {
+            let width = t.fcw.unwrap_or(t.dbh * FALLBACK_CROWN_WIDTH_PER_DBH);
+            let r = width / 2.0;
+            std::f64::consts::PI * r * r
+        })
+        .sum();
+    (-K_DECIDUOUS * crown_area / (side * side)).exp()
+}
+
+/// Germinated fraction of seeds at a forest-floor light level (saturating curve).
+pub fn germination_fraction(light: f64) -> f64 {
+    GERM_MAX * light / (light + GERM_HALF_LIGHT)
+}
+
+/// Add seedlings for one cycle of `years`. Expected counts per species (seed rain * years *
+/// block acres * mix * germination * survival), rounded to whole trees. New ids continue from
+/// the largest id in the stand, so ids stay unique within a stand (dead ids are not reused).
+pub fn establish_cycle(trees: &mut Vec<Tree>, opts: &Options, years: u32, rng: &mut Rng) {
+    let g = germination_fraction(floor_light(trees));
+    let stand_ba = stand_ba_per_acre(trees);
+    let side = block_side_ft();
+    let mut next_id = trees.iter().map(|t| t.id + 1).max().unwrap_or(0);
+    for s in 0..SPECIES.len() {
+        let expected = SEED_RAIN_PER_ACRE_YR
+            * years as f64
+            * ACRES
+            * opts.mix[s]
+            * g
+            * SEEDLING_SURVIVAL;
+        for _ in 0..expected.round() as usize {
+            let x = opts.origin.0 + rng.unit() * side;
+            let y = opts.origin.1 + rng.unit() * side;
+            let cr = crown_ratio_pct(s, SEEDLING_DBH_IN, stand_ba)
+                .map(|c| c.clamp(10.0, 100.0));
+            let fcw = cr.and_then(|c| crown_width_ft(s, SEEDLING_DBH_IN, c, HOPKINS_INDEX));
+            trees.push(Tree {
+                id: next_id,
+                species: s,
+                dbh: SEEDLING_DBH_IN,
+                height: SEEDLING_HT_FT,
+                cr,
+                fcw,
+                x,
+                y,
+            });
+            next_id += 1;
+        }
     }
 }
 
@@ -164,7 +271,11 @@ pub fn summary(trees: &[Tree], year: u32) -> Summary {
         .sum::<f64>()
         / ACRES;
     let qmd = if n > 0.0 { (ba / (n * BA_PER_IN2)).sqrt() } else { 0.0 };
-    let mean_ht = trees.iter().map(|t| t.height).sum::<f64>() / trees.len() as f64;
+    let mean_ht = if trees.is_empty() {
+        0.0
+    } else {
+        trees.iter().map(|t| t.height).sum::<f64>() / trees.len() as f64
+    };
     Summary { year, tpa: n, ba, saw_ba: saw, qmd, mean_ht }
 }
 
@@ -215,8 +326,13 @@ pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight])>(
             )
         };
         cycle_growth(trees, si, step, mult.as_deref());
-        if opts.mortality {
+        if opts.densdep {
+            density_mortality_cycle(trees, step, &mut rng);
+        } else if opts.mortality {
             mortality_cycle(trees, step, &mut rng);
+        }
+        if opts.establish {
+            establish_cycle(trees, &opts, step, &mut rng);
         }
         y += step;
         rows.push(summary(trees, y));

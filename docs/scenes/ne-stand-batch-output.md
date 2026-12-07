@@ -36,7 +36,7 @@ Stands sit on a 10-wide grid of 10-acre blocks. Stand `id` has origin `((id % 10
 |---|---|
 | stand_id | matches stands.csv |
 | year | logged year (0, then each 10-year cycle end) |
-| tree_id | index within the stand at year 0; stable across years (no mortality yet) |
+| tree_id | unique within the stand and stable across years. Year-0 trees use their generation index; seedlings added by establishment take the next unused id (the largest id in the stand plus one, counting up). Dead trees' ids are not reused, so an id never refers to two trees. |
 | species | guide code: SM, YB, AB, RM, WA, EH, WP, RS |
 | x_ft, y_ft | absolute position, ft |
 | dbh_in | DBH, in |
@@ -51,8 +51,24 @@ Size: 100 stands × 50 years with logging is about 1.0 million tree rows (53 MB 
 
 - **Time resolution:** growth runs in 10-year cycles, and the log holds cycle-end states only. A smooth yearly animation needs interpolation between logged years (position and size). Interpolation is a display choice, not a simulated result.
 - **Positions are fixed:** trees do not move between years in the model; the animation shows growth in size, not movement. Positions come from the seeded random layout (seed = stand id), so they are reproducible but not the Python generator's positions.
-- **Mortality is off by default, and ingrowth is not modelled:** with mortality off, tree counts stay the same across years and stands past about year 40 exceed the A-line (see the single-stand run). With mortality on, the placeholder rate removes most trees (see below), so neither setting gives a realistic late stand yet.
+- **Mortality is off by default:** with mortality off, tree counts stay the same across years and stands past about year 40 exceed the A-line (see the single-stand run). The flat `mortality` flag removes most trees, so use `densdep` for density-driven loss. Ingrowth exists only through `establish` (off by default).
 - **Crown widths:** yellow birch values are suspect (see the one-stand note).
+
+## Density-dependent mortality and establishment (placeholder, off by default)
+
+Two new flags, both placeholders (see `tools/ne_constants.py`, MORTALITY and ESTABLISHMENT):
+
+- `densdep` replaces flat `mortality`. Relative density RD = SDI / MAX_SDI, with SDI the Reineke index of the stand (TPA × (QMD/10 in)^1.605). Below RD 0.55 the only loss is background (0.2%/yr). Above it, extra loss rises linearly to 10%/yr at RD 1. Each tree has the same chance; thinning is not yet biased toward small trees.
+- `establish` adds seedlings each cycle. Expected count per species = seed rain (200 seeds/ac/yr, split by the stand's mix) × years × block acres × germination × 10% survival, rounded to whole trees. Germination = 0.30 × L / (L + 0.20), where L is forest-floor light, a crown-cover proxy: exp(−0.55 × crown area / block area). Heat is not modelled apart from this proxy. Seedlings enter at 0.5 in DBH and 1.5 ft tall.
+- `pasture` sets the BA target to 0 so the stand starts with no trees. Use it with `establish` to grow a forest from a pasture.
+
+Example, a pasture that fills over 100 years:
+
+```bash
+cargo run --release -- batch 4 100 4 out/stands.csv out/trees.csv densdep,establish,pasture
+```
+
+Limits: the numbers above are not sourced, and the germination curve uses one value for all species. With the placeholders, a grid stand (about 146 TPA at year 0) loses only about a quarter of its trees by year 100, because it stays below the density onset; a pasture reaches about 420 TPA by year 100.
 
 ## Mortality (placeholder, off by default)
 
@@ -64,7 +80,7 @@ cargo run --release -- batch 100 50 8 out/stands.csv out/trees.csv mortality
 
 Each tree dies in a cycle with probability `1 − (1 − p)^10`, where `p = MR(RELHT) × (1 − MWT) × 0.1` per year, and MR is the FVS-NE sec. 5.0 expression. Draws come from a per-stand seed, so results are the same for any thread count.
 
-**Not trustworthy yet.** MWT is unsourced and set to 0 for all species. MR barely varies with RELHT, so the formula gives about 8.4% mortality per year for every tree. In one test stand, trees per acre fell from 146 to 64 in 10 years and to 2 by year 50. That is not plausible, so either the 0.1 scale or the MR form is misread in the notes. Check the FVS-NE PDF before using mortality output. Density-related mortality (maximum SDI) is not implemented.
+**Not trustworthy yet.** MWT is unsourced and set to 0 for all species. MR barely varies with RELHT, so the formula gives about 8.4% mortality per year for every tree. In one test stand, trees per acre fell from 146 to 64 in 10 years and to 2 by year 50. That is not plausible, so either the 0.1 scale or the MR form is misread in the notes. Check the FVS-NE PDF before using mortality output. For density-related loss see `densdep` below.
 
 ## Light layer (placeholder, off by default)
 

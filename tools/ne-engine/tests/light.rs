@@ -60,8 +60,8 @@ fn light_on_slows_shaded_growth() {
     ];
     let mut off = base.clone();
     let mut on = base.clone();
-    run_full(&mut off, 60.0, 10, Options { mortality: false, light: LightMode::Off, wrap: false, seed: 0 }, |_, _, _| {});
-    run_full(&mut on, 60.0, 10, Options { mortality: false, light: LightMode::Flat, wrap: false, seed: 0 }, |_, _, _| {});
+    run_full(&mut off, 60.0, 10, Options { light: LightMode::Off, ..Options::default() }, |_, _, _| {});
+    run_full(&mut on, 60.0, 10, Options { light: LightMode::Flat, ..Options::default() }, |_, _, _| {});
     // shaded tree grows less with light on; open tree is unchanged (light 1)
     assert!(on[0].dbh < off[0].dbh, "shaded tree: on {} vs off {}", on[0].dbh, off[0].dbh);
     assert!((on[2].dbh - off[2].dbh).abs() < 1e-9, "open tree should be unaffected");

@@ -6,8 +6,13 @@
 //!       stands.csv: one row per stand per cycle (summary).
 //!       trees.csv:  one row per tree per cycle (positions, DBH, height, crown), for animation.
 //!       Without a trees.csv path, tree logging is off.
-//!       6th argument: comma list of `mortality`, `light` (flat), `sun` (shadows), `sphere` (ray-traced ellipsoid crowns), `wrap`
-//!       (torus at block edges). Mortality and light are placeholders; see constants.
+//!       6th argument: comma list of flags:
+//!         `mortality`  flat FVS-NE-form mortality (placeholder MWT)
+//!         `densdep`    density-dependent mortality (placeholder SDI limit); replaces `mortality`
+//!         `establish`  seedlings from seed rain, germinated by forest-floor light (placeholder)
+//!         `pasture`    start with no trees (BA target 0); pair with `establish`
+//!         `light` (flat), `sun` (shadows), `sphere` (ray-traced ellipsoid crowns), `wrap` (torus)
+//!       Mortality, density, establishment and light are placeholders; see constants.
 
 use ne_engine::constants::*;
 use ne_engine::light::LightMode;
@@ -41,6 +46,9 @@ fn batch_cmd(args: &[String]) {
     let trees_path = args.get(4).filter(|s| !s.is_empty());
     let flags: Vec<&str> = args.get(5).map(|s| s.split(',').collect()).unwrap_or_default();
     let mortality = flags.contains(&"mortality");
+    let densdep = flags.contains(&"densdep");
+    let establish = flags.contains(&"establish");
+    let pasture = flags.contains(&"pasture");
     let light = if flags.contains(&"sphere") {
         LightMode::Sphere
     } else if flags.contains(&"sun") {
@@ -55,8 +63,13 @@ fn batch_cmd(args: &[String]) {
     let mut specs = batch::grid(n);
     for sp in specs.iter_mut() {
         sp.mortality = mortality;
+        sp.densdep = densdep;
+        sp.establish = establish;
         sp.light = light;
         sp.wrap = wrap;
+        if pasture {
+            sp.ba_target = 0.0;
+        }
     }
     let t0 = Instant::now();
     let results = batch::run_batch(&specs, years, threads, trees_path.is_some());
@@ -72,7 +85,7 @@ fn batch_cmd(args: &[String]) {
     }
     let tree_rows: usize = results.iter().map(|r| r.trees.len()).sum();
     eprintln!(
-        "{} stands x {} years on {} threads, mortality {}, in {:.3} s ({:.1} stand-years/s); tree rows logged: {}",
+        "{} stands x {} years on {} threads, mortality {}, densdep {}, establish {}, pasture {}, in {:.3} s ({:.1} stand-years/s); tree rows logged: {}",
         n,
         years,
         threads,
@@ -82,6 +95,9 @@ fn batch_cmd(args: &[String]) {
             light,
             if wrap { "on" } else { "off" }
         ),
+        if densdep { "ON" } else { "off" },
+        if establish { "ON" } else { "off" },
+        if pasture { "yes" } else { "no" },
         secs,
         (n as f64 * years as f64) / secs,
         tree_rows

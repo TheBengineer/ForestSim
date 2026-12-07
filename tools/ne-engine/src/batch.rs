@@ -30,6 +30,10 @@ pub struct StandSpec {
     pub origin: (f64, f64),
     /// Run with mortality (placeholder MWT; see constants).
     pub mortality: bool,
+    /// Density-dependent mortality (placeholder SDI limit; see constants). Replaces `mortality`.
+    pub densdep: bool,
+    /// Seedling establishment from seed rain, germinated by forest-floor light (placeholder).
+    pub establish: bool,
     /// Light layer: off, flat (plan overlap) or sun (shadows). Placeholder shade curve.
     pub light: LightMode,
     /// Torus wrap at block edges, for light distances.
@@ -81,6 +85,8 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
                     (i / LAYOUT_COLUMNS) as f64 * side,
                 ),
                 mortality: false,
+                densdep: false,
+                establish: false,
                 light: LightMode::Off,
                 wrap: false,
             }
@@ -91,9 +97,23 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
 /// Grow one stand: generate it (seeded by its id), run `years`, return summaries and, if
 /// `log_trees`, a tree row for every tree at year 0 and at each cycle end.
 pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
-    let mut trees = generate_seeded(spec.ba_target, &spec.mix, spec.id as u64, spec.origin);
+    // A target of zero or less is a pasture: no trees at year 0.
+    let mut trees = if spec.ba_target > 0.0 {
+        generate_seeded(spec.ba_target, &spec.mix, spec.id as u64, spec.origin)
+    } else {
+        Vec::new()
+    };
     let mut log: Vec<TreeRow> = Vec::new();
-    let opts = growth::Options { mortality: spec.mortality, light: spec.light, wrap: spec.wrap, seed: spec.id as u64 };
+    let opts = growth::Options {
+        mortality: spec.mortality,
+        densdep: spec.densdep,
+        establish: spec.establish,
+        mix: spec.mix,
+        origin: spec.origin,
+        light: spec.light,
+        wrap: spec.wrap,
+        seed: spec.id as u64,
+    };
     let rows = if log_trees {
         growth::run_full(&mut trees, spec.site_index, years, opts, |year, ts, light| {
             for (i, t) in ts.iter().enumerate() {

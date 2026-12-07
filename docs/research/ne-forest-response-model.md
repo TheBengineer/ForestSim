@@ -186,3 +186,19 @@ Source: UVM Forest Ecosystem Monitoring Cooperative, Forest Phenology, 2015 upda
 **Other species:** the UVM data are sugar maple only. Leaf-on dates for beech, yellow birch, white ash and the other deciduous species are not yet sourced. Harvard Forest dataset HF003 (bud break and leaf-fall for sugar maple, red maple, yellow birch) is the next source.
 
 **Tripler et al. (2005):** citation confirmed as Tripler, C. E., Canham, C. D., Inouye, R. S. and Schnurr, J. L. (2005), "Competitive hierarchies of temperate tree species: interactions between resource availability and white-tailed deer", Ecoscience 12: 494–505. Full text not retrieved; the Cary Institute reprint link (bibcite reference 2700) was not opened.
+
+## Leaf-on dates from Harvard Forest HF003 (fetched, this session)
+
+Source: Harvard Forest Data Archive HF003, Phenology of Woody Species at Harvard Forest since 1990 (Prospect Hill, Massachusetts, 42.5° N, 335–365 m). https://harvardforest1.fas.harvard.edu/exist/apps/datasets/showData.html?id=hf003 . Previews fetched (pooled over species, not per species): hf003-06 (spring): https://harvardforest1.fas.harvard.edu/data/plots/hf003-06.pdf ; hf003-08 (fall): https://harvardforest1.fas.harvard.edu/data/plots/hf003-08.pdf
+
+- **Bud break (50 % of buds open), pooled:** mean day of year about 126 (median 126; range 94–164).
+- **Leaf development to 75 % of final size, pooled:** mean about 149 (median 148; range 127–219).
+- **Leaf fall, 50 % of leaves fallen, pooled:** mean about 290 (median 289; range 252–317).
+- **Leaf colour change, 50 %, pooled:** mean about 280.
+
+**Leaf-on period, pooled, Harvard Forest:** from about DOY 149 (leaves at 75 % size) to about DOY 290 (half fallen), roughly 140 days. This is about 2–3 weeks shorter at the leaf-out end than the UVM sugar maple figure (DOY 137 for full leaf-out), because the HF measure is 75 % size, not full leaf. Compare like with like before using either number.
+
+**Limits:**
+- These are pooled means over species. The per-species CSVs (the full hf003-06 and hf003-08 data files, not the previews) give species-level dates and were not downloaded. Those are the next step for a per-species leaf-on table.
+- The site is Massachusetts, not Vermont or New Hampshire, and at lower elevation than much of the island. Expect a few days' difference for northern sites.
+- Harvard Forest's species include beech, yellow birch, white ash, red maple, red oak and white oak, which overlap the island's northern hardwood species.

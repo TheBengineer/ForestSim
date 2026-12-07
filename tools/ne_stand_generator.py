@@ -13,7 +13,7 @@ Sources (all in docs/research/):
   - Residual target: USDA NRS-132 p.9, 60-80 ft2/ac with >=25 ft2 sawtimber.
 
 Not implemented (open, see the scene doc):
-  - Crown ratio (species-to-group map missing) and crown width (equation forms missing).
+  - Crown ratio (equation form not recorded) and crown width (needs crown ratio; see crown_width_ft).
   - Diameter-distribution rule per site class (no density targets in the guide).
     The rule used here (reverse-J, q = 1.5 per 2-in class) is an assumption, not a source value.
   - Stems below 3 in DBH (FVS-NE blend to bud-width height is not implemented).
@@ -104,7 +104,8 @@ def crown_width_ft(code, dbh, cr_pct, hi):
 BAF = 10.0            # 10-factor prism, ft2/ac per counted tree
 PRISM_K = 0.364       # counted if DBH(in) >= 0.364 * distance(ft)
 ACRE_FT2 = 43560.0
-ACRE_SIDE_FT = math.sqrt(ACRE_FT2)
+ACRES = 10                      # generated block; whole-tree rounding error per acre is 1/10 of a block
+BLOCK_SIDE_FT = math.sqrt(ACRE_FT2 * ACRES)
 
 
 def ba_per_tree_ft2(dbh_in):
@@ -154,12 +155,12 @@ def height_ft(code, dbh):
 
 # ---------------------------------------------------------------- generator
 def allocate(ba_target, mix, shares):
-    """Return {(species, class_index): integer trees per acre}, largest-remainder rounding
-    so the stand total is an exact integer."""
+    """Return {(species, class_index): integer trees in the block}, largest-remainder rounding
+    so the block total is an exact integer. ba_target is per acre; the block holds ACRES acres."""
     raw = {}
     for code, frac in mix.items():
         for k, d in enumerate(DIAM_MIDPOINTS):
-            ba_cell = ba_target * frac * shares[k]
+            ba_cell = ba_target * ACRES * frac * shares[k]
             raw[(code, k)] = ba_cell / ba_per_tree_ft2(d)
     total = int(round(sum(raw.values())))
     floors = {key: int(math.floor(v)) for key, v in raw.items()}
@@ -168,26 +169,6 @@ def allocate(ba_target, mix, shares):
     for key in order[:short]:
         floors[key] += 1
 
-    # Whole trees cannot hit the BA target exactly. Add or remove single trees, one at a
-    # time, while that brings stand BA closer to target (BA error ends below one small tree).
-    def ba_of(counts):
-        return sum(n * ba_per_tree_ft2(DIAM_MIDPOINTS[k]) for (code, k), n in counts.items())
-
-    for _ in range(100000):
-        err = ba_target - ba_of(floors)
-        best, best_err = None, abs(err)
-        for key in raw:
-            d = DIAM_MIDPOINTS[key[1]]
-            for step in (+1, -1):
-                if step < 0 and floors[key] == 0:
-                    continue
-                new_err = err - step * ba_per_tree_ft2(d)
-                if abs(new_err) < best_err - 1e-12:
-                    best, best_err = (key, step), abs(new_err)
-        if best is None:
-            break
-        key, step = best
-        floors[key] += step
     return {key: n for key, n in floors.items() if n > 0}
 
 
@@ -210,20 +191,21 @@ def generate(site_class, mix, ba_target, seed):
         h = height_ft(code, d)
         for _ in range(n):
             trees.append(dict(species=code, dbh=d, height=h,
-                              x=rng.uniform(0, ACRE_SIDE_FT), y=rng.uniform(0, ACRE_SIDE_FT)))
+                              x=rng.uniform(0, BLOCK_SIDE_FT), y=rng.uniform(0, BLOCK_SIDE_FT)))
     return trees
 
 
 # ---------------------------------------------------------------- checks
 def summarize(trees):
-    n = len(trees)
-    ba = sum(ba_per_tree_ft2(t["dbh"]) for t in trees)
-    saw_ba = sum(ba_per_tree_ft2(t["dbh"]) for t in trees if t["dbh"] > SAWTIMBER_MIN_DBH)
+    """Per-acre summary of the block (block totals divided by ACRES)."""
+    n = len(trees) / ACRES
+    ba = sum(ba_per_tree_ft2(t["dbh"]) for t in trees) / ACRES
+    saw_ba = sum(ba_per_tree_ft2(t["dbh"]) for t in trees if t["dbh"] > SAWTIMBER_MIN_DBH) / ACRES
     by_species = {}
     for t in trees:
         s = by_species.setdefault(t["species"], dict(n=0, ba=0.0))
-        s["n"] += 1
-        s["ba"] += ba_per_tree_ft2(t["dbh"])
+        s["n"] += 1 / ACRES
+        s["ba"] += ba_per_tree_ft2(t["dbh"]) / ACRES
     dq = math.sqrt(ba / n / 0.005454154) if n else 0.0
     return dict(tpa=n, ba=ba, saw_ba=saw_ba, dq=dq, by_species=by_species)
 
@@ -231,7 +213,7 @@ def summarize(trees):
 def prism_plots(trees, grid=10):
     """Virtual 10-factor prism on a torus (wrap at the acre edges), grid x grid points.
     Each counted tree adds BAF ft2/ac; each counted tree adds BAF/BA_i trees/ac."""
-    L = ACRE_SIDE_FT
+    L = BLOCK_SIDE_FT
     step = L / grid
     results = []
     for i in range(grid):
@@ -284,14 +266,14 @@ def main(argv=None):
     s = summarize(trees)
 
     print(f"site class: {args.site_class}")
-    print(f"target BA: {args.ba:.1f} ft2/ac; generated BA: {s['ba']:.2f} ft2/ac")
-    print(f"trees per acre: {s['tpa']}; quadratic mean DBH: {s['dq']:.2f} in")
+    print(f"block: {ACRES} acres; target BA: {args.ba:.1f} ft2/ac; generated BA: {s['ba']:.2f} ft2/ac")
+    print(f"trees per acre: {s['tpa']:.1f}; quadratic mean DBH: {s['dq']:.2f} in")
     print(f"sawtimber (>{SAWTIMBER_MIN_DBH} in) BA: {s['saw_ba']:.2f} ft2/ac (guide minimum 25)")
     print(f"B-line at this TPA: {b_line(s['tpa']):.1f}; C-line: {c_line(s['tpa']):.1f}; A-line: {a_line(s['tpa']):.1f}")
     print("by species (trees/ac, ft2/ac):")
     for code in sorted(s["by_species"]):
         v = s["by_species"][code]
-        print(f"  {code}: {v['n']}, {v['ba']:.2f}")
+        print(f"  {code}: {v['n']:.1f}, {v['ba']:.2f}")
 
     plots = prism_plots(trees)
     ba_m, ba_sd = stats([p["ba"] for p in plots])

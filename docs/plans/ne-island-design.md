@@ -100,9 +100,35 @@ Season looks (claims from the review are unverified; check against sources befor
   half width, and a few-km marble band would fall to a handful of cells.
 - The Vermont marble width and the Monkton and Danby ages are unverified (see the research note).
 
+## Map engine: tiled, scroll and zoom (Google Earth style)
+
+The island (or region) is shown as a tiled map, not one texture. The user pans and zooms; the map
+loads only the tiles in view.
+
+- **Tile pyramid.** A quadtree of 512 x 512 px tiles. The top level is the whole area at a few
+  hundred metres per pixel. Each level halves the metres per pixel. The finest level shows stands
+  as individual polygons with edges. Tiles are addressed like web map tiles (z, x, y).
+- **What a tile stores.** Not final colours. Each tile holds the base layers: a stand-id or
+  class texture, a hillshade layer, and an age-class layer. Season colour and marking tint are
+  applied in the shader from uniforms, so a season change re-renders no tile.
+- **Dirty tiles.** The worker reports changed stands as diffs. A stand change marks only the tiles
+  it touches as dirty, at every level it appears on. Dirty tiles are re-rendered in idle frames,
+  with a per-frame budget (for example 2 to 4 tiles). Stands that change every year are not a
+  problem: the map keeps showing the last tile while the new one renders.
+- **Coarse levels from fine ones.** Upper levels are aggregated from the level below (dominant class
+  per block), so a zoomed-out tile never needs the stand list.
+- **Cache.** Tiles live in a GPU texture cache, least-recently-used out. Visible tiles plus a
+  one-tile margin are kept. Tile data is persisted (IndexedDB) so a revisit does not rebuild terrain.
+- **Scale.** The simulation grows with the number of stands (and so area), but the per-frame cost
+  of drawing depends only on the tiles in view, not on the whole area.
+
+This keeps the screen fast while the sim covers a much larger area. A larger region means more
+stands and more tiles, not a bigger per-frame cost.
+
 ## Performance budget (web app)
 
-Target: 60 fps on a recent phone and a 2016–2018 laptop with integrated graphics. These are
+Target: 60 fps on a current flagship phone and a current laptop (integrated or discrete GPU). A
+mid-range phone is not the floor any more. These are
 estimates from typical per-operation costs, not measurements; they must be checked on real devices
 at stage 0.
 
@@ -128,10 +154,13 @@ at stage 0.
 - **One-off generation.** Terrain, hydrology (priority flood and flow accumulation on 1.6 M cells)
   and stand building run once per island, in the worker, with a loading screen. Expect seconds,
   not frames.
-- **Floor.** On the laptop the overview texture can drop to 1280 px wide and the season blend can
-  step less often. The sim does not change.
+- **Floor.** Mid-range hardware is no longer the floor. If a device is slower, the tile resolution
+  and the dirty-tile budget drop; the sim does not change.
 
 ## Decisions for the user
+
+5. **Area.** Current island (about 40 x 25 km or 160 x 100 km), or a larger region? The tiled engine
+   scales with area; the stand count sets the simulation cost.
 
 1. **Scale.** Small island (about 40 x 25 km, 25 m raster, about 3000 stands of about 33 ha) or
    full island (about 160 x 100 km, 100 m raster, compartments with tracts split on demand)?

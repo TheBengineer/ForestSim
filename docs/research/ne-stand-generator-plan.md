@@ -141,7 +141,7 @@ The last two digits of the equation number give the source. Most key species use
 - DBH > 5 in: FCW = a1 + a2·DBH + a3·DBH² + a4·CR + a5·HI
 - DBH < 5 in: FCW = [a1 + a2·5 + a3·5² + a4·CR + a5·HI] · (DBH/5)
 
-where CR is crown ratio in percent and HI is the Hopkins index. Missing a3 means 0. Check against sugar maple: a1 4.9399, a2 1.0727, a3 0, a4 0.1096 (on CR), a5 0.0493 (on HI). The other sources are Bragg 2001 (02, a1 + a2·DBH^a3), Ek 1974 (03, open-grown), Krajicek 1961 (04) and Smith 1992 (05). Only 01 appears in the forest-grown rows for the species above, except NS (02) and RM (03 in the open-grown table).
+where CR is crown ratio in percent and HI is the Hopkins index. Missing a3 means 0. Check against sugar maple: a1 4.9399, a2 1.0727, a3 0, a4 0.1096 (on CR), a5 0.0493 (on HI). The other sources are Bragg 2001 (02, a1 + a2·DBH^a3), Ek 1974 (03, open-grown), Krajicek 1961 (04) and Smith 1992 (05). All species above use source 01 in the forest-grown table (Table 4.4.1). Source 02–05 rows belong to other species or to the open-grown table (Table 4.4.2).
 
 **Hopkins index for the island:** HI = (elevation − 887)/100 + (latitude − 39.54)·4 + (−82.52 − longitude)·1.25. Choose island elevation, latitude and longitude, or set HI to a fixed value for a first pass.
 

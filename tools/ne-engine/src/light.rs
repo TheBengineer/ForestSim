@@ -29,6 +29,8 @@ pub enum LightMode {
     Off,
     Flat,
     Sun,
+    /// Crown ellipsoids and ray-traced sun (CPU, BVH). See `sphere`.
+    Sphere,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -97,6 +99,8 @@ fn geom(t: &Tree, wrap: Option<f64>) -> (f64, f64, f64, f64, f64) {
 pub struct SunSample {
     pub toward_sun: (f64, f64),
     pub cot_alt: f64,
+    /// Sun altitude, radians.
+    pub alt_rad: f64,
     pub month: u32,
 }
 
@@ -129,6 +133,7 @@ pub fn sun_samples() -> Vec<SunSample> {
             out.push(SunSample {
                 toward_sun: (az_n.sin(), az_n.cos()),
                 cot_alt: 1.0 / alt.tan(),
+                alt_rad: alt,
                 month,
             });
         }
@@ -169,6 +174,7 @@ pub fn relative_light(trees: &[Tree], mode: LightMode, wrap: Option<f64>) -> Vec
         LightMode::Off => Vec::new(),
         LightMode::Flat => relative_light_flat(trees, wrap),
         LightMode::Sun => relative_light_sun(trees, wrap),
+        LightMode::Sphere => crate::sphere::relative_light_sphere(trees, wrap),
     }
 }
 

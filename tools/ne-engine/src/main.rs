@@ -6,7 +6,7 @@
 //!       stands.csv: one row per stand per cycle (summary).
 //!       trees.csv:  one row per tree per cycle (positions, DBH, height, crown), for animation.
 //!       Without a trees.csv path, tree logging is off.
-//!       6th argument: comma list of `mortality`, `light` (flat), `sun` (shadows), `wrap`
+//!       6th argument: comma list of `mortality`, `light` (flat), `sun` (shadows), `sphere` (ray-traced ellipsoid crowns), `wrap`
 //!       (torus at block edges). Mortality and light are placeholders; see constants.
 
 use ne_engine::constants::*;
@@ -41,7 +41,9 @@ fn batch_cmd(args: &[String]) {
     let trees_path = args.get(4).filter(|s| !s.is_empty());
     let flags: Vec<&str> = args.get(5).map(|s| s.split(',').collect()).unwrap_or_default();
     let mortality = flags.contains(&"mortality");
-    let light = if flags.contains(&"sun") {
+    let light = if flags.contains(&"sphere") {
+        LightMode::Sphere
+    } else if flags.contains(&"sun") {
         LightMode::Sun
     } else if flags.contains(&"light") {
         LightMode::Flat

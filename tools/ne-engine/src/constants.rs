@@ -141,3 +141,9 @@ pub const EVERGREEN: [bool; 8] = [false, false, false, false, false, true, true,
 /// 0.5; tolerant (sugar maple, red spruce) 0.75; intermediate (birch, red maple, ash, white pine)
 /// 1.0. No numeric curve is sourced.
 pub const SHADE_EXPONENT: [f64; 8] = [0.75, 1.0, 0.5, 1.0, 1.0, 0.5, 1.0, 0.75];
+
+// Sphere (crown-envelope ray) model, CPU. Extinction per metre of crown path, placeholder:
+// the sun-mode value per crown (0.55 deciduous, 0.75 evergreen) divided by a typical crown
+// diameter of about 6 m. Not sourced.
+pub const K_PER_M_DECIDUOUS: f64 = 0.55 / 6.0;
+pub const K_PER_M_EVERGREEN: f64 = 0.75 / 6.0;

@@ -26,16 +26,16 @@ fn sdi_of_uniform_stand_matches_reineke_form() {
 
 #[test]
 fn density_mortality_is_background_below_onset_and_rises_above() {
-    let below = density_annual_mortality(DD_ONSET_RD * SDI_MAX_PLACEHOLDER * 0.9);
+    let below = density_annual_mortality(DD_ONSET_RD * SDI_MAX * 0.9);
     assert!((below - BACKGROUND_MORT_PER_YEAR).abs() < 1e-12, "below onset {below}");
     let mut last = below;
     for k in 1..=10 {
-        let sdi = SDI_MAX_PLACEHOLDER * (0.55 + 0.045 * k as f64);
+        let sdi = SDI_MAX * (0.55 + 0.045 * k as f64);
         let p = density_annual_mortality(sdi);
         assert!(p >= last - 1e-12, "not monotone at sdi {sdi}");
         last = p;
     }
-    let full = density_annual_mortality(SDI_MAX_PLACEHOLDER);
+    let full = density_annual_mortality(SDI_MAX);
     assert!((full - (BACKGROUND_MORT_PER_YEAR + DD_RATE_PER_YEAR)).abs() < 1e-9, "full {full}");
 }
 

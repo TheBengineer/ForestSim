@@ -111,9 +111,11 @@ CROWN_WIDTH_SUSPECT = Const(["YB"], "open", "crown-width row 37101 check against
 MORT_MR = Const("0.84525 - 0.01074*RELHT + 0.0000002*RELHT^3", "sourced", "FVS-NE sec. 5.0")
 MORT_MWT_SHADE = Const({}, "open", "per-species shade-tolerance modifier MWT not extracted",
                        note="needed for the mortality formula; also the light-layer replacement question")
-MAX_SDI = Const(400.0, "placeholder", "stand-in; maximum SDI not extracted (range 300-500)",
-                range=(300.0, 500.0),
-                note="density mortality: relative density = SDI / MAX_SDI; onset and rate below")
+MAX_SDI = Const(305.9, "sourced", "Solomon & Zhang 2000 (GTR NC-212) eq. [4]: ln(QMD) = 6.08 - 0.66 ln(TPA), at QMD 10 in",
+                unit="TPA at 10 in",
+                note="upper boundary, mixed hardwoods in New England; exponent 1/0.66 = 1.515 for SDI")
+SDI_EXPONENT = Const(1.515, "sourced", "same equation: slope 0.66 gives exponent 1/0.66",
+                     note="Reineke SDI = TPA * (QMD/10)^1.515")
 DD_ONSET_RD = Const(0.55, "placeholder", "usual self-thinning onset; not sourced here",
                     range=(0.5, 0.6), note="density-dependent mortality starts above this RD")
 DD_RATE_PER_YEAR = Const(0.10, "placeholder", "extra annual mortality at RD = 1; not sourced",

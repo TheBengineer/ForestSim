@@ -58,7 +58,7 @@ Size: 100 stands × 50 years with logging is about 1.0 million tree rows (53 MB 
 
 Two new flags, both placeholders (see `tools/ne_constants.py`, MORTALITY and ESTABLISHMENT):
 
-- `densdep` replaces flat `mortality`. Relative density RD = SDI / MAX_SDI, with SDI the Reineke index of the stand (TPA × (QMD/10 in)^1.605). Below RD 0.55 the only loss is background (0.2%/yr). Above it, extra loss rises linearly to 10%/yr at RD 1. Each tree has the same chance; thinning is not yet biased toward small trees.
+- `densdep` replaces flat `mortality`. Relative density RD = SDI / MAX_SDI, with SDI the Reineke index of the stand (TPA × (QMD/10 in)^1.515). MAX_SDI = 305.9 is sourced: it is the TPA on the Solomon & Zhang (2000) mixed-hardwood maximum line at QMD 10 in. Below RD 0.55 the only loss is background (0.2%/yr). Above it, extra loss rises linearly to 10%/yr at RD 1 (the onset and rate are still placeholders). Each tree has the same chance; thinning is not yet biased toward small trees.
 - `establish` adds seedlings each cycle. Expected count per species = seed rain (200 seeds/ac/yr, split by the stand's mix) × years × block acres × germination × 10% survival, rounded to whole trees. Germination = 0.30 × L / (L + 0.20), where L is forest-floor light, a crown-cover proxy: exp(−0.55 × crown area / block area). Heat is not modelled apart from this proxy. Seedlings enter at 0.5 in DBH and 1.5 ft tall.
 - `pasture` sets the BA target to 0 so the stand starts with no trees. Use it with `establish` to grow a forest from a pasture.
 
@@ -68,7 +68,7 @@ Example, a pasture that fills over 100 years:
 cargo run --release -- batch 4 100 4 out/stands.csv out/trees.csv densdep,establish,pasture
 ```
 
-Limits: the numbers above are not sourced, and the germination curve uses one value for all species. With the placeholders, a grid stand (about 146 TPA at year 0) loses only about a quarter of its trees by year 100, because it stays below the density onset; a pasture reaches about 420 TPA by year 100.
+Limits: the onset, the density rate, the background rate and all germination and seed values are still unsourced placeholders, and the germination curve uses one value for all species. With the sourced maximum, a grid stand (about 146 TPA at year 0) passes the density onset around year 50 and falls to about 87 TPA by year 100. A pasture reaches about 322 TPA by year 100, just under the onset.
 
 ## Mortality (placeholder, off by default)
 

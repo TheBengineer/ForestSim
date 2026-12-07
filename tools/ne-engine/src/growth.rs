@@ -60,7 +60,7 @@ pub fn stand_sdi(trees: &[Tree]) -> f64 {
 /// Annual mortality probability for the whole stand at a given SDI. Background everywhere, plus
 /// a term that rises linearly from zero at DD_ONSET_RD to DD_RATE_PER_YEAR at full density.
 pub fn density_annual_mortality(sdi: f64) -> f64 {
-    let rd = sdi / SDI_MAX_PLACEHOLDER;
+    let rd = sdi / SDI_MAX;
     let extra = if rd > DD_ONSET_RD {
         DD_RATE_PER_YEAR * ((rd - DD_ONSET_RD) / (1.0 - DD_ONSET_RD)).min(1.0)
     } else {

@@ -150,12 +150,14 @@ pub const K_PER_M_EVERGREEN: f64 = 0.75 / 6.0;
 
 // ---------------------------------------------------- density, mortality and establishment
 // All PLACEHOLDERS unless stated. Mirrored in tools/ne_constants.py (MORTALITY, ESTABLISHMENT).
-/// Reineke stand density index: SDI = TPA * (QMD / 10 in)^exponent. Published form; the
-/// exponent 1.605 is the common value for mixed hardwoods, not checked against a local source.
-pub const SDI_EXPONENT: f64 = 1.605;
+/// Reineke stand density index: SDI = TPA * (QMD / 10 in)^exponent.
+/// SOURCED: Solomon & Zhang (2000), GTR NC-212, eq. [4] for mixed hardwoods in New England:
+/// ln(QMD) = 6.08 - 0.66 ln(TPA). Its slope gives the exponent 1/0.66 = 1.515.
+pub const SDI_EXPONENT: f64 = 1.515;
 pub const SDI_REF_DBH_IN: f64 = 10.0;
-/// Maximum SDI for the stand. PLACEHOLDER: range 300-500 is a stand-in, not sourced.
-pub const SDI_MAX_PLACEHOLDER: f64 = 400.0;
+/// Maximum SDI: TPA on the eq. [4] line at QMD 10 in, = exp((6.08 - ln 10) / 0.66) = 305.9.
+/// Sourced (same paper). It is an upper boundary from plots that were self-thinning.
+pub const SDI_MAX: f64 = 305.9;
 /// Relative density (SDI / SDI_MAX) where density-driven mortality starts. Placeholder 0.55
 /// (the usual self-thinning onset in the literature; not sourced here).
 pub const DD_ONSET_RD: f64 = 0.55;

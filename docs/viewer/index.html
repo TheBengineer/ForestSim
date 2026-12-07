@@ -92,6 +92,8 @@
       </select></label>
       <label>Colour by <select id="colorBy">
         <option value="species" selected>species</option>
+        <option value="summer">summer foliage (illustrative)</option>
+        <option value="fall">fall foliage (illustrative)</option>
         <option value="rel_light" disabled>rel_light (placeholder)</option>
       </select></label>
       <button id="overview" type="button" disabled>Overview</button>
@@ -137,6 +139,11 @@ var SPECIES = {
   WP: ['white pine', '#B8A100'], RS: ['red spruce', '#444E8C']
 };
 var GREY = '#9a9a9a';
+// illustrative foliage palettes (not measured colours); evergreens keep the same colour in both seasons
+var FOLIAGE = {
+  summer: { SM: '#3f7a2e', YB: '#5f9e3a', AB: '#6aa33f', RM: '#4f8a3a', WA: '#7fa84a', EH: '#2f5d3a', WP: '#2c5a3d', RS: '#24472f' },
+  fall:   { SM: '#e0622a', YB: '#e8c13a', AB: '#b98a3c', RM: '#c92f2a', WA: '#8c5a8f', EH: '#2f5d3a', WP: '#2c5a3d', RS: '#24472f' }
+};
 // deciduous species are drawn as oblate spheroids; the rest (evergreen conifers, unknown codes) as cones
 var DECIDUOUS = { SM: 1, YB: 1, AB: 1, RM: 1, WA: 1 };
 var RAMP = ['#440154', '#31688e', '#35b779', '#fde725'].map(function (c) { return new THREE.Color(c); });
@@ -393,6 +400,8 @@ function parseTrees(text) {
     var sp = SPECIES[code];
     return new THREE.Color(sp ? sp[1] : GREY);
   });
+  T.summerColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.summer[c] || GREY); });
+  T.fallColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.fall[c] || GREY); });
   return T;
 }
 
@@ -532,6 +541,7 @@ function renderTrees(t, snap) {
   var slots = I.slots, rowOf = I.rowOf;
   var n0 = k0 * slots, n1 = k1 * slots;
   var colourByRL = el.colorBy.value === 'rel_light' && T.hasRL;
+  var colArr = el.colorBy.value === 'fall' ? T.fallColor : (el.colorBy.value === 'summer' ? T.summerColor : T.spColor);
   for (var s = 0; s < slots; s++) {
     var r0 = rowOf[n0 + s], r1 = rowOf[n1 + s];
     if (r0 < 0 && r1 < 0) continue;  // tree not logged at either bracketing year
@@ -570,7 +580,7 @@ function renderTrees(t, snap) {
     if (colourByRL) {
       if (isNaN(rl)) _c.copy(GREY_COL); else rampColor(rl, _c);
     } else {
-      _c.copy(T.spColor[sp]);
+      _c.copy(colArr[sp]);
     }
     target.setColorAt(n, _c);
   }
@@ -591,11 +601,15 @@ function buildLegend() {
   if (el.colorBy.value === 'rel_light' && T.hasRL) {
     parts.push('<span><b>rel_light</b> (placeholder light model):</span><span>0</span><span class="ramp"></span><span>1</span><span class="muted">grey = no value</span>');
   } else {
-    el.colorBy.value = 'species';
-    T.spCodes.forEach(function (code) {
+    var mode = el.colorBy.value;
+    if (mode !== 'summer' && mode !== 'fall') el.colorBy.value = 'species';
+    var arr = mode === 'fall' ? T.fallColor : (mode === 'summer' ? T.summerColor : null);
+    T.spCodes.forEach(function (code, k) {
       var sp = SPECIES[code];
-      parts.push('<span><span class="sw" style="background:' + (sp ? sp[1] : GREY) + '"></span>' + (sp ? sp[0] : code) + ' (' + code + ')</span>');
+      var col = arr ? '#' + arr[k].getHexString() : (sp ? sp[1] : GREY);
+      parts.push('<span><span class="sw" style="background:' + col + '"></span>' + (sp ? sp[0] : code) + ' (' + code + ')</span>');
     });
+    if (arr) parts.push('<span class="muted">illustrative foliage palette, not measured colours</span>');
   }
   if (!T.hasRL) parts.push('<span class="muted">rel_light is empty in this file, so colour-by rel_light is off.</span>');
   if (!T.hasCW) parts.push('<span class="muted">crown_width_ft is empty: fallback radius used.</span>');

@@ -102,6 +102,7 @@
         <option value="flat" selected>flat</option>
         <option value="real">realistic (experimental shaders)</option>
         <option value="potato">potato (realistic, no shadows, plain sky, no backlight)</option>
+        <option value="sprite">fast sprites (a circle at each crown width)</option>
       </select></label>
       <button id="overview" type="button" disabled>Overview</button>
       <span class="muted">Drag to orbit, wheel to zoom, click a stand to select it, double-click to zoom to it.</span>
@@ -349,6 +350,13 @@ function rng(seed) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+// fast sprites hide the cones and spheroids and draw every crown as a point sprite
+function applyLookVisibility() {
+  var sp = !!S.sprite;
+  if (S.mesh) S.mesh.visible = !sp;
+  if (S.sphere) S.sphere.visible = !sp;
+  if (S.points) S.points.visible = sp;
 }
 function applyVisibility() {
   // the spheroid, cone and stick meshes draw every tree in both looks
@@ -717,12 +725,13 @@ async function loadSample() {
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {
   if (!renderer) return;
-  [S.mesh, S.sphere, S.stick].forEach(function (m) {
+  [S.mesh, S.sphere, S.stick, S.wp].forEach(function (m) {
     if (!m) return;
     scene.remove(m);
     m.geometry.dispose();
   });
-  S.mesh = null; S.sphere = null; S.stick = null;
+  if (S.points) { scene.remove(S.points); S.points.geometry.dispose(); S.points = null; }
+  S.mesh = null; S.sphere = null; S.stick = null; S.wp = null;
   if (!S.idx || S.idx.slots === 0) return;
   // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
   var mat = S.real ? S.foliage.real : S.foliage.flat;
@@ -731,12 +740,35 @@ function buildTreeMesh() {
   // far standing dead trees: a thin unit cylinder (a stick), in bark colour
   if (!S.stickMat) S.stickMat = new THREE.MeshStandardMaterial({ color: 0x6b5a46, roughness: 1, metalness: 0 });
   var stick = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1), S.stickMat, S.idx.slots);
-  [cone, sph, stick].forEach(function (m) {
+  // white pine: a cylinder, wider at the top (its branches spread near the top of the crown)
+  var wp = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.75, 0.5, 1, 8, 1), mat, S.idx.slots);
+  [cone, sph, stick, wp].forEach(function (m) {
     m.count = 0; m.frustumCulled = false; m.visible = !S.real;
     m.castShadow = !!S.real; m.receiveShadow = !!S.real;
     scene.add(m);
   });
-  S.mesh = cone; S.sphere = sph; S.stick = stick;
+  S.mesh = cone; S.sphere = sph; S.stick = stick; S.wp = wp;
+  // fast sprites: one point per tree, drawn as a disc of its crown width
+  if (!S.spriteMat) {
+    S.spriteMat = new THREE.ShaderMaterial({
+      uniforms: { uScale: { value: 1 } },
+      vertexShader: 'attribute float aSize; attribute vec3 aCol; varying vec3 vCol; uniform float uScale;\n' +
+        'void main() { vCol = aCol; vec4 mv = modelViewMatrix * vec4(position, 1.0);\n' +
+        '  gl_PointSize = aSize * uScale / max(-mv.z, 0.01); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'varying vec3 vCol; void main() { vec2 c = gl_PointCoord - 0.5;\n' +
+        '  if (dot(c, c) > 0.25) discard; gl_FragColor = vec4(pow(vCol, vec3(1.0 / 2.2)), 1.0); }'
+    });
+  }
+  var n = S.idx.slots, pg = new THREE.BufferGeometry();
+  S.ptPos = new Float32Array(3 * n); S.ptSize = new Float32Array(n); S.ptCol = new Float32Array(3 * n);
+  pg.setAttribute('position', new THREE.BufferAttribute(S.ptPos, 3).setUsage(THREE.DynamicDrawUsage));
+  pg.setAttribute('aSize', new THREE.BufferAttribute(S.ptSize, 1).setUsage(THREE.DynamicDrawUsage));
+  pg.setAttribute('aCol', new THREE.BufferAttribute(S.ptCol, 3).setUsage(THREE.DynamicDrawUsage));
+  pg.setDrawRange(0, 0);
+  S.points = new THREE.Points(pg, S.spriteMat);
+  S.points.frustumCulled = false;
+  scene.add(S.points);
+  applyLookVisibility();
 }
 
 function bracket(Y, t) {
@@ -762,9 +794,12 @@ function rampColor(v, out) {
 }
 
 function renderTrees(t, snap) {
-  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick;
-  if (!mesh || !sph || !stick || !T || !I) return 0;
-  var nCone = 0, nSph = 0, nStk = 0;
+  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick, wp = S.wp, pts = S.points;
+  if (!mesh || !sph || !stick || !wp || !T || !I) return 0;
+  var nCone = 0, nSph = 0, nStk = 0, nWp = 0, nPt = 0;
+  var wpSp = [];
+  var WPI = T.spCodes.indexOf('WP');
+  if (renderer && camera) S.spriteMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
   // species of each drawn instance, for the hover label
   var coneSp = [], sphSp = [];
   var br = bracket(I.years, t), k0 = br[0], k1 = br[1], f = br[2];
@@ -781,6 +816,14 @@ function renderTrees(t, snap) {
   }
   // before the first logged tree year there are no trees to draw (e.g. a pasture at year 0)
   var nSlots = t < I.years[0] ? 0 : slots;
+  function pickColour(slot, sp, rl) {
+    if (colourByRL) {
+      if (isNaN(rl)) _c.copy(GREY_COL); else rampColor(rl, _c);
+    } else {
+      if (realLook) jitterCol(slot, sp, _c); else _c.copy(colArr[sp]);
+    }
+    return _c;
+  }
   for (var s = 0; s < nSlots; s++) {
     var r0 = rowOf[n0 + s], r1 = rowOf[n1 + s];
     if (r0 < 0 && r1 < 0) continue;  // tree not logged at either bracketing year
@@ -819,6 +862,22 @@ function renderTrees(t, snap) {
       stick.setMatrixAt(nStk++, _m);
       continue;
     }
+    if (sp === WPI) {
+      _p.set(x, base + h / 2, y); _q.identity(); _s.set(radius, h, radius);
+      _m.compose(_p, _q, _s);
+      wp.setMatrixAt(nWp, _m);
+      wp.setColorAt(nWp, pickColour(s, sp, rl));
+      wpSp[nWp] = sp; nWp++;
+      continue;
+    }
+    if (S.sprite) {
+      S.ptPos[3 * nPt] = x; S.ptPos[3 * nPt + 1] = base + h / 2; S.ptPos[3 * nPt + 2] = y;
+      S.ptSize[nPt] = 2 * radius;
+      var pc = pickColour(s, sp, rl);
+      S.ptCol[3 * nPt] = pc.r; S.ptCol[3 * nPt + 1] = pc.g; S.ptCol[3 * nPt + 2] = pc.b;
+      nPt++;
+      continue;
+    }
     _p.set(x, base + h / 2, y);
     var target, n;
     if (T.deciduous[sp]) {
@@ -838,14 +897,19 @@ function renderTrees(t, snap) {
     }
     target.setColorAt(n, _c);
   }
-  [[mesh, nCone], [sph, nSph], [stick, nStk]].forEach(function (pair) {
+  pts.geometry.setDrawRange(0, nPt);
+  pts.geometry.attributes.position.needsUpdate = true;
+  pts.geometry.attributes.aSize.needsUpdate = true;
+  pts.geometry.attributes.aCol.needsUpdate = true;
+  wp.userData.sp = wpSp;
+  [[mesh, nCone], [sph, nSph], [stick, nStk], [wp, nWp]].forEach(function (pair) {
     var m = pair[0];
     m.count = pair[1];
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   });
   mesh.userData.sp = coneSp; sph.userData.sp = sphSp;
-  return nCone + nSph + nStk;
+  return nCone + nSph + nStk + nWp + nPt;
 }
 
 // ---- legend, notes, timeline ----------------------------------------------
@@ -1238,7 +1302,7 @@ function hoverSpecies(e) {
   var ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   var objs = [];
-  [S.mesh, S.sphere].forEach(function (m) { if (m && m.visible && m.count > 0) objs.push(m); });
+  [S.mesh, S.sphere, S.wp].forEach(function (m) { if (m && m.visible && m.count > 0) objs.push(m); });
   var hits = raycaster.intersectObjects(objs, false);
   for (var i = 0; i < hits.length; i++) {
     var list = hits[i].object.userData.sp;
@@ -1304,7 +1368,13 @@ S.bigGround = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.Me
 S.bigGround.rotation.x = -Math.PI / 2; S.bigGround.position.y = -0.6; S.bigGround.receiveShadow = true;
 scene.add(S.bigGround);
 }
-el.look.addEventListener('change', function () { S.potato = el.look.value === 'potato'; setLook(el.look.value !== 'flat'); });
+el.look.addEventListener('change', function () {
+  S.potato = el.look.value === 'potato';
+  S.sprite = el.look.value === 'sprite';
+  setLook(el.look.value !== 'flat' && !S.sprite);
+  applyLookVisibility();
+  S.dirty = true;
+});
 resizeScene();
 updateNotes();
 updateTimeline();

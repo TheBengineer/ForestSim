@@ -6,7 +6,7 @@ Writes into docs/viewer/data/:
   trees.fst.gz   the tree table in the FST1 format below, then gzip
   manifest.json  file sizes, checksums and the source commit
 
-FST1 is a column-wise binary of tree "segments". A segment is one tree's run of
+FST2 is a column-wise binary of tree "segments". A segment is one tree's run of
 logged years with the same stand, tree id, position and species, with no gap in
 years. A tree id reused by a new seedling starts a new segment. Per-year values
 are stored as deltas between logged years, as zigzag varints, one stream per
@@ -15,10 +15,10 @@ precision (x, y, height, crown ratio, crown width in 0.01; DBH in 0.001), so
 decoding reproduces the CSV text exactly.
 
 Container layout, before gzip (all varints are unsigned LEB128):
-  "FST1"
+  "FST2"
   varint nseg, varint nyears, varint year[nyears]
   varint nspecies, then per species: varint len, ascii name
-  then 12 streams, each: varint byte length, bytes
+  then 14 streams, each: varint byte length, bytes
     st      u8 stand id per segment
     tid     varint tree id per segment
     xd, yd  zigzag varint delta of round(x*100), round(y*100) vs the previous segment
@@ -30,6 +30,8 @@ Container layout, before gzip (all varints are unsigned LEB128):
     crd     zigzag varint delta of round(crown_ratio*100) per row, reset per segment
     cwd     zigzag varint delta of round(crown_width*100) per row with a width, reset per segment
     cwmiss  u8 per row: 1 if the row has no crown width (red spruce in this run), else 0
+    snag    u8 per segment: 1 if the segment is a standing dead tree (no crown), else 0
+    born    varint per segment: the first year the tree stood (seedlings from establishment)
 
 Usage: python3 tools/viewer/pack_data.py
 """
@@ -95,7 +97,7 @@ class Reader:
 # ---- encode / decode -------------------------------------------------------
 
 def encode_trees(rows):
-    """rows: list of dicts with the trees.csv columns (strings). Returns FST1 bytes (not gzipped)."""
+    """rows: list of dicts with the trees.csv columns (strings). Returns FST2 bytes (not gzipped)."""
     years = sorted({int(r["year"]) for r in rows})
     yi = {y: i for i, y in enumerate(years)}
     species = sorted({r["species"] for r in rows})
@@ -110,7 +112,9 @@ def encode_trees(rows):
         v.sort(key=lambda r: int(r["year"]))
         cur = None
         for r in v:
-            key = (r["x_ft"], r["y_ft"], r["species"])
+            snag = 1 if r.get("status", "") == "snag" else 0
+            born = int(r.get("born", "0") or 0)
+            key = (r["x_ft"], r["y_ft"], r["species"], snag, born)
             y = yi[int(r["year"])]
             if cur and cur["key"] == key and y == cur["end"] + 1:
                 cur["rows"].append(r)
@@ -124,7 +128,7 @@ def encode_trees(rows):
     assert all(len(s["rows"]) <= 255 for s in segs)
 
     st, tids, xd, yd, sp, start, ln = (bytearray() for _ in range(7))
-    dbhd, htd, crd, cwd, cwmiss = (bytearray() for _ in range(5))
+    dbhd, htd, crd, cwd, cwmiss, snag_s, born_s = (bytearray() for _ in range(7))
     px = py = 0
     for s in segs:
         st.append(s["stand"])
@@ -135,6 +139,8 @@ def encode_trees(rows):
         put_svar(yd, y - py)
         px, py = x, y
         sp.append(si[s["key"][2]])
+        snag_s.append(s["key"][3])
+        put_uvar(born_s, s["key"][4])
         start.append(s["start"])
         ln.append(len(s["rows"]))
         pd = ph = pc = pw = 0
@@ -143,7 +149,8 @@ def encode_trees(rows):
             put_svar(dbhd, d - pd); pd = d
             h = round(float(r["height_ft"]) * 100)
             put_svar(htd, h - ph); ph = h
-            c = round(float(r["crown_ratio_pct"]) * 100)
+            # snags have no crown ratio: stored as 0 and written back empty
+            c = round(float(r["crown_ratio_pct"] or 0) * 100)
             put_svar(crd, c - pc); pc = c
             if r["crown_width_ft"] == "":
                 cwmiss.append(1)
@@ -152,8 +159,8 @@ def encode_trees(rows):
                 w = round(float(r["crown_width_ft"]) * 100)
                 put_svar(cwd, w - pw); pw = w
 
-    streams = [st, tids, xd, yd, sp, start, ln, dbhd, htd, crd, cwd, cwmiss]
-    out = bytearray(b"FST1")
+    streams = [st, tids, xd, yd, sp, start, ln, dbhd, htd, crd, cwd, cwmiss, snag_s, born_s]
+    out = bytearray(b"FST2")
     put_uvar(out, len(segs))
     put_uvar(out, len(years))
     for y in years:
@@ -172,16 +179,16 @@ def encode_trees(rows):
 def decode_trees(data):
     """Inverse of encode_trees. Returns rows as dicts of strings, formatted like trees.csv."""
     r = Reader(data)
-    assert r.bytes(4) == b"FST1", "not an FST1 file"
+    assert r.bytes(4) == b"FST2", "not an FST2 file"
     nseg = r.uvar()
     years = [r.uvar() for _ in range(r.uvar())]
     species = []
     for _ in range(r.uvar()):
         species.append(r.bytes(r.uvar()).decode("ascii"))
     streams = []
-    for _ in range(12):
+    for _ in range(14):
         streams.append(Reader(r.bytes(r.uvar())))
-    st, tids, xd, yd, sp, start, ln, dbhd, htd, crd, cwd, cwmiss = streams
+    st, tids, xd, yd, sp, start, ln, dbhd, htd, crd, cwd, cwmiss, snag_s, born_s = streams
 
     rows = []
     px = py = 0
@@ -190,6 +197,8 @@ def decode_trees(data):
         tid = tids.uvar()
         px += xd.svar(); py += yd.svar()
         spc = species[sp.bytes(1)[0]]
+        is_snag = snag_s.bytes(1)[0]
+        born = born_s.uvar()
         s0 = start.bytes(1)[0]
         n = ln.bytes(1)[0]
         pd = ph = pc = pw = 0
@@ -210,9 +219,11 @@ def decode_trees(data):
                 "y_ft": "%.2f" % (py / 100),
                 "dbh_in": "%.3f" % (pd / 1000),
                 "height_ft": "%.2f" % (ph / 100),
-                "crown_ratio_pct": "%.2f" % (pc / 100),
+                "crown_ratio_pct": "" if is_snag else "%.2f" % (pc / 100),
                 "crown_width_ft": cw,
                 "rel_light": "",
+                "status": "snag" if is_snag else "live",
+                "born": str(born),
             })
     return rows
 
@@ -251,19 +262,19 @@ def main():
     manifest["files"]["stands.csv"] = {"file": "stands.csv.gz", "raw_bytes": len(raw), "bytes": len(out),
                                       "sha256_raw": hashlib.sha256(raw).hexdigest(), "source_commit": c}
 
-    # trees: FST1, then gzip
+    # trees: FST2, then gzip
     raw, c = load("trees.csv")
     rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
     fst = encode_trees(rows)
     out = gz(fst)
     (OUT / "trees.fst.gz").write_bytes(out)
-    manifest["files"]["trees.csv"] = {"file": "trees.fst.gz", "format": "FST1 (see tools/viewer/pack_data.py)",
+    manifest["files"]["trees.csv"] = {"file": "trees.fst.gz", "format": "FST2 (see tools/viewer/pack_data.py)",
                                      "raw_bytes": len(raw), "fst_bytes": len(fst), "bytes": len(out),
                                      "sha256_raw": hashlib.sha256(raw).hexdigest(), "source_commit": c}
 
     # verify the trees round trip against the CSV, as a set of rows
     back = decode_trees(gzip.decompress(out))
-    cols = [k for k in rows[0] if k != "rel_light"]
+    cols = [k for k in rows[0] if k not in ("rel_light", "vigor", "born", "status")]
     want = collections.Counter(tuple(r[k] for k in cols) for r in rows)
     got = collections.Counter(tuple(d[k] for k in cols) for d in back)
     if want != got:

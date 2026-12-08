@@ -28,6 +28,10 @@ pub struct Tree {
     /// by the batch runner. Used for rendering only; growth does not depend on position.
     pub x: f64,
     pub y: f64,
+    /// Vigor, 0 (dead) to 1 (healthy). Falls in shade; below VIGOR_DECLINE the tree is declining.
+    pub vigor: f64,
+    /// First year the tree stood (0 for trees at generation; the establishment year for seedlings).
+    pub born: u32,
 }
 
 /// Stand summary per acre.

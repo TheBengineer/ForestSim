@@ -5,7 +5,7 @@ use ne_engine::sphere::{envelope, ray_ellipsoid_chord, relative_light_sphere, Bv
 use ne_engine::Tree;
 
 fn tree(id: usize, species: usize, x: f64, y: f64, dbh: f64, height: f64, cr: Option<f64>, fcw: Option<f64>) -> Tree {
-    Tree { id, species, dbh, height, cr, fcw, x, y }
+    Tree { id, species, dbh, height, cr, fcw, x, y, vigor: 1.0, born: 0 }
 }
 
 #[test]

@@ -4,7 +4,7 @@ use ne_engine::light::{relative_light, LightMode};
 use ne_engine::Tree;
 
 fn tree(id: usize, species: usize, x: f64, y: f64, dbh: f64, height: f64) -> Tree {
-    Tree { id, species, dbh, height, cr: None, fcw: None, x, y }
+    Tree { id, species, dbh, height, cr: None, fcw: None, x, y, vigor: 1.0, born: 0 }
 }
 
 #[test]
@@ -60,8 +60,8 @@ fn light_on_slows_shaded_growth() {
     ];
     let mut off = base.clone();
     let mut on = base.clone();
-    run_full(&mut off, 60.0, 10, Options { light: LightMode::Off, ..Options::default() }, |_, _, _| {});
-    run_full(&mut on, 60.0, 10, Options { light: LightMode::Flat, ..Options::default() }, |_, _, _| {});
+    run_full(&mut off, 60.0, 10, Options { light: LightMode::Off, ..Options::default() }, |_, _, _, _| {});
+    run_full(&mut on, 60.0, 10, Options { light: LightMode::Flat, ..Options::default() }, |_, _, _, _| {});
     // shaded tree grows less with light on; open tree is unchanged (light 1)
     assert!(on[0].dbh < off[0].dbh, "shaded tree: on {} vs off {}", on[0].dbh, off[0].dbh);
     assert!((on[2].dbh - off[2].dbh).abs() < 1e-9, "open tree should be unaffected");
@@ -97,9 +97,9 @@ fn shadow_falls_away_from_the_sun() {
 fn wrap_makes_opposite_edges_neighbours() {
     let l_m = 200.0;
     let to_ft = |m: f64| m / 0.3048;
-    let a = Tree { id: 0, species: 0, dbh: 6.0, height: 40.0, cr: None, fcw: None,
+    let a = Tree { id: 0, species: 0, dbh: 6.0, height: 40.0, cr: None, fcw: None, vigor: 1.0, born: 0,
                    x: to_ft(1.0), y: to_ft(100.0) };
-    let b = Tree { id: 1, species: 3, dbh: 14.0, height: 70.0, cr: None, fcw: None,
+    let b = Tree { id: 1, species: 3, dbh: 14.0, height: 70.0, cr: None, fcw: None, vigor: 1.0, born: 0,
                    x: to_ft(l_m - 1.0), y: to_ft(100.0) };
     let trees = vec![a, b];
     let open = relative_light(&trees, LightMode::Flat, None);

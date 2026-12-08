@@ -1,4 +1,4 @@
-//! Parity with the Python reference (`tools/ne_stand_sim.py`) for the default one-stand run.
+//! Parity with the Python reference (`docs/notes/python-simulator-retired.md`) for the default one-stand run.
 //! Golden values are full-precision output from the Python reference (50 years, SI 60, light
 //! and mortality off). Tolerance is 1e-4 ft2/ac, which covers floating-point differences in
 //! pow/exp between the two languages.

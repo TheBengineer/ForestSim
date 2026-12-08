@@ -1,5 +1,5 @@
-//! Parallel NE stand growth engine. Port of `tools/ne_stand_sim.py` (reference) and
-//! `tools/ne_stand_generator.py`. Constants are copied from `tools/ne_constants.py`; each
+//! Parallel NE stand growth engine. Port of `docs/notes/python-simulator-retired.md` (reference) and
+//! `docs/notes/python-simulator-retired.md`. Constants are copied from `docs/notes/python-simulator-retired.md`; each
 //! value's status is recorded there. Light layer and mortality are not implemented (off).
 //!
 //! Units: DBH in, height ft, basal area ft2 (per tree) and ft2/ac (per stand), ABAG ft2/yr.

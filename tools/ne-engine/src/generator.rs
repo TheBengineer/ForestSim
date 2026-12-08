@@ -1,4 +1,4 @@
-//! Stand generator: port of `ne_stand_generator.py` (allocation, height, crown ratio and width).
+//! Stand generator: port of the retired Python generator (allocation, height, crown ratio and width).
 //! Positions are not generated here; they only matter for the prism check, which stays in Python.
 
 use crate::constants::*;

@@ -13,6 +13,9 @@ pub const PHMOD_FACTOR: f64 = 0.8; // sourced FVS-NE sec. 4.7.2
 pub const BAL_CLASS_OFFSET_IN: f64 = 0.0; // placeholder (range 0-2)
 pub const SITE_INDEX_BASE: f64 = 60.0; // placeholder
 pub const CYCLE_YEARS: u32 = 10; // choice
+/// Years per simulation step. Mortality, establishment and growth run each year, so strong trees
+/// and weak trees get a chance every year. Output (summaries and tree logs) stays at CYCLE_YEARS.
+pub const SIM_STEP_YEARS: u32 = 1;
 pub const CR_CHANGE_CAP_PER_YEAR: f64 = 1.0; // percentage points per year, sec. 4.3.2
 pub const HOPKINS_INDEX: f64 = 0.0; // placeholder
 
@@ -327,6 +330,10 @@ pub const SDI_MAX: f64 = 305.9;
 pub const DD_ONSET_RD: f64 = 0.55;
 /// Extra annual mortality at full relative density (RD = 1). Placeholder.
 pub const DD_RATE_PER_YEAR: f64 = 0.10;
+/// Shade tolerance falls with age: trees older than AGE_TOL_START_YR get a shade-mortality and
+/// disease multiplier of 1 + AGE_TOL_PER_YEAR per year beyond it. Placeholder, not sourced.
+pub const AGE_TOL_START_YR: f64 = 50.0;
+pub const AGE_TOL_PER_YEAR: f64 = 0.08;
 /// Background annual mortality, present at any density. Placeholder.
 pub const BACKGROUND_MORT_PER_YEAR: f64 = 0.002;
 
@@ -348,7 +355,7 @@ pub const SEEDLING_SURVIVAL: f64 = 1.00;
 /// Entry size of a new seedling. Placeholder.
 /// Light a new seedling must get at its spot, relative to full sun, or it dies before it is
 /// saved. Checked right after germination (point light from the crowns above). PLACEHOLDER.
-pub const ESTABLISH_MIN_LIGHT: f64 = 0.30;
+pub const ESTABLISH_MIN_LIGHT: f64 = 0.80;
 
 pub const SEEDLING_DBH_IN: f64 = 0.5;
 pub const SEEDLING_HT_FT: f64 = 1.5;
@@ -380,8 +387,7 @@ pub const CR_MIN_PCT: f64 = 5.0;
 /// PLACEHOLDER: not sourced.
 pub const SHADE_REQ_BASE: [f64; 4] = [0.05, 0.10, 0.20, 0.35];
 pub const LIGHT_REQ_PER_CROWN_FT: f64 = 0.004;
-pub const LIGHT_DEATH_PER_YEAR: f64 = 0.10;
-
+pub const LIGHT_DEATH_PER_YEAR: f64 = 0.30;
 /// Foliage mortality: a crown ratio below FOLIAGE_CR_CRIT (percent) adds annual death chance,
 /// scaled by how far under it the crown is and by size (DBH over FOLIAGE_DBH_REF_IN, capped at 2).
 /// Large trees need more foliage to run their stems, so the same short crown kills them sooner.
@@ -404,10 +410,10 @@ pub const SHADE_CLASS: [usize; N_SPECIES] = [
 /// PLACEHOLDER shape: tolerant classes die less in shade and more in full light; intolerant classes
 /// die most in shade. Not sourced; tune against the viewer and the literature.
 pub const SHADE_MORT_PCT: [[f64; 11]; 4] = [
-    [10.000, 8.000, 5.000, 3.000, 2.000, 1.000, 0.000, 0.000, 0.000, 0.000, 0.000],
-    [15.000, 12.000, 10.000, 8.000, 5.000, 3.000, 2.000, 0.000, 0.000, 0.000, 0.000],
-    [25.000, 22.000, 20.000, 16.000, 12.000, 8.000, 5.000, 2.000, 0.000, 0.000, 0.000],
-    [40.000, 35.000, 30.000, 25.000, 20.000, 12.000, 6.000, 3.000, 1.000, 0.000, 0.000],
+    [20.000, 16.000, 10.000, 6.000, 4.000, 2.000, 0.000, 0.000, 0.000, 0.000, 0.000],
+    [30.000, 24.000, 20.000, 16.000, 10.000, 6.000, 4.000, 0.000, 0.000, 0.000, 0.000],
+    [50.000, 44.000, 40.000, 32.000, 24.000, 16.000, 10.000, 4.000, 0.000, 0.000, 0.000],
+    [80.000, 70.000, 60.000, 50.000, 40.000, 24.000, 12.000, 6.000, 2.000, 0.000, 0.000],
 ];
 /// Below this vigor a tree is declining and disease can kill it.
 pub const VIGOR_DECLINE: f64 = 0.3;

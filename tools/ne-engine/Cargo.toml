@@ -6,6 +6,7 @@ description = "Parallel NE stand growth engine (port of tools/ne_stand_sim.py); 
 
 [lib]
 path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "ne-engine"

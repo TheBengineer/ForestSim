@@ -84,6 +84,25 @@
 </section>
 
 <main>
+  <section class="card" aria-label="Simulation">
+    <h2>Simulation <span class="muted" style="font-weight:400">· one stand, grown in your browser; the output shows as it runs</span></h2>
+    <div class="toolbar">
+      <label>Years <input id="simYears" type="number" min="10" max="250" step="10" value="250" style="width:5em"></label>
+      <button id="simStart" type="button">Start</button>
+      <button id="simPause" type="button" disabled>Pause</button>
+      <button id="simReset" type="button">Reset</button>
+      <progress id="simBar" max="100" value="0" style="width:220px"></progress>
+      <span id="simStatus" class="muted">Not started.</span>
+    </div>
+    <div style="max-height:260px;overflow:auto">
+      <table id="simTable" style="border-collapse:collapse;font-size:13px">
+        <thead><tr><th style="text-align:right;padding:2px 10px">Year</th><th style="text-align:right;padding:2px 10px">Trees / ac</th><th style="text-align:right;padding:2px 10px">BA ft²/ac</th><th style="text-align:right;padding:2px 10px">QMD in</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="note">Stand 0 of the batch grid, with establishment and vigor on and flat light. The stand steps one year at a time, and a row is written every 10 years. It runs on your computer, so it takes about a minute for 250 years.</p>
+  </section>
+
   <section class="card" aria-label="3D scene">
     <h2>3D scene <span class="muted" style="font-weight:400">· crowns at absolute tree positions, colour by summer foliage, fall, species or rel_light</span></h2>
     <div class="toolbar">
@@ -1002,6 +1021,142 @@ function setDataSource(manifest) {
 // window.FS_BUILTIN is set by tools/viewer/build_single.py: the data is inlined as
 // data: URLs, so the page needs no other files. Without it (running the template
 // directly), the data is read from data/.
+
+// ---- simulation: the engine (WebAssembly) runs in a worker and reports each logged year ----
+// The worker body is written as a function and sent as text, so it needs no separate file.
+function simWorkerMain() {
+  var ex = null, stop = false;
+  var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
+  self.onmessage = async function (e) {
+    var m = e.data;
+    if (m.type === 'init') {
+      var inst = await WebAssembly.instantiate(m.bytes, {});
+      ex = inst.instance.exports;
+      self.postMessage({ type: 'ready' });
+    } else if (m.type === 'stop') {
+      stop = true;
+    } else if (m.type === 'run') {
+      stop = false;
+      var total = m.years;
+      if (m.fresh) {
+        ex.ne_sim_new();
+        self.postMessage({ type: 'log', year: 0, tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2) });
+      }
+      self.postMessage({ type: 'start', year: ex.ne_sim_year(), total: total });
+      while (!stop && ex.ne_sim_year() < total && ex.ne_sim_step(total)) {
+        var y = ex.ne_sim_year();
+        if (y % 10 === 0 || y === total) {
+          self.postMessage({ type: 'log', year: y, tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2) });
+        } else {
+          self.postMessage({ type: 'tick', year: y, total: total });
+        }
+        await tick();  // lets a stop message in
+      }
+      self.postMessage({ type: stop ? 'paused' : 'done', year: ex.ne_sim_year() });
+    }
+  };
+}
+var SIM = { worker: null, bytes: null, ready: false, running: false, fresh: true, years: 250, bytesPromise: null };
+function simBytes() {
+  if (SIM.bytes) return Promise.resolve(SIM.bytes);
+  if (!SIM.bytesPromise) {
+    SIM.bytesPromise = (async function () {
+      var b64 = window.FS_WASM, buf;
+      if (b64) {
+        var bin = atob(b64); buf = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+        buf = buf.buffer;
+      } else {
+        var r = await fetch('vendor/ne_engine.wasm');
+        if (!r.ok) throw new Error('engine not found (HTTP ' + r.status + ')');
+        buf = await r.arrayBuffer();
+      }
+      SIM.bytes = buf;
+      return buf;
+    })();
+  }
+  return SIM.bytesPromise;
+}
+function simWorker() {
+  if (!SIM.worker) {
+    var url = URL.createObjectURL(new Blob(['(' + simWorkerMain.toString() + ')();'], { type: 'text/javascript' }));
+    SIM.worker = new Worker(url);
+    SIM.worker.onmessage = onSimMessage;
+    SIM.worker.onerror = function (e) { simDone('The engine stopped with an error: ' + (e.message || 'unknown'), true); };
+  }
+  return SIM.worker;
+}
+function simSetButtons() {
+  document.getElementById('simStart').disabled = SIM.running;
+  document.getElementById('simPause').disabled = !SIM.running;
+}
+function simDone(msg, isErr) {
+  SIM.running = false;
+  simSetButtons();
+  document.getElementById('simStatus').textContent = msg;
+  document.getElementById('simStatus').className = isErr ? 'err' : 'muted';
+}
+function simAddRow(year, tpa, ba, qmd) {
+  var tb = document.querySelector('#simTable tbody');
+  var tr = document.createElement('tr');
+  [year, Math.round(tpa), ba.toFixed(1), qmd.toFixed(2)].forEach(function (v) {
+    var td = document.createElement('td');
+    td.style.cssText = 'text-align:right;padding:2px 10px;border-top:1px solid #e3e8df';
+    td.textContent = v;
+    tr.appendChild(td);
+  });
+  tb.appendChild(tr);
+  tr.scrollIntoView({ block: 'nearest' });
+}
+function onSimMessage(e) {
+  var m = e.data;
+  var bar = document.getElementById('simBar');
+  if (m.type === 'ready') { SIM.ready = true; simSendRun(); }
+  else if (m.type === 'start') { bar.max = m.total; bar.value = m.year; document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' …'; }
+  else if (m.type === 'tick') { bar.value = m.year; document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' …'; }
+  else if (m.type === 'log') { bar.value = m.year; simAddRow(m.year, m.tpa, m.ba, m.qmd); }
+  else if (m.type === 'paused') { SIM.fresh = false; simDone('Paused at year ' + m.year + '. Start resumes it.'); }
+  else if (m.type === 'done') { SIM.fresh = true; simDone('Done: ' + m.year + ' years.'); }
+}
+function simSendRun() {
+  SIM.running = true;
+  simSetButtons();
+  simWorker().postMessage({ type: 'run', years: SIM.years, fresh: SIM.fresh });
+}
+async function simStart() {
+  if (SIM.running) return;
+  var yrs = Math.round(Number(document.getElementById('simYears').value));
+  if (!(yrs >= 10 && yrs <= 250)) { simDone('Years must be between 10 and 250.', true); return; }
+  if (SIM.fresh) {
+    document.querySelector('#simTable tbody').innerHTML = '';
+    SIM.years = yrs;
+  }
+  document.getElementById('simStatus').textContent = 'Loading the engine …';
+  try {
+    var bytes = await simBytes();
+    if (!SIM.ready) {
+      simWorker().postMessage({ type: 'init', bytes: bytes.slice(0) });
+      // the run starts when the worker reports ready (onSimMessage)
+      SIM.running = true; simSetButtons();
+    } else {
+      simSendRun();
+    }
+  } catch (err) {
+    simDone(String(err && err.message ? err.message : err), true);
+  }
+}
+function simPause() { if (SIM.worker) SIM.worker.postMessage({ type: 'stop' }); }
+function simReset() {
+  if (SIM.worker) SIM.worker.postMessage({ type: 'stop' });
+  SIM.fresh = true; SIM.running = false;
+  document.querySelector('#simTable tbody').innerHTML = '';
+  document.getElementById('simBar').value = 0;
+  simSetButtons();
+  document.getElementById('simStatus').textContent = 'Reset. Not started.';
+}
+document.getElementById('simStart').addEventListener('click', simStart);
+document.getElementById('simPause').addEventListener('click', simPause);
+document.getElementById('simReset').addEventListener('click', simReset);
 
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {

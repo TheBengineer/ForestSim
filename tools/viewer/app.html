@@ -129,6 +129,7 @@
       <button id="copyColours" type="button">Copy colour code</button>
       <span id="copyStatus" class="muted"></span>
       <button id="selectMode" type="button" aria-pressed="false">Select trees: off</button>
+      <textarea id="colourCode" aria-label="Species colour code" spellcheck="false" style="width:100%;height:150px;font:12px/1.4 monospace;margin-top:6px"></textarea>
       <span id="selCount" class="muted">0 selected</span>
       <button id="clearSel" type="button" disabled>Clear selection</button>
     </div>
@@ -150,7 +151,7 @@
       <button id="clearNudge" type="button" disabled>Clear nudges</button>
     </div>
     <div class="legend" id="legend"></div>
-    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species (sugar maple, yellow birch, beech, red maple, white ash) are drawn as oblate spheroids; evergreens (hemlock, white pine, red spruce) as cones. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
+    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species are drawn as oblate spheroids and evergreens as cones; which is which comes from species.csv. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
   </section>
 
   <section class="card" aria-label="Stand time series">
@@ -179,30 +180,46 @@
 
 // ---- constants -------------------------------------------------------------
 var SIDE = Math.sqrt(43560 * 10); // ft; 10-acre block side, batch layout (docs/scenes/ne-stand-batch-output.md)
-var SPECIES = {
-  SM: ['sugar maple', '#0072B2'], YB: ['yellow birch', '#E69F00'], AB: ['American beech', '#009E73'],
-  RM: ['red maple', '#D55E00'], WA: ['white ash', '#CC79A7'], EH: ['eastern hemlock', '#56B4E9'],
-  WP: ['white pine', '#3f6b57'], RS: ['red spruce', '#444E8C']
-};
-var GREY = '#9a9a9a';
-// illustrative foliage palettes (not measured colours); evergreens keep the same colour in both seasons
-var FOLIAGE = {
-  summer: { SM: '#3f7a2e', YB: '#5f9e3a', AB: '#6aa33f', RM: '#4f8a3a', WA: '#7fa84a', EH: '#2f5d3a', WP: '#2c5a3d', RS: '#24472f' },
-  fall:   { SM: '#e0622a', YB: '#e8c13a', AB: '#b98a3c', RM: '#c92f2a', WA: '#8c5a8f', EH: '#2f5d3a', WP: '#2c5a3d', RS: '#24472f' }
-};
-// deciduous species are drawn as oblate spheroids; the rest (evergreen conifers, unknown codes) as cones
-var DECIDUOUS = { SM: 1, YB: 1, AB: 1, RM: 1, WA: 1 };
-// realistic look only: natural summer greens by species (sunlit canopy of hardwoods is
-// yellow-green, conifers blue-green; see the northern hardwood reference photo)
-// Step 1: two summer swatches. Step 2: each species is either light or dark.
-var REAL_SWATCH = {
-  light: '#96b073',  // light green: sunlit deciduous, raised ~25% in brightness to match the reference crop (images/5.png)
-  dark:  '#657850'   // dark green: white pine and conifer, raised ~25% in brightness, still bluer than the light swatch
-};
-var REAL_SPECIES_SWATCH = { SM: 'dark', YB: 'light', AB: 'light', RM: 'dark', WA: 'light', EH: 'dark', WP: 'dark', RS: 'dark' };
-var REAL_SUMMER = {};
-Object.keys(REAL_SPECIES_SWATCH).forEach(function (c) { REAL_SUMMER[c] = REAL_SWATCH[REAL_SPECIES_SWATCH[c]]; });
-var REAL_DEFAULT = Object.assign({}, REAL_SUMMER);
+// ---- species: read from species.csv (written by the engine). Nothing here lists species codes:
+// names, forms and colours come from the data and from the code itself (a stable hash), so a new
+// species needs no change to this file.
+var GREY = '#9a9a9a';  // species with no data
+var SP_META = {};  // code -> { name, evergreen }; filled by loadSpeciesCsv()
+var REAL_SUMMER = {};  // code -> realistic-look colour (hex); colour pickers edit it
+var CLUMP_EVERGREEN_FT = 2.4, CLUMP_BROADLEAF_FT = 1.8, WP_CLUMP_FT = 4.5;  // clump sizes for the realistic look; white pine keeps its own
+function loadSpeciesCsv(text) {
+  SP_META = {};
+  String(text || '').trim().split(/\r?\n/).slice(1).forEach(function (line) {
+    var f = line.split(',');
+    if (f.length >= 3 && f[0].trim()) SP_META[f[0].trim()] = { name: (f[1] || '').trim(), evergreen: f[2].trim() === '1' };
+  });
+}
+function spMeta(code) { return SP_META[code] || { name: code, evergreen: false }; }
+function spDeciduous(code) { return !spMeta(code).evergreen; }
+// stable value in [0, 1) from a string, so each code gets the same colour every time
+function hashUnit(str) {
+  var h = 2166136261;
+  for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return ((h >>> 0) % 100000) / 100000;
+}
+function hexOf(h, s, l) { return '#' + new THREE.Color().setHSL(h, s, l).getHexString(); }
+// flat (species) colour: deciduous codes spread round the hue wheel; evergreens sit in the blue-green band
+function spFlatColour(code) {
+  var u = hashUnit(code);
+  return spDeciduous(code) ? hexOf(u, 0.55, 0.5) : hexOf(0.36 + 0.14 * u, 0.4, 0.3);
+}
+// illustrative foliage colours: greens in summer, warm hues in fall; evergreens keep one green
+function foliageColour(code, season) {
+  var u = hashUnit(code + ':foliage');
+  if (!spDeciduous(code)) return hexOf(0.36 + 0.06 * u, 0.4, 0.24);
+  if (season === 'fall') return hexOf(0.02 + 0.12 * u, 0.7, 0.5);
+  return hexOf(0.22 + 0.1 * u, 0.5, 0.36);
+}
+// realistic look default: one green for hardwoods, a darker blue-green for evergreens
+function realDefault(code) { return spMeta(code).evergreen ? '#5c813c' : '#69953c'; }
+function realHex(code) { return REAL_SUMMER[code] || realDefault(code); }
+function clumpFt(code) { return spMeta(code).evergreen ? CLUMP_EVERGREEN_FT : CLUMP_BROADLEAF_FT; }
+
 var REAL_JITTER = 0.18;  // per-tree brightness variation, +/- this fraction
 var RAMP = ['#440154', '#31688e', '#35b779', '#fde725'].map(function (c) { return new THREE.Color(c); });
 var GROUND_BASE = 0xdde8d3, GROUND_SEL = 0xf2e3a0;
@@ -325,7 +342,6 @@ var CLUMP_GLSL = 'vec3 hash33c(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.09
   '}\n';
 // branch-cluster size by species, in feet: broadleaf crowns in fine leaf clusters,
 // hemlock and spruce a little coarser, white pine in mid-sized tufts
-var CLUMP_FT = { SM: 2.0, AB: 1.9, WA: 1.8, RM: 1.8, YB: 1.6, WP: 4.5, EH: 2.6, RS: 2.2 };  // broadleaf finest (smaller than hemlock and spruce)
 var CLUMP_DEFAULT = 4.5;
 function clumpFrag(cell, bend, seam) {
   return '\nfloat cEdge, cTone; vec3 cOff = clumpCell(vWorldP / ' + (typeof cell === 'string' ? cell : cell.toFixed(1)) + ', cEdge, cTone);\n' +
@@ -383,7 +399,7 @@ function makeWhitePineMat() {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + CLUMP_GLSL + 'varying vec3 vWorldP;\nvarying float vLocalY;\nvarying float vOcc;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
       .replace('#include <color_fragment>', '#include <color_fragment>\n// needle colour, not the species swatch: deep blue-green, lighter toward the crown top\nfloat lv = hash21(floor(vWorldP.xz * 0.9) + vec2(floor(vWorldP.y * 0.9), 0.0));\n// needle colour comes from the species colour (instance colour, set by the picker); the crown top is lighter, its base 25% darker\ndiffuseColor.rgb *= mix(0.75, 1.0, smoothstep(-0.3, 0.5, vLocalY)) * (0.8 + 0.4 * lv);\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 2.2)), hash21(floor(vWorldP.yz * 2.2) + 7.0), hash21(floor(vWorldP.zx * 2.2) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.2 * bump);' + clumpFrag(CLUMP_FT.WP, 0.9, 0.58));
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 2.2)), hash21(floor(vWorldP.yz * 2.2) + 7.0), hash21(floor(vWorldP.zx * 2.2) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.2 * bump);' + clumpFrag(WP_CLUMP_FT, 0.9, 0.58));
     sh.fragmentShader = wrapLights(sh.fragmentShader, 'lights_lambert_pars_fragment');
     sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vOcc;\nreflectedLight.indirectSpecular *= vOcc;');
     addGrade(sh);
@@ -738,14 +754,11 @@ function parseTrees(text) {
     if (!isNaN(T.rl[i])) rlCount++;
   }
   T.hasRL = rlCount > 0; T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
-  T.deciduous = T.spCodes.map(function (c) { return DECIDUOUS[c] === 1 ? 1 : 0; });
-  T.spColor = T.spCodes.map(function (code) {
-    var sp = SPECIES[code];
-    return new THREE.Color(sp ? sp[1] : GREY);
-  });
-  T.summerColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.summer[c] || GREY); });
-  T.realColor = T.spCodes.map(function (c) { return new THREE.Color(REAL_SUMMER[c] || GREY); });
-  T.fallColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.fall[c] || GREY); });
+  T.deciduous = T.spCodes.map(function (c) { return spDeciduous(c) ? 1 : 0; });
+  T.spColor = T.spCodes.map(function (code) { return new THREE.Color(spFlatColour(code)); });
+  T.summerColor = T.spCodes.map(function (c) { return new THREE.Color(foliageColour(c, 'summer')); });
+  T.realColor = T.spCodes.map(function (c) { return new THREE.Color(realHex(c)); });
+  T.fallColor = T.spCodes.map(function (c) { return new THREE.Color(foliageColour(c, 'fall')); });
   return T;
 }
 
@@ -896,6 +909,7 @@ async function loadSample() {
     var manifest = built ? built.manifest : await (await fetch('data/manifest.json')).json();
     var stands = await (await gunzipFetch(built ? built.stands : 'data/stands.csv.gz')).text();
     var treesBuf = await (await gunzipFetch(built ? built.trees : 'data/trees.fst.gz')).arrayBuffer();
+    loadSpeciesCsv(built ? built.species : await (await fetch('data/species.csv')).text());
     await loadText('stands.csv', stands);
     await loadText('trees.csv', decodeFst(treesBuf));
     setDataSource(manifest);
@@ -1051,7 +1065,7 @@ function renderTrees(t, snap) {
   if (!mesh || !sph || !stick || !wp || !wpT || !T || !I) return 0;
   var nCone = 0, nSph = 0, nStk = 0, nWp = 0, nPt = 0;
   var O = S.occ, nOcc = 0, doOcc = !!(S.real && O);
-  var clumpOf = T.spCodes.map(function (c) { return CLUMP_FT[c] || CLUMP_DEFAULT; });
+  var clumpOf = T.spCodes.map(function (c) { return clumpFt(c); });
   var clA = mesh.geometry.attributes.aClump ? mesh.geometry.attributes.aClump.array : null, clB = sph.geometry.attributes.aClump ? sph.geometry.attributes.aClump.array : null;
   function rec(kind, n, x, y, top, r) { if (!doOcc) return; O.slot[nOcc] = s; O.x[nOcc] = x; O.y[nOcc] = y; O.top[nOcc] = top; O.r[nOcc] = r; O.kind[nOcc] = kind; O.n[nOcc] = n; nOcc++; }
   var wpSp = [];
@@ -1079,12 +1093,11 @@ function renderTrees(t, snap) {
     } else {
       if (realLook) jitterCol(slot, sp, _c); else _c.copy(colArr[sp]);
     }
-    // per-tree edits: an RGB nudge (linear) and a lift for selected trees so they stand out
+    // per-tree edits: a nudge (sRGB offsets); selection does not change the colour
     if (S.sel) {
       S.slotSp[slot] = sp;
       var q = 3 * slot, nu = S.nudge;
       if (nu[q] || nu[q + 1] || nu[q + 2]) { _c.r = toL(clamp01(toS(_c.r) + nu[q])); _c.g = toL(clamp01(toS(_c.g) + nu[q + 1])); _c.b = toL(clamp01(toS(_c.b) + nu[q + 2])); }
-      if (S.sel[slot]) _c.multiplyScalar(1.35);
     }
     return _c;
   }
@@ -1225,10 +1238,10 @@ function buildPickers() {
   box.innerHTML = '';
   if (!T) return;
   T.spCodes.forEach(function (code, k) {
-    var sp = SPECIES[code], name = sp ? sp[0] : code;
+    var name = spMeta(code).name;
     var lab = document.createElement('label');
     var inp = document.createElement('input');
-    inp.type = 'color'; inp.value = REAL_SUMMER[code] || GREY; inp.setAttribute('aria-label', name + ' colour');
+    inp.type = 'color'; inp.value = realHex(code); inp.setAttribute('aria-label', name + ' colour');
     inp.setAttribute('data-k', k);
     inp.addEventListener('input', function () { setSpeciesColours(speciesGroup(k), inp.value); });
     lab.appendChild(inp);
@@ -1360,6 +1373,7 @@ function updateSelUI() {
   document.getElementById('clearNudge').disabled = !n;
   document.querySelectorAll('.nudge, .hsv').forEach(function (x) { x.disabled = !n; });
   refreshHex();
+  syncColourCode();
 }
 function speciesState() {
   if (!S.sel || !S.slotOk || !S.trees) return null;
@@ -1405,15 +1419,46 @@ function refreshHex() {
     b.style.color = (0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]) > 0.55 ? '#000' : '#fff';
   });
 }
-function copyColourCode() {
-  var T = S.trees, status = document.getElementById('copyStatus');
-  if (!T) { status.textContent = 'Load trees first'; return; }
-  var lines = T.spCodes.map(function (c) { return "  " + c + ": '" + (REAL_SUMMER[c] || GREY) + "'"; });
+// the colour code as text: built from the current species colours
+function colourCodeText() {
+  var T = S.trees;
+  var lines = T.spCodes.map(function (c) { return "  " + c + ": '" + realHex(c) + "'"; });
   var nudged = 0;
   if (S.nudge) for (var i = 0; i < S.nudge.length / 3; i++) if (S.nudge[3 * i] || S.nudge[3 * i + 1] || S.nudge[3 * i + 2]) nudged++;
   var text = '// species colours, realistic look (copied from the viewer)\nvar REAL_SPECIES_COLOUR = {\n' + lines.join(',\n') + '\n};\n';
   if (nudged) text += '// ' + nudged + ' individual trees were also nudged in the viewer (per-tree, not included)\n';
-  function ok() { status.textContent = 'Copied ' + lines.length + ' colours'; setTimeout(function () { status.textContent = ''; }, 2500); }
+  return { text: text, count: lines.length };
+}
+// keep the text box showing the current colours (not while the user is typing in it)
+function syncColourCode() {
+  var ta = document.getElementById('colourCode');
+  if (!ta || !S.trees || document.activeElement === ta) return;
+  ta.value = colourCodeText().text;
+}
+// apply colours typed in the box: lines like  SM: '#aabbcc'
+function applyColourText() {
+  var T = S.trees, ta = document.getElementById('colourCode');
+  if (!T || !ta) return;
+  var re = /([A-Za-z]+):\s*'#?([0-9a-fA-F]{6})'/g, m, changed = false;
+  while ((m = re.exec(ta.value))) {
+    var k = T.spCodes.indexOf(m[1]);
+    if (k < 0) continue;
+    var hex = '#' + m[2].toLowerCase();
+    if (REAL_SUMMER[m[1]] !== hex) {
+      REAL_SUMMER[m[1]] = hex;
+      if (T.realColor) T.realColor[k].set(hex);
+      changed = true;
+    }
+  }
+  if (changed) { S.dirty = true; PICK_KEY = ''; buildLegend(); updateSelUI(); }
+  else syncColourCode();
+}
+function copyColourCode() {
+  var status = document.getElementById('copyStatus'), ta = document.getElementById('colourCode');
+  if (!S.trees) { status.textContent = 'Load trees first'; return; }
+  applyColourText();
+  var text = ta.value, count = colourCodeText().count;
+  function ok() { status.textContent = 'Copied ' + count + ' colours'; setTimeout(function () { status.textContent = ''; }, 2500); }
   function fallback() {
     var ta = document.createElement('textarea');
     ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
@@ -1421,11 +1466,12 @@ function copyColourCode() {
     var good = false;
     try { good = document.execCommand('copy'); } catch (err) { good = false; }
     document.body.removeChild(ta);
-    status.textContent = good ? 'Copied ' + lines.length + ' colours' : 'Copy blocked by the browser';
+    status.textContent = good ? 'Copied ' + count + ' colours' : 'Copy blocked by the browser';
   }
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fallback); else fallback();
 }
 document.getElementById('copyColours').addEventListener('click', copyColourCode);
+document.getElementById('colourCode').addEventListener('change', applyColourText);
 document.getElementById('selectMode').addEventListener('click', function () { S.selMode = !S.selMode; updateSelUI(); });
 document.getElementById('clearSel').addEventListener('click', clearSelection);
 document.getElementById('clearNudge').addEventListener('click', clearNudges);
@@ -1437,8 +1483,8 @@ document.querySelectorAll('.hsv').forEach(function (b) {
 });
 
 document.getElementById('resetColours').addEventListener('click', function () {
-  Object.keys(REAL_DEFAULT).forEach(function (c) { REAL_SUMMER[c] = REAL_DEFAULT[c]; });
-  if (S.trees && S.trees.realColor) S.trees.spCodes.forEach(function (code, k) { S.trees.realColor[k].set(REAL_SUMMER[code] || GREY); });
+  Object.keys(REAL_SUMMER).forEach(function (c) { REAL_SUMMER[c] = realDefault(c); });
+  if (S.trees && S.trees.realColor) S.trees.spCodes.forEach(function (code, k) { S.trees.realColor[k].set(realHex(code)); });
   PICK_KEY = '';
   S.dirty = true;
   buildLegend();
@@ -1457,9 +1503,8 @@ function buildLegend() {
     if (mode !== 'summer' && mode !== 'fall') el.colorBy.value = 'species';
     var arr = mode === 'fall' ? T.fallColor : (mode === 'summer' ? T.summerColor : null);
     T.spCodes.forEach(function (code, k) {
-      var sp = SPECIES[code];
-      var col = arr ? '#' + arr[k].getHexString() : (S.real ? (REAL_SUMMER[code] || GREY) : (sp ? sp[1] : GREY));
-      parts.push('<span class="spLegend" data-sp="' + k + '"><span class="sw" style="background:' + col + '"></span>' + (sp ? sp[0] : code) + ' (' + code + ')</span>');
+      var col = arr ? '#' + arr[k].getHexString() : (S.real ? realHex(code) : spFlatColour(code));
+      parts.push('<span class="spLegend" data-sp="' + k + '"><span class="sw" style="background:' + col + '"></span>' + spMeta(code).name + ' (' + code + ')</span>');
     });
     if (arr) parts.push('<span class="muted">illustrative foliage palette, not measured colours</span>');
   }
@@ -1875,8 +1920,8 @@ function updateHover() {
   hoverQueued = false;
   var sp = (hoverEv && !drag && S.trees) ? hoverSpecies(hoverEv) : null;
   if (sp === null || sp === undefined) { el.hoverTip.hidden = true; return; }
-  var code = S.trees.spCodes[sp], info = SPECIES[code];
-  el.hoverTip.textContent = (info ? info[0] : code) + ' (' + code + ')';
+  var code = S.trees.spCodes[sp];
+  el.hoverTip.textContent = spMeta(code).name + ' (' + code + ')';
   var rect = el.scene.getBoundingClientRect();
   el.hoverTip.style.left = (hoverEv.clientX - rect.left) + 'px';
   el.hoverTip.style.top = (hoverEv.clientY - rect.top) + 'px';

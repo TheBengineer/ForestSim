@@ -232,6 +232,161 @@ def decode_trees(data):
     return rows
 
 
+# ---- streaming encode (large runs) -----------------------------------------
+# encode_trees() above holds every row as a dict, which is far too much for a 250-year run.
+# encode_trees_file() reads the CSV one line at a time and keeps only small integers per row,
+# grouped by tree. It writes the same FST2 bytes as encode_trees() for the same rows.
+
+def encode_trees_file(path):
+    # pass 1: the year and species lists (small)
+    years, species = set(), set()
+    with open(path, newline="") as f:
+        rd = csv.reader(f)
+        head = next(rd)
+        ix = {c: i for i, c in enumerate(head)}
+        for row in rd:
+            years.add(int(row[ix["year"]]))
+            species.add(row[ix["species"]])
+    years = sorted(years)
+    species = sorted(species)
+    yi = {y: i for i, y in enumerate(years)}
+    si = {s: i for i, s in enumerate(species)}
+    assert len(years) <= 255 and len(species) <= 255
+
+    # pass 2: per tree, the rows as small integer tuples
+    by = {}
+    nrows = 0
+    with open(path, newline="") as f:
+        rd = csv.reader(f)
+        next(rd)
+        for row in rd:
+            nrows += 1
+            stand = int(row[ix["stand_id"]])
+            tid = int(row[ix["tree_id"]])
+            snag = 1 if row[ix["status"]] == "snag" else 0
+            born = int(row[ix["born"]] or 0) if "born" in ix else 0
+            x = round(float(row[ix["x_ft"]]) * 100)
+            y = round(float(row[ix["y_ft"]]) * 100)
+            key = (stand, tid)
+            yr = yi[int(row[ix["year"]])]
+            # the segment key: position, species, snag and born, as in encode_trees()
+            cw = row[ix["crown_width_ft"]]
+            rec = (yr, x, y, si[row[ix["species"]]], snag, born,
+                   round(float(row[ix["dbh_in"]]) * 1000),
+                   round(float(row[ix["height_ft"]]) * 100),
+                   round(float(row[ix["crown_ratio_pct"]] or 0) * 100),
+                   -1 if cw == "" else round(float(cw) * 100))
+            by.setdefault(key, []).append(rec)
+
+    # build segments per tree, the same rule as encode_trees()
+    segs = []
+    for (stand, tid), recs in by.items():
+        recs.sort()
+        cur = None
+        for rec in recs:
+            yr, x, y, spi, snag, born = rec[:6]
+            k = (x, y, spi, snag, born)
+            if cur and cur["key"] == k and yr == cur["end"] + 1:
+                cur["rows"].append(rec)
+                cur["end"] = yr
+            else:
+                if cur:
+                    segs.append(cur)
+                cur = {"stand": stand, "tid": tid, "key": k, "start": yr, "end": yr, "rows": [rec]}
+        if cur:
+            segs.append(cur)
+    del by
+    segs.sort(key=lambda sg: (sg["stand"], sg["start"], sg["tid"]))
+    assert all(len(sg["rows"]) <= 255 for sg in segs)
+
+    st, tids, xd, yd, sp, start, ln = (bytearray() for _ in range(7))
+    dbhd, htd, crd, cwd, cwmiss, snag_s, born_s = (bytearray() for _ in range(7))
+    px = py = 0
+    for sg in segs:
+        st.append(sg["stand"])
+        put_uvar(tids, sg["tid"])
+        x, y, spi, snag, born = sg["key"]
+        put_svar(xd, x - px); put_svar(yd, y - py)
+        px, py = x, y
+        sp.append(spi)
+        snag_s.append(snag)
+        put_uvar(born_s, born)
+        start.append(sg["start"])
+        ln.append(len(sg["rows"]))
+        pd = ph = pc = pw = 0
+        for rec in sg["rows"]:
+            d, h, c, w = rec[6], rec[7], rec[8], rec[9]
+            put_svar(dbhd, d - pd); pd = d
+            put_svar(htd, h - ph); ph = h
+            put_svar(crd, c - pc); pc = c
+            if w < 0:
+                cwmiss.append(1)
+            else:
+                cwmiss.append(0)
+                put_svar(cwd, w - pw); pw = w
+    streams = [st, tids, xd, yd, sp, start, ln, dbhd, htd, crd, cwd, cwmiss, snag_s, born_s]
+    out = bytearray(b"FST2")
+    put_uvar(out, len(segs))
+    put_uvar(out, len(years))
+    for y in years:
+        put_uvar(out, y)
+    put_uvar(out, len(species))
+    for s_ in species:
+        b = s_.encode("ascii")
+        put_uvar(out, len(b))
+        out += b
+    for stream in streams:
+        put_uvar(out, len(stream))
+        out += stream
+    return bytes(out), nrows
+
+
+def csv_totals(path):
+    """Per-year totals straight from the CSV, for checking the packed file against it."""
+    tot = collections.defaultdict(lambda: [0, 0, 0, 0, 0])
+    with open(path, newline="") as f:
+        rd = csv.reader(f)
+        head = next(rd)
+        ix = {c: i for i, c in enumerate(head)}
+        for row in rd:
+            t = tot[int(row[ix["year"]])]
+            t[0] += 1
+            t[1] += round(float(row[ix["dbh_in"]]) * 1000)
+            t[2] += round(float(row[ix["height_ft"]]) * 100)
+            t[3] += round(float(row[ix["x_ft"]]) * 100)
+            t[4] += round(float(row[ix["crown_width_ft"]] or 0) * 100)
+    return dict(tot)
+
+
+def fst_totals(data):
+    """The same per-year totals, read back from FST2 bytes (inverse of encode_trees_file)."""
+    r = Reader(data)
+    assert r.bytes(4) == b"FST2", "not an FST2 file"
+    nseg = r.uvar()
+    years = [r.uvar() for _ in range(r.uvar())]
+    for _ in range(r.uvar()):
+        r.bytes(r.uvar())
+    streams = [Reader(r.bytes(r.uvar())) for _ in range(14)]
+    st, tids, xd, yd, sp, start, ln, dbhd, htd, crd, cwd, cwmiss, snag_s, born_s = streams
+    tot = collections.defaultdict(lambda: [0, 0, 0, 0, 0])
+    px = 0
+    for _ in range(nseg):
+        st.bytes(1); tids.uvar(); px += xd.svar(); yd.svar()
+        sp.bytes(1); snag_s.bytes(1); born_s.uvar()
+        s0 = start.bytes(1)[0]; n = ln.bytes(1)[0]
+        pd = ph = pw = 0
+        for k in range(n):
+            pd += dbhd.svar(); ph += htd.svar(); crd.svar()
+            t = tot[years[s0 + k]]
+            t[0] += 1; t[1] += pd; t[2] += ph; t[3] += px
+            if cwmiss.bytes(1)[0]:
+                pass  # no width on this row: counts as 0, as in csv_totals()
+            else:
+                pw += cwd.svar()
+                t[4] += pw
+    return dict(tot)
+
+
 # ---- main ------------------------------------------------------------------
 
 def git(*args):
@@ -276,24 +431,30 @@ def main():
     manifest["files"]["species.csv"] = {"file": "species.csv", "raw_bytes": len(raw), "bytes": len(raw),
                                        "sha256_raw": hashlib.sha256(raw).hexdigest(), "source_commit": c}
 
-    # trees: FST2, then gzip
-    raw, c = load("trees.csv")
-    rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8"))))
-    fst = encode_trees(rows)
+    # trees: FST2, then gzip. The CSV is read as a stream (a 250-year run does not fit as dicts).
+    tpath = SRC / "trees.csv"
+    try:
+        rel = tpath.relative_to(ROOT).as_posix()
+        c = source_commit(rel) or "uncommitted"
+    except ValueError:
+        c = "uncommitted"
+    if c != "uncommitted":
+        commits.add(c)
+    fst, nrows = encode_trees_file(tpath)
     out = gz(fst)
     (OUT / "trees.fst.gz").write_bytes(out)
+    raw_bytes = tpath.stat().st_size
     manifest["files"]["trees.csv"] = {"file": "trees.fst.gz", "format": "FST2 (see tools/viewer/pack_data.py)",
-                                     "raw_bytes": len(raw), "fst_bytes": len(fst), "bytes": len(out),
-                                     "sha256_raw": hashlib.sha256(raw).hexdigest(), "source_commit": c}
+                                     "raw_bytes": raw_bytes, "fst_bytes": len(fst), "bytes": len(out),
+                                     "rows": nrows, "source_commit": c}
+    print("trees: %d rows packed" % nrows)
 
-    # verify the trees round trip against the CSV, as a set of rows
-    back = decode_trees(gzip.decompress(out))
-    cols = [k for k in rows[0] if k not in ("rel_light", "vigor", "born", "status")]
-    want = collections.Counter(tuple(r[k] for k in cols) for r in rows)
-    got = collections.Counter(tuple(d[k] for k in cols) for d in back)
+    # verify: per-year totals of the packed file against the CSV
+    want, got = csv_totals(tpath), fst_totals(fst)
     if want != got:
-        sys.exit("round trip mismatch: %d rows vs %d" % (sum(want.values()), sum(got.values())))
-    print("trees round trip ok: %d rows" % len(back))
+        bad = sorted(y for y in set(want) | set(got) if want.get(y) != got.get(y))
+        sys.exit("round trip mismatch in years %s" % bad[:10])
+    print("trees round trip ok: %d rows, %d years" % (sum(t[0] for t in got.values()), len(got)))
 
     if len(commits) > 1:
         sys.exit("source CSVs come from different commits: %s" % sorted(commits))

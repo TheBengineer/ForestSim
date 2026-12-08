@@ -121,7 +121,7 @@
       <div id="hoverTip" class="hoverTip" hidden></div>
     </div>
     <div class="toolbar" aria-label="Species colours">
-      <span class="muted">Species colours (realistic look, colour by species):</span>
+      <span class="muted">Species colours (realistic look, colour by species). In select mode, click a name to select its species; a swatch then recolours every selected species together.</span>
       <span id="pickerList" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center"></span>
       <button id="resetColours" type="button">Reset colours</button>
     </div>
@@ -1191,9 +1191,23 @@ function renderTrees(t, snap) {
 // ---- legend, notes, timeline ----------------------------------------------
 // species colour pickers: each one sets the realistic colour for that species, live
 var PICK_KEY = '';
-function setSpeciesColour(code, k, hex) {
-  REAL_SUMMER[code] = hex;
-  if (S.trees && S.trees.realColor) S.trees.realColor[k].set(hex);
+// the species a swatch change applies to: the one picked, plus every species whose trees are all selected
+function speciesGroup(k) {
+  var list = [k], st = speciesState(), T = S.trees;
+  if (!st || !T) return list;
+  T.spCodes.forEach(function (c, j) { if (j !== k && st.tot[j] && st.on[j] === st.tot[j]) list.push(j); });
+  return list;
+}
+function setSpeciesColours(ks, hex) {
+  var T = S.trees;
+  if (!T) return;
+  ks.forEach(function (k) {
+    var code = T.spCodes[k];
+    REAL_SUMMER[code] = hex;
+    if (T.realColor) T.realColor[k].set(hex);
+    var inp = document.querySelector('#pickerList input[data-k="' + k + '"]');
+    if (inp && inp.value !== hex) inp.value = hex;
+  });
   S.dirty = true;
   buildLegend();
   updateSelUI();
@@ -1211,12 +1225,13 @@ function buildPickers() {
     var lab = document.createElement('label');
     var inp = document.createElement('input');
     inp.type = 'color'; inp.value = REAL_SUMMER[code] || GREY; inp.setAttribute('aria-label', name + ' colour');
-    inp.addEventListener('input', function () { setSpeciesColour(code, k, inp.value); });
+    inp.setAttribute('data-k', k);
+    inp.addEventListener('input', function () { setSpeciesColours(speciesGroup(k), inp.value); });
     lab.appendChild(inp);
     var txt = document.createElement('span');
     txt.className = 'spLabel'; txt.setAttribute('data-sp', k); txt.textContent = ' ' + name + ' (' + code + ')';
     lab.appendChild(txt);
-    lab.addEventListener('click', function (e) { if (S.selMode) { e.preventDefault(); toggleSpecies(k); } });
+    lab.addEventListener('click', function (e) { if (S.selMode && e.target !== inp) { e.preventDefault(); toggleSpecies(k); } });
     box.appendChild(lab);
   });
 }

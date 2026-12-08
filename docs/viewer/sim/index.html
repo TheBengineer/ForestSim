@@ -125,7 +125,8 @@
       <button id="overview" type="button" disabled>Overview</button>
       <button id="paletteView" type="button" disabled>Colour palette view</button>
       <button id="savePng" type="button">Save canvas PNG</button>
-      <button id="gifRecord" type="button">Record orbit GIF</button>
+      <button id="gifRecord" type="button">Record GIF</button>
+      <select id="gifWidth" aria-label="GIF width"><option value="480">480 px wide</option><option value="640" selected>640 px wide</option><option value="800">800 px wide</option><option value="960">960 px wide</option></select>
       <select id="gifMode" aria-label="GIF mode"><option value="understory" selected>time-lapse, understory view</option><option value="orbit">orbit at this year</option></select>
       <label class="muted">elev. <input id="gifElev" type="number" min="0" max="89" value="8" style="width:4em"> °</label>
       <label class="muted">distance <input id="gifDist" type="number" min="20" max="600" value="250" style="width:5em"> ft</label>
@@ -2458,7 +2459,13 @@ async function gifRecord() {
   document.getElementById('gifFrames').disabled = mode === 'understory';
   // time-lapse: one frame for every simulated year; orbit: the chosen number of frames
   var frames = mode === 'understory' ? timeline().length : +document.getElementById('gifFrames').value;
-  var w = GIF_W, h = Math.round(w * el.scene.height / el.scene.width);
+  var w = +document.getElementById('gifWidth').value || GIF_W, h = Math.round(w * el.scene.height / el.scene.width);
+  // room for the legend: the legend is sized for every species in the run, and the stand is
+  // moved up by half of that space so it sits above the centre of the frame
+  var colsL = Math.max(1, Math.floor((w - 16) / 190)), legendRows = Math.ceil((SIM.base ? SIM.base.spCodes.length : S.trees.spCodes.length) / colsL);
+  var legendPx = legendRows * 18 + 10 + 8;
+  var shiftFrac = (legendPx / 2) / h;
+  camera.setViewOffset(el.scene.width, el.scene.height, 0, el.scene.height * shiftFrac, el.scene.width, el.scene.height);
   var cv = document.createElement('canvas');
   cv.width = w; cv.height = h;
   var ctx = cv.getContext('2d');
@@ -2514,6 +2521,7 @@ async function gifRecord() {
     gifStatus('Recording failed: ' + (err && err.message ? err.message : err), true);
   } finally {
     c.theta = saved.theta; c.phi = saved.phi; c.dist = saved.dist; c.target.copy(saved.target);
+    camera.clearViewOffset();
     S.t = saved.t; S.dirty = true;
     S.playing = saved.playing; SIM.userScrub = saved.scrub;
     simSetButtons();

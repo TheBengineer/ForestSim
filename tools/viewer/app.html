@@ -61,9 +61,9 @@
 <header>
   <h1>Forestry Sim stand viewer</h1>
   <div class="drop" id="drop">
-    <span class="hint full"><b>Drop stands.csv and trees.csv here</b>, or</span>
+    <span class="hint full"><b>Drop stands.csv and trees.csv (or a packed trees.fst.gz) here</b>, or</span>
     <button class="full" id="pick" type="button">Pick files…</button>
-    <input id="files" type="file" accept=".csv,text/csv" multiple hidden>
+    <input id="files" type="file" accept=".csv,.fst,.gz,text/csv" multiple hidden>
     <button class="full" id="sample" type="button">Reload built-in 200-year run</button>
     <span class="hint full" id="dataSrc"></span>
     <span class="hint full">Either file alone fills its views. Output format: docs/scenes/ne-stand-batch-output.md.</span>
@@ -772,6 +772,11 @@ function parseTrees(text) {
     if (!isNaN(T.rl[i])) rlCount++;
   }
   T.hasRL = rlCount > 0; T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
+  return finishTrees(T);
+}
+
+// per-species tables for a parsed trees structure (shared by the CSV and FST parsers)
+function finishTrees(T) {
   T.deciduous = T.spCodes.map(function (c) { return spDeciduous(c) ? 1 : 0; });
   T.spColor = T.spCodes.map(function (code, k) { return new THREE.Color(speciesHex(k)); });
   T.realColor = T.spCodes.map(function (c) { return new THREE.Color(realHex(c)); });
@@ -815,13 +820,7 @@ async function loadText(name, text) {
   if (/\btree_id\b/.test(head)) {
     setStatus('Parsing ' + name + ' (trees) …');
     await yieldToPaint();
-    S.trees = tileTrees(parseTrees(text));
-    S.idx = indexTrees(S.trees);
-    buildTreeMesh();
-    buildGround();
-    if (!S.framed && S.bounds) { overview(); S.framed = true; }
-    buildLegend();
-    setStatus(describe(name));
+    await placeTrees(name, parseTrees(text));
   } else if (/\bba_target\b/.test(head)) {
     setStatus('Parsing ' + name + ' (stands) …');
     await yieldToPaint();
@@ -836,10 +835,26 @@ async function loadText(name, text) {
   } else {
     throw new Error(name + ' is neither stands.csv (has ba_target) nor trees.csv (has tree_id)');
   }
+  finishLoad();
+}
+
+// after trees or stands are in: the timeline, notes and drop panel follow the data
+function finishLoad() {
   updateTimeline();
   updateNotes();
   updateDropState();
   S.dirty = true;
+}
+
+// put parsed trees (typed arrays, from parseTrees or parseTreesFst) into the scene
+async function placeTrees(name, T) {
+  S.trees = tileTrees(T);
+  S.idx = indexTrees(S.trees);
+  buildTreeMesh();
+  buildGround();
+  if (!S.framed && S.bounds) { overview(); S.framed = true; }
+  buildLegend();
+  setStatus(describe(name));
 }
 
 function describe(name) {
@@ -853,7 +868,8 @@ async function handleFiles(fileList) {
   var files = Array.from(fileList || []);
   for (var j = 0; j < files.length; j++) {
     try {
-      await loadText(files[j].name, await files[j].text());
+      if (/\.fst(\.gz)?$/i.test(files[j].name)) await loadFstFile(files[j].name, files[j]);
+      else await loadText(files[j].name, await files[j].text());
     } catch (err) {
       setStatus(String(err && err.message ? err.message : err), true);
     }
@@ -871,10 +887,27 @@ async function gunzipFetch(url) {
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip')));
 }
 
-function decodeFst(buf) {
+// Packed trees (FST2, see tools/viewer/pack_data.py): parsed straight into the same typed arrays
+// parseTrees() fills. No CSV text is built, so a 250-year run does not hit the string size limit.
+function gunzipBuffer(buf) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress gzip');
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+async function loadFstFile(name, file) {
+  setStatus('Reading ' + name + ' …');
+  await yieldToPaint();
+  var buf = await file.arrayBuffer();
+  var head = new Uint8Array(buf, 0, 2);
+  if (head[0] === 0x1f && head[1] === 0x8b) buf = await gunzipBuffer(buf);
+  setStatus('Decoding ' + name + ' …');
+  await yieldToPaint();
+  await placeTrees(name, parseTreesFst(buf));
+  finishLoad();
+}
+function parseTreesFst(buf) {
   var d = new Uint8Array(buf), i = 0;
   function uv() { var n = 0, m = 1, b; do { b = d[i++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
-  if (String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'FST2') throw new Error('trees data is not FST2');
+  if (d.length < 4 || String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'FST2') throw new Error('trees file is not FST2 (packed trees.fst.gz)');
   i = 4;
   var nseg = uv(), ny = uv(), years = [], sps = [], k, j, streams = [];
   for (k = 0; k < ny; k++) years.push(uv());
@@ -887,32 +920,62 @@ function decodeFst(buf) {
   var st = streams[0], tids = streams[1], xd = streams[2], yd = streams[3], sp = streams[4],
       start = streams[5], ln = streams[6], dbhd = streams[7], htd = streams[8], crd = streams[9],
       cwd = streams[10], cwmiss = streams[11], snagS = streams[12], bornS = streams[13];
-  var lines = ['stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft,rel_light,status,born'];
-  var px = 0, py = 0;
+  // the row count is the sum of the per-segment lengths
+  var n = 0;
+  for (k = 0; k < nseg; k++) n += ln.b[k];
+  var T = {
+    n: n, sid: new Int32Array(n), yr: new Float32Array(n), tid: new Int32Array(n), sp: new Uint16Array(n),
+    x: new Float32Array(n), y: new Float32Array(n), dbh: new Float32Array(n), ht: new Float32Array(n),
+    cr: new Float32Array(n), cw: new Float32Array(n), rl: new Float32Array(n).fill(NaN),
+    snag: new Uint8Array(n), born: new Float32Array(n),
+    spCodes: sps.slice(), spColor: [], hasRL: false, hasCR: false, hasCW: false
+  };
+  var row = 0, px = 0, py = 0, crCount = 0, cwCount = 0;
   for (k = 0; k < nseg; k++) {
     var stand = u8(st), tid = suv(tids);
     px += ssv(xd); py += ssv(yd);
-    var spc = sps[u8(sp)], s0 = u8(start), n2 = u8(ln);
+    var spi = u8(sp), s0 = u8(start), n2 = u8(ln);
     var isSnag = u8(snagS), born = suv(bornS);
     var pd = 0, ph = 0, pc = 0, pw = 0;
-    var xs = (px / 100).toFixed(2), ys = (py / 100).toFixed(2);
+    var x = px / 100, y = py / 100;
     for (j = 0; j < n2; j++) {
       pd += ssv(dbhd); ph += ssv(htd); pc += ssv(crd);
-      var cw = '';
-      if (!u8(cwmiss)) { pw += ssv(cwd); cw = (pw / 100).toFixed(2); }
-      // a snag has no crown ratio: its crown fields are empty
-      lines.push([stand, years[s0 + j], tid, spc, xs, ys, (pd / 1000).toFixed(3), (ph / 100).toFixed(2),
-                  isSnag ? '' : (pc / 100).toFixed(2), cw, '', isSnag ? 'snag' : 'live', born].join(','));
+      T.sid[row] = stand; T.yr[row] = years[s0 + j]; T.tid[row] = tid; T.sp[row] = spi;
+      T.x[row] = x; T.y[row] = y; T.dbh[row] = pd / 1000; T.ht[row] = ph / 100;
+      // a snag has no crown: its crown fields are empty
+      T.cr[row] = isSnag ? NaN : pc / 100;
+      if (!u8(cwmiss)) { pw += ssv(cwd); T.cw[row] = pw / 100; } else T.cw[row] = NaN;
+      T.snag[row] = isSnag; T.born[row] = born;
+      if (!isNaN(T.cr[row])) crCount++;
+      if (!isNaN(T.cw[row])) cwCount++;
+      row++;
     }
   }
-  return lines.join('\n') + '\n';
+  T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
+  return finishTrees(T);
+}
+
+async function loadSample() {
+  try {
+    var built = window.FS_BUILTIN;
+    var manifest = built ? built.manifest : await (await fetch('data/manifest.json')).json();
+    var stands = await (await gunzipFetch(built ? built.stands : 'data/stands.csv.gz')).text();
+    var treesBuf = await (await gunzipFetch(built ? built.trees : 'data/trees.fst.gz')).arrayBuffer();
+    loadSpeciesCsv(built ? built.species : await (await fetch('data/species.csv')).text());
+    await loadText('stands.csv', stands);
+    await placeTrees('trees.fst.gz', parseTreesFst(treesBuf));
+    finishLoad();
+    setDataSource(manifest);
+  } catch (err) {
+    setStatus('Built-in data failed to load (' + (err && err.message ? err.message : err) + '). Dropping or picking CSV files works in any case.', true);
+  }
 }
 
 // Show which commit the built-in data came from, with a link to it on GitHub.
 function setDataSource(manifest) {
   var sha = manifest.source_commit;
   var repo = manifest.repo || 'TheBengineer/ForestSim';
-  el.dataSrc.textContent = 'Built-in data: 200-year run, from commit ' + sha.slice(0, 7) + ' · ';
+  el.dataSrc.textContent = 'Built-in data: packed run (see tools/viewer/pack_data.py), from commit ' + sha.slice(0, 7) + ' · ';
   var a = document.createElement('a');
   a.href = 'https://github.com/' + repo + '/commit/' + sha;
   a.target = '_blank';
@@ -924,20 +987,6 @@ function setDataSource(manifest) {
 // window.FS_BUILTIN is set by tools/viewer/build_single.py: the data is inlined as
 // data: URLs, so the page needs no other files. Without it (running the template
 // directly), the data is read from data/.
-async function loadSample() {
-  try {
-    var built = window.FS_BUILTIN;
-    var manifest = built ? built.manifest : await (await fetch('data/manifest.json')).json();
-    var stands = await (await gunzipFetch(built ? built.stands : 'data/stands.csv.gz')).text();
-    var treesBuf = await (await gunzipFetch(built ? built.trees : 'data/trees.fst.gz')).arrayBuffer();
-    loadSpeciesCsv(built ? built.species : await (await fetch('data/species.csv')).text());
-    await loadText('stands.csv', stands);
-    await loadText('trees.csv', decodeFst(treesBuf));
-    setDataSource(manifest);
-  } catch (err) {
-    setStatus('Built-in data failed to load (' + (err && err.message ? err.message : err) + '). Dropping or picking CSV files works in any case.', true);
-  }
-}
 
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {

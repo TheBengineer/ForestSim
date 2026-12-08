@@ -83,6 +83,11 @@ fn batch_cmd(args: &[String]) {
         Some(path) => std::fs::write(path, &stands_csv).expect("write stands csv"),
         None => print!("{stands_csv}"),
     }
+    // species.csv goes next to stands.csv: the viewer reads species names and forms from it.
+    if let Some(path) = stands_path {
+        let dir = std::path::Path::new(path).parent().unwrap_or(std::path::Path::new("."));
+        std::fs::write(dir.join("species.csv"), ne_engine::constants::species_csv()).expect("write species csv");
+    }
     if let Some(path) = trees_path {
         std::fs::write(path, batch::trees_to_csv(&results)).expect("write trees csv");
     }

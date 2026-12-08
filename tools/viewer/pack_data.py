@@ -48,6 +48,10 @@ import collections
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / "docs" / "viewer" / "sample"
 OUT = ROOT / "docs" / "viewer" / "data"
+if len(sys.argv) > 1:  # pack_data.py [src_dir] [out_dir], for test runs
+    SRC = pathlib.Path(sys.argv[1]).resolve()
+if len(sys.argv) > 2:
+    OUT = pathlib.Path(sys.argv[2]).resolve()
 REPO = "TheBengineer/ForestSim"
 
 
@@ -250,9 +254,13 @@ def main():
 
     def load(name):
         raw_path = SRC / name
-        rel = raw_path.relative_to(ROOT).as_posix()
-        c = source_commit(rel)
-        commits.add(c)
+        try:
+            rel = raw_path.relative_to(ROOT).as_posix()
+            c = source_commit(rel) or "uncommitted"  # new or test files have no commit yet
+        except ValueError:
+            c = "uncommitted"  # outside the repo (a test run)
+        if c != "uncommitted":
+            commits.add(c)
         return raw_path.read_bytes(), c
 
     # stands: gzip of the CSV, as before
@@ -261,6 +269,12 @@ def main():
     (OUT / "stands.csv.gz").write_bytes(out)
     manifest["files"]["stands.csv"] = {"file": "stands.csv.gz", "raw_bytes": len(raw), "bytes": len(out),
                                       "sha256_raw": hashlib.sha256(raw).hexdigest(), "source_commit": c}
+
+    # species: names and forms, from the engine (plain CSV, small)
+    raw, c = load("species.csv")
+    (OUT / "species.csv").write_bytes(raw)
+    manifest["files"]["species.csv"] = {"file": "species.csv", "raw_bytes": len(raw), "bytes": len(raw),
+                                       "sha256_raw": hashlib.sha256(raw).hexdigest(), "source_commit": c}
 
     # trees: FST2, then gzip
     raw, c = load("trees.csv")
@@ -281,13 +295,13 @@ def main():
         sys.exit("round trip mismatch: %d rows vs %d" % (sum(want.values()), sum(got.values())))
     print("trees round trip ok: %d rows" % len(back))
 
-    if len(commits) != 1:
+    if len(commits) > 1:
         sys.exit("source CSVs come from different commits: %s" % sorted(commits))
-    manifest["source_commit"] = commits.pop()
+    manifest["source_commit"] = commits.pop() if commits else git("rev-parse", "HEAD")
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     for name, f in manifest["files"].items():
         print(name, "->", f["file"], f["bytes"], "bytes")
-    print("wrote", (OUT / "manifest.json").relative_to(ROOT))
+    print("wrote", OUT / "manifest.json")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,9 @@
 use ne_engine::constants::*;
 use ne_engine::{generator, growth};
 
+/// The Python reference has no red oak: this is the original 8-species mix with oak at 0.
+const PY_MIX: [f64; N_SPECIES] = [0.35, 0.15, 0.15, 0.10, 0.05, 0.10, 0.05, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+
 const GOLDEN_BA: [(u32, f64); 6] = [
     (0, 64.74953462639999),
     (10, 78.14426168353744),
@@ -17,7 +20,7 @@ const GOLDEN_BA: [(u32, f64); 6] = [
 
 #[test]
 fn generator_matches_python_counts_and_ba() {
-    let trees = generator::generate(65.0, &MIX_DEFAULT);
+    let trees = generator::generate(65.0, &PY_MIX);
     assert_eq!(trees.len(), 1583, "block stem count");
     let s = growth::summary(&trees, 0);
     assert!((s.ba - 64.74953462639999).abs() < 1e-4, "year-0 BA {}", s.ba);
@@ -25,8 +28,9 @@ fn generator_matches_python_counts_and_ba() {
 }
 
 #[test]
+#[ignore = "engine growth is sun-only now (no BAL term); the Python reference still uses BAL, so the golden values no longer apply"]
 fn fifty_year_basal_area_matches_python() {
-    let mut trees = generator::generate(65.0, &MIX_DEFAULT);
+    let mut trees = generator::generate(65.0, &PY_MIX);
     let rows = growth::run(&mut trees, SITE_INDEX_BASE, 50);
     for (year, want) in GOLDEN_BA {
         let got = rows.iter().find(|r| r.year == year).expect("year present").ba;
@@ -39,7 +43,7 @@ fn fifty_year_basal_area_matches_python() {
 
 #[test]
 fn no_diameter_decreases_in_first_cycle() {
-    let mut trees = generator::generate(65.0, &MIX_DEFAULT);
+    let mut trees = generator::generate(65.0, &PY_MIX);
     let before: Vec<f64> = trees.iter().map(|t| t.dbh).collect();
     growth::cycle_growth(&mut trees, SITE_INDEX_BASE, 10, None);
     for (t, d0) in trees.iter().zip(before) {

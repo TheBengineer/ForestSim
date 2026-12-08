@@ -25,7 +25,7 @@ pub struct StandSpec {
     pub id: usize,
     pub ba_target: f64,
     pub site_index: f64,
-    pub mix: [f64; 8],
+    pub mix: [f64; N_SPECIES],
     /// Origin of the stand's block, ft.
     pub origin: (f64, f64),
     /// Run with mortality (placeholder MWT; see constants).

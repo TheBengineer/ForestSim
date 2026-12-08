@@ -138,7 +138,7 @@ fn pasture_is_seeded_by_all_eight_species_in_one_cycle() {
     let opts = Options { establish: true, ..Options::default() };
     let mut trees: Vec<Tree> = Vec::new();
     run_full(&mut trees, SITE_INDEX_BASE, 10, opts, |_, _, _, _| {});
-    let mut present = [false; 8];
+    let mut present = [false; N_SPECIES];
     for t in &trees {
         present[t.species] = true;
     }

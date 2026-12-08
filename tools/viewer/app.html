@@ -8,6 +8,8 @@
   :root { --ink:#1f2a1d; --muted:#5b6257; --line:#d7dccf; --card:#ffffff; --bg:#f3f5ef; --warn:#fff4d6; --warnline:#e0b84a; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  body.simmode .dataOnly { display:none !important; }
+  .pageNav { margin:-2px 0 8px; font-size:13px; }
   header { padding:14px 20px 10px; background:#fff; border-bottom:1px solid var(--line); }
   h1 { margin:0 0 6px; font-size:20px; }
   h2 { margin:0 0 8px; font-size:16px; }
@@ -60,7 +62,8 @@
 
 <header>
   <h1>Forestry Sim stand viewer</h1>
-  <div class="drop" id="drop">
+  <nav class="pageNav"><a href="__OTHER_HREF__">__OTHER_LABEL__</a></nav>
+  <div class="drop dataOnly" id="drop">
     <span class="hint full"><b>Drop stands.csv and trees.csv (or a packed trees.fst.gz) here</b>, or</span>
     <button class="full" id="pick" type="button">Pick files…</button>
     <input id="files" type="file" accept=".csv,.fst,.gz,text/csv" multiple hidden>
@@ -70,11 +73,11 @@
     <span class="loaded compact" id="loaded"></span>
     <button class="compact" id="replace" type="button">Replace files…</button>
   </div>
-  <div id="status">Nothing loaded yet.</div>
-  <button id="showPh" type="button">Show placeholder notes</button>
+  <div id="status" class="dataOnly">Nothing loaded yet.</div>
+  <button id="showPh" class="dataOnly" type="button">Show placeholder notes</button>
 </header>
 
-<section class="placeholders" aria-label="Placeholders in this output" hidden>
+<section class="placeholders dataOnly" aria-label="Placeholders in this output" hidden>
   <div class="phHead"><b>Placeholders in this output, not calibrated results</b> <button id="hidePh" type="button">Close</button></div>
   <ul>
     <li><b>Light is a placeholder.</b> <code>rel_light</code> comes from a shade model with unsourced curves and k values. Colour-by rel_light shows that model, not measured light.</li>
@@ -86,8 +89,12 @@
 <main>
   <section class="card" aria-label="Simulation">
     <h2>Simulation <span class="muted" style="font-weight:400">· one stand, grown in your browser; the output shows as it runs</span></h2>
+    <div class="toolbar" role="radiogroup" aria-label="Start">
+      <label><input type="radio" name="simStartKind" value="field"> start at a field (no trees; they establish)</label>
+      <label><input type="radio" name="simStartKind" value="forest" checked> start with an existing forest, stand age <input id="simAge" type="number" min="1" max="250" step="1" value="100" style="width:5em"> years</label>
+    </div>
     <div class="toolbar">
-      <label>Years <input id="simYears" type="number" min="10" max="250" step="10" value="250" style="width:5em"></label>
+      <label>Years to simulate <input id="simYears" type="number" min="10" max="250" step="10" value="250" style="width:5em"></label>
       <button id="simStart" type="button">Start</button>
       <button id="simPause" type="button" disabled>Pause</button>
       <button id="simReset" type="button">Reset</button>
@@ -100,18 +107,19 @@
         <tbody></tbody>
       </table>
     </div>
-    <p class="note">Stand 0 of the batch grid, with establishment and vigor on and flat light. The stand steps one year at a time, and a row is written every 10 years. It runs on your computer, so it takes about a minute for 250 years.</p>
+    <p class="note">Stand 0 of the batch grid, with establishment and vigor on and flat light. A field starts at year 0 with no trees. An existing forest starts at its age: its trees are that old, and the year column counts the stand's age. The stand steps one year at a time, and every year is kept as a compact frame (20 bytes a tree). The 3D view below shows the same frames: it follows the newest year while the run goes, unless you move the year slider. A row is written every 10 years.</p>
   </section>
 
   <section class="card" aria-label="3D scene">
     <h2>3D scene <span class="muted" style="font-weight:400">· crowns at absolute tree positions, colour by summer foliage, fall, species or rel_light</span></h2>
+    <!--SIM_TOP-->
     <div class="toolbar">
       <button id="play" type="button" disabled>Play</button>
       <input id="year" type="range" min="0" max="20" step="0.1" value="0" disabled aria-label="Year">
       <span id="yearLabel" class="muted">no tree data loaded</span>
     </div>
     <div class="toolbar">
-      <label><input id="snap" type="checkbox"> logged years only (no interpolation)</label>
+      <label class="dataOnly"><input id="snap" type="checkbox"> logged years only (no interpolation)</label>
       <label>Speed <select id="speed">
         <option value="2">2 yr/s</option>
         <option value="5" selected>5 yr/s</option>
@@ -139,12 +147,12 @@
       <div id="sceneMsg"></div>
       <div id="hoverTip" class="hoverTip" hidden></div>
     </div>
-    <div class="toolbar" aria-label="Species colours">
+    <div class="toolbar dataOnly" aria-label="Species colours">
       <span class="muted">Summer foliage colours (colour by summer foliage). In select mode, click a name to select its species; a swatch then recolours every selected species together.</span>
       <span id="pickerList" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center"></span>
       <button id="resetColours" type="button">Reset colours</button>
     </div>
-    <div class="toolbar" aria-label="Tree selection">
+    <div class="toolbar dataOnly" aria-label="Tree selection">
       <button id="copyColours" type="button">Copy colour code</button>
       <span id="copyStatus" class="muted"></span>
       <button id="selectMode" type="button" aria-pressed="false">Select trees: off</button>
@@ -152,7 +160,7 @@
       <span id="selCount" class="muted">0 selected</span>
       <button id="clearSel" type="button" disabled>Clear selection</button>
     </div>
-    <div class="toolbar" aria-label="Nudge selected trees in RGB">
+    <div class="toolbar dataOnly" aria-label="Nudge selected trees in RGB">
       <div class="hexNudge" id="hexNudge">
         <div id="hexCentre" class="hexCentre" title="current colour of the selected trees"></div>
         <button class="nudge" type="button" data-ch="h" data-dir="1" disabled style="left:130px;top:32px">Hue +</button>
@@ -170,7 +178,7 @@
       <button id="clearNudge" type="button" disabled>Clear nudges</button>
     </div>
     <div class="legend" id="legend"></div>
-    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species are drawn as oblate spheroids and evergreens as cones; which is which comes from species.csv. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
+    <p class="note dataOnly"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species are drawn as oblate spheroids and evergreens as cones; which is which comes from species.csv. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
   </section>
 
   <section class="card" aria-label="Stand time series">
@@ -198,7 +206,10 @@
 'use strict';
 
 // ---- constants -------------------------------------------------------------
-var SIDE = Math.sqrt(43560 * 10); // ft; 10-acre block side, batch layout (docs/scenes/ne-stand-batch-output.md)
+// ft; block side. The simulation page is one acre (the engine's ACRES); the packed data is 10 acres
+// (batch layout, docs/scenes/ne-stand-batch-output.md)
+var STAND_ACRES = window.FS_MODE === 'sim' ? 1 : 10;
+var SIDE = Math.sqrt(43560 * STAND_ACRES);
 // ---- species: read from species.csv (written by the engine). Nothing here lists species codes:
 // names, forms and colours come from the data and from the code itself (a stable hash), so a new
 // species needs no change to this file.
@@ -1022,41 +1033,67 @@ function setDataSource(manifest) {
 // data: URLs, so the page needs no other files. Without it (running the template
 // directly), the data is read from data/.
 
-// ---- simulation: the engine (WebAssembly) runs in a worker and reports each logged year ----
-// The worker body is written as a function and sent as text, so it needs no separate file.
+// ---- simulation: the engine (WebAssembly) runs in a worker and reports each simulated year ----
+// Each year is one packed frame (20 bytes per tree, see ne_sim_frame in wasm.rs). The frames are
+// the only copy of the run: the 3D view decodes the frame of the year on screen, and the plots
+// read a per-year summary, so the view, the plots and the simulation all read the same data.
+// The worker body is written as a function and sent as text.
+var SIM_MODE = window.FS_MODE === 'sim';
 function simWorkerMain() {
   var ex = null, stop = false;
   var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
+  var text = function (which) {
+    var n = ex.ne_text(which);
+    return new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.ne_text_ptr(), n));
+  };
   self.onmessage = async function (e) {
     var m = e.data;
     if (m.type === 'init') {
       var inst = await WebAssembly.instantiate(m.bytes, {});
       ex = inst.instance.exports;
-      self.postMessage({ type: 'ready' });
+      self.postMessage({ type: 'ready', species: text(0), setup: text(1) });
     } else if (m.type === 'stop') {
       stop = true;
     } else if (m.type === 'run') {
       stop = false;
       var total = m.years;
+      // one message per simulated year: the year's frame (moved, not copied) and its summary
+      var sendYear = function () {
+        var n = ex.ne_sim_frame();
+        var bytes = new Uint8Array(n);
+        bytes.set(new Uint8Array(ex.memory.buffer, ex.ne_sim_frame_ptr(), n));
+        self.postMessage({ type: 'year', year: ex.ne_sim_year(), total: total,
+          tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2),
+          saw: ex.ne_sim_summary(3), ht: ex.ne_sim_summary(4), frame: bytes.buffer }, [bytes.buffer]);
+      };
       if (m.fresh) {
-        ex.ne_sim_new();
-        self.postMessage({ type: 'log', year: 0, tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2) });
+        ex.ne_sim_new(m.pasture ? 1 : 0, m.start);
+        sendYear();
       }
       self.postMessage({ type: 'start', year: ex.ne_sim_year(), total: total });
       while (!stop && ex.ne_sim_year() < total && ex.ne_sim_step(total)) {
-        var y = ex.ne_sim_year();
-        if (y % 10 === 0 || y === total) {
-          self.postMessage({ type: 'log', year: y, tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2) });
-        } else {
-          self.postMessage({ type: 'tick', year: y, total: total });
-        }
+        sendYear();
         await tick();  // lets a stop message in
       }
       self.postMessage({ type: stop ? 'paused' : 'done', year: ex.ne_sim_year() });
     }
   };
 }
-var SIM = { worker: null, bytes: null, ready: false, running: false, fresh: true, years: 250, bytesPromise: null };
+var SIM = {
+  worker: null, bytes: null, ready: false, running: false, bytesPromise: null,
+  fresh: true,       // no run yet, or reset: the next run starts a new stand
+  complete: false,   // the run reached its target years; Play at the end adds more
+  years: 250,        // the run's target year
+  pasture: false, start: 0,  // the start: a field (no trees) or an existing forest of this age
+  frames: [],        // one per simulated year, in order: { year, bytes (Uint8Array, 20 bytes a tree), maxTid }
+  rows: [],          // the same years as stand rows for the plots (see drawCharts)
+  bt: 0, si: 50,     // stand setup from the engine: ba_target, site_index
+  base: null,        // species tables (finishTrees) for the engine's species
+  cap: 1024,         // tree slots allocated for the 3D view (grows by doubling; the mesh is rebuilt on growth)
+  shown: -1,         // index of the frame on screen
+  framed: false, userScrub: false
+};
+var FRAME_REC = 20;
 function simBytes() {
   if (SIM.bytes) return Promise.resolve(SIM.bytes);
   if (!SIM.bytesPromise) {
@@ -1087,17 +1124,25 @@ function simWorker() {
   return SIM.worker;
 }
 function simSetButtons() {
-  document.getElementById('simStart').disabled = SIM.running;
-  document.getElementById('simPause').disabled = !SIM.running;
+  var start = document.getElementById('simStart');
+  if (start) start.disabled = SIM.running;
+  var pause = document.getElementById('simPause');
+  if (pause) pause.disabled = !SIM.running;
+  el.play.textContent = S.playing ? 'Pause' : 'Play';
 }
+// a run stops (paused, done, or an error): the timeline stops with it when the engine failed
 function simDone(msg, isErr) {
   SIM.running = false;
+  if (isErr) S.playing = false;
   simSetButtons();
-  document.getElementById('simStatus').textContent = msg;
-  document.getElementById('simStatus').className = isErr ? 'err' : 'muted';
+  var st = document.getElementById('simStatus');
+  st.textContent = msg;
+  st.className = isErr ? 'err' : 'muted';
+  S.dirty = true;
 }
 function simAddRow(year, tpa, ba, qmd) {
   var tb = document.querySelector('#simTable tbody');
+  if (!tb) return;  // the table is on the data page only
   var tr = document.createElement('tr');
   [year, Math.round(tpa), ba.toFixed(1), qmd.toFixed(2)].forEach(function (v) {
     var td = document.createElement('td');
@@ -1108,36 +1153,128 @@ function simAddRow(year, tpa, ba, qmd) {
   tb.appendChild(tr);
   tr.scrollIntoView({ block: 'nearest' });
 }
+// decode a frame into the viewer's tree table (the same arrays parseTrees makes from trees.csv)
+function simTreesOf(fr) {
+  var bytes = fr.bytes, n = bytes.byteLength / FRAME_REC;
+  var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  var T = Object.assign({}, SIM.base, {
+    n: n, sid: new Int32Array(n), yr: new Float32Array(n).fill(fr.year), tid: new Int32Array(n), sp: new Uint16Array(n),
+    x: new Float32Array(n), y: new Float32Array(n), dbh: new Float32Array(n), ht: new Float32Array(n),
+    cr: new Float32Array(n), cw: new Float32Array(n), rl: new Float32Array(n).fill(NaN),
+    snag: new Uint8Array(n), born: new Float32Array(n), hasRL: false, hasCR: true, hasCW: true
+  });
+  for (var i = 0, o = 0; i < n; i++, o += FRAME_REC) {
+    var spst = dv.getUint16(o + 4, true), crv = dv.getUint8(o + 6), cwv = dv.getUint16(o + 15, true);
+    T.tid[i] = dv.getUint32(o, true);
+    T.sp[i] = spst & 63;
+    T.snag[i] = (spst >> 6) === 2 ? 1 : 0;
+    T.cr[i] = crv === 255 ? NaN : crv;
+    T.x[i] = dv.getInt16(o + 7, true) / 10;
+    T.y[i] = dv.getInt16(o + 9, true) / 10;
+    T.dbh[i] = dv.getUint16(o + 11, true) / 500;
+    T.ht[i] = dv.getUint16(o + 13, true) / 10;
+    T.cw[i] = cwv === 65535 ? NaN : cwv / 10;
+    T.born[i] = dv.getUint16(o + 18, true);
+    if (T.tid[i] > fr.maxTid) fr.maxTid = T.tid[i];
+  }
+  return T;
+}
+// show frame k in the 3D view: the same renderer as the data viewer, with one logged year
+function simShowFrame(k) {
+  var fr = SIM.frames[k];
+  if (!fr || !renderer) return;
+  var T = simTreesOf(fr);
+  var need = fr.maxTid + 1, rebuild = !S.mesh;
+  if (need > SIM.cap) { SIM.cap = 2 * need; rebuild = true; }
+  var slots = SIM.cap, rowOf = new Int32Array(slots).fill(-1);
+  for (var i = 0; i < T.n; i++) rowOf[T.tid[i]] = i;
+  S.trees = T;
+  S.idx = { sidList: [0], sidIndex: new Map([[0, 0]]), base: Int32Array.of(0, slots), slots: slots, years: [fr.year], rowOf: rowOf };
+  if (!SIM.legend) { buildLegend(); SIM.legend = true; }  // the species legend needs the species of the run
+  if (rebuild) { buildTreeMesh(); buildGround(); }
+  // per-slot species and presence, read by the selection and colour pickers
+  S.slotOk.fill(0);
+  for (var j = 0; j < T.n; j++) { S.slotSp[T.tid[j]] = T.sp[j]; S.slotOk[T.tid[j]] = 1; }
+  SIM.shown = k;
+  if (!SIM.framed) {
+    // the live view starts farther out than the palette view, so the whole stand is in frame
+    paletteView();
+    if (S.bounds) { var b = S.bounds, ext = Math.max(b.maxx - b.minx, b.maxy - b.miny); S.cam.dist = 0.5 * ext; }
+    SIM.framed = true;
+  }
+}
+// the frame for a slider value (years are one apart, so this is the year itself, or the nearest)
+function simFrameIndex(t) {
+  if (!SIM.frames.length) return -1;
+  var k = Math.round(t - SIM.frames[0].year);
+  return Math.max(0, Math.min(SIM.frames.length - 1, k));
+}
+function simLastYear() { return SIM.frames.length ? SIM.frames[SIM.frames.length - 1].year : null; }
 function onSimMessage(e) {
   var m = e.data;
   var bar = document.getElementById('simBar');
-  if (m.type === 'ready') { SIM.ready = true; simSendRun(); }
+  if (m.type === 'ready') {
+    SIM.ready = true;
+    // species names and codes, and the stand setup, from the engine
+    loadSpeciesCsv(m.species);
+    SIM.base = finishTrees({ spCodes: m.species.trim().split('\n').slice(1).map(function (l) { return l.split(',')[0]; }) });
+    var setup = m.setup.trim().split('\n')[1].split(',');
+    SIM.bt = +setup[0]; SIM.si = +setup[1];
+    buildLegend();
+    simSendRun();
+  }
   else if (m.type === 'start') { bar.max = m.total; bar.value = m.year; document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' …'; }
-  else if (m.type === 'tick') { bar.value = m.year; document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' …'; }
-  else if (m.type === 'log') { bar.value = m.year; simAddRow(m.year, m.tpa, m.ba, m.qmd); }
-  else if (m.type === 'paused') { SIM.fresh = false; simDone('Paused at year ' + m.year + '. Start resumes it.'); }
-  else if (m.type === 'done') { SIM.fresh = true; simDone('Done: ' + m.year + ' years.'); }
+  else if (m.type === 'year') {
+    SIM.frames.push({ year: m.year, bytes: new Uint8Array(m.frame), maxTid: -1 });
+    SIM.rows.push({ id: 0, ox: 0, oy: 0, bt: SIM.bt, si: SIM.si, yr: m.year, tpa: m.tpa, ba: m.ba, saw: m.saw, qmd: m.qmd, ht: m.ht });
+    S.stands = new Map([[0, SIM.rows]]);
+    fillStandSelect();
+    bar.max = m.total; bar.value = m.year;
+    document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' …';
+    if (m.year % 10 === 0 || m.year === m.total) simAddRow(m.year, m.tpa, m.ba, m.qmd);
+    // the timeline grows with the run; when it is not playing, the view follows the newest year
+    updateTimeline();
+    if (!S.playing && !SIM.userScrub) setT(m.year); else S.dirty = true;
+  }
+  else if (m.type === 'paused') { simDone('Paused at year ' + m.year + '. Play resumes it.'); }
+  else if (m.type === 'done') {
+    SIM.complete = true; SIM.fresh = false;
+    simDone('Done: ' + m.year + ' years. Play at the end adds more.');
+  }
 }
 function simSendRun() {
   SIM.running = true;
   simSetButtons();
-  simWorker().postMessage({ type: 'run', years: SIM.years, fresh: SIM.fresh });
+  var fresh = SIM.fresh;
+  SIM.fresh = false;  // a run that is started is never fresh again, until Reset
+  simWorker().postMessage({ type: 'run', years: SIM.years, fresh: fresh, pasture: SIM.pasture, start: SIM.start });
 }
+// start, resume or extend the run. A new run (after Reset) reads the start settings; a finished
+// run gets the years again, from its last year.
 async function simStart() {
   if (SIM.running) return;
   var yrs = Math.round(Number(document.getElementById('simYears').value));
   if (!(yrs >= 10 && yrs <= 250)) { simDone('Years must be between 10 and 250.', true); return; }
   if (SIM.fresh) {
-    document.querySelector('#simTable tbody').innerHTML = '';
-    SIM.years = yrs;
+    var pasture = document.querySelector('input[name="simStartKind"]:checked').value === 'field';
+    var age = Math.round(Number(document.getElementById('simAge').value));
+    if (!pasture && !(age >= 1 && age <= 250)) { simDone('Stand age must be between 1 and 250.', true); return; }
+    var tb = document.querySelector('#simTable tbody');
+    if (tb) tb.innerHTML = '';
+    // the run ends at start + years: an existing forest counts from its age
+    SIM.pasture = pasture; SIM.start = pasture ? 0 : age;
+    SIM.years = SIM.start + yrs;
+    SIM.frames = []; SIM.rows = []; SIM.shown = -1; SIM.framed = false; SIM.userScrub = false; SIM.complete = false;
+  } else if (SIM.complete) {
+    SIM.years = simLastYear() + yrs; SIM.complete = false;
   }
+  SIM.running = true; simSetButtons();
   document.getElementById('simStatus').textContent = 'Loading the engine …';
   try {
     var bytes = await simBytes();
     if (!SIM.ready) {
       simWorker().postMessage({ type: 'init', bytes: bytes.slice(0) });
       // the run starts when the worker reports ready (onSimMessage)
-      SIM.running = true; simSetButtons();
     } else {
       simSendRun();
     }
@@ -1145,18 +1282,25 @@ async function simStart() {
     simDone(String(err && err.message ? err.message : err), true);
   }
 }
-function simPause() { if (SIM.worker) SIM.worker.postMessage({ type: 'stop' }); }
+function simPauseRun() { if (SIM.worker && SIM.running) SIM.worker.postMessage({ type: 'stop' }); }
 function simReset() {
   if (SIM.worker) SIM.worker.postMessage({ type: 'stop' });
-  SIM.fresh = true; SIM.running = false;
-  document.querySelector('#simTable tbody').innerHTML = '';
+  S.playing = false;
+  SIM.fresh = true; SIM.complete = false; SIM.running = false; SIM.frames = []; SIM.rows = []; SIM.shown = -1; SIM.framed = false; SIM.userScrub = false;
+  var tb = document.querySelector('#simTable tbody');
+  if (tb) tb.innerHTML = '';
   document.getElementById('simBar').value = 0;
   simSetButtons();
+  S.trees = null; S.idx = null; S.stands = null; buildTreeMesh();
+  fillStandSelect();
+  updateTimeline();
+  S.dirty = true;
   document.getElementById('simStatus').textContent = 'Reset. Not started.';
 }
-document.getElementById('simStart').addEventListener('click', simStart);
-document.getElementById('simPause').addEventListener('click', simPause);
-document.getElementById('simReset').addEventListener('click', simReset);
+function on(id, fn) { var n = document.getElementById(id); if (n) n.addEventListener('click', fn); }
+on('simStart', simStart);
+on('simPause', simPauseRun);
+on('simReset', simReset);
 
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {
@@ -1267,6 +1411,7 @@ var OCC_CELL = 4, OCC_DIST = [6, 12, 20, 30, 45], OCC_MIN = 0.3, OCC_POW = 1.5;
 var OCC_DIRS = [];
 for (var _k = 0; _k < 8; _k++) OCC_DIRS.push([Math.cos(_k * Math.PI / 4), Math.sin(_k * Math.PI / 4)]);
 function computeSkyView(n, meshes) {
+  if (n === 0) { S.occMean = 1; return; }  // no crowns (a field at year 0): nothing overhead to block the sky
   var O = S.occ, X = O.x, Y = O.y, TOP = O.top, RR = O.r, cs = OCC_CELL, pad = 50;
   var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
   for (var i = 0; i < n; i++) { if (X[i] < minx) minx = X[i]; if (X[i] > maxx) maxx = X[i]; if (Y[i] < miny) miny = Y[i]; if (Y[i] > maxy) maxy = Y[i]; }
@@ -1798,6 +1943,8 @@ function updateNotes() {
 }
 
 function timeline() {
+  // a live run: its simulated years
+  if (SIM.frames.length) return SIM.frames.map(function (f) { return f.year; });
   // union of stand and tree years, so a pasture start at year 0 (no trees logged yet) is reachable
   if (S.idx && S.standYears.length) {
     return Array.from(new Set(S.idx.years.concat(S.standYears))).sort(function (a, b) { return a - b; });
@@ -1808,7 +1955,7 @@ function timeline() {
 function updateTimeline() {
   var Y = timeline();
   var hasTime = !!(Y && Y.length);
-  el.play.disabled = !(hasTime && S.trees);
+  el.play.disabled = !SIM_MODE && !(hasTime && (S.trees || SIM.frames.length));  // the simulation page: Play always starts a run
   el.year.disabled = !hasTime;
   if (hasTime) {
     el.year.min = Y[0];
@@ -1821,6 +1968,11 @@ function updateTimeline() {
 }
 
 function updateYearLabel(t) {
+  if (SIM.frames.length) {
+    // a live run: every year is simulated, so there is nothing to interpolate
+    el.yearLabel.textContent = 'Year ' + SIM.frames[simFrameIndex(t)].year + '  · simulated' + (SIM.running ? ' (running)' : '');
+    return;
+  }
   var Y = timeline();
   if (!Y || !Y.length) { el.yearLabel.textContent = 'no years loaded'; return; }
   var br = bracket(Y, t);
@@ -2028,7 +2180,7 @@ function drawCharts(t) {
     return o;
   }
   function cap(id, label, key) {
-    el[id].innerHTML = label + ' <span>· year ' + t.toFixed(1) + ': ' + fmt(interpAt(series(key), t)) + ' (interpolated)</span>';
+    el[id].innerHTML = label + ' <span>· year ' + t.toFixed(1) + ': ' + fmt(interpAt(series(key), t)) + (SIM.frames.length ? ' (simulated)' : ' (interpolated)') + '</span>';
   }
   cap('capBA', 'Basal area, ft²/ac', 'ba');
   cap('capTPA', 'Trees per acre', 'tpa');
@@ -2056,11 +2208,17 @@ function draw() {
   var t = S.t;
   if (renderer) {
     applyCamera();
-    renderTrees(t, el.snap.checked);
+    if (SIM.frames.length) {
+      // a live run: the frame of the slider's year, drawn as logged (no interpolation)
+      var k = simFrameIndex(t);
+      if (k !== SIM.shown) simShowFrame(k);
+      t = SIM.frames[k].year;
+    }
+    renderTrees(t, SIM.frames.length ? true : el.snap.checked);
     renderer.render(scene, camera);
   }
-  updateYearLabel(t);
-  drawCharts(t);
+  updateYearLabel(S.t);
+  drawCharts(S.t);
 }
 
 function frame(ts) {
@@ -2068,8 +2226,17 @@ function frame(ts) {
   if (S.playing && Y && Y.length) {
     var dt = S.lastTs ? (ts - S.lastTs) / 1000 : 0;
     var t = S.t + dt * (+el.speed.value);
-    if (t > Y[Y.length - 1]) t = Y[0];
-    setT(t);
+    if (t > Y[Y.length - 1]) {
+      if (SIM_MODE) {
+        // the simulation page: at the newest year, Play grows the stand further (the view waits here)
+        t = Y[Y.length - 1];
+        if (!SIM.running) simStart();
+      } else {
+        t = Y[0];
+      }
+    }
+    // only a moved playhead redraws: holding at the newest year costs nothing
+    if (t !== S.t) setT(t);
   }
   S.lastTs = S.playing ? ts : 0;
   if (S.dirty) { S.dirty = false; draw(); }
@@ -2079,10 +2246,21 @@ function frame(ts) {
 // ---- events ----------------------------------------------------------------
 el.year.addEventListener('input', function () {
   S.playing = false; el.play.textContent = 'Play';
+  var Y = timeline();
+  SIM.userScrub = !!SIM.running && +el.year.value < Y[Y.length - 1];
   setT(+el.year.value);
 });
 el.play.addEventListener('click', function () {
   var Y = timeline();
+  if (SIM_MODE) {
+    // one timeline: Play runs through the simulated years; at the newest year it grows the stand
+    if (S.playing) { S.playing = false; simPauseRun(); simSetButtons(); return; }
+    S.playing = true; SIM.userScrub = false;
+    var atEnd = !SIM.frames.length || S.t >= Y[Y.length - 1] - 1e-6;
+    if (!SIM.running && atEnd) simStart();
+    simSetButtons();
+    return;
+  }
   S.playing = !S.playing;
   el.play.textContent = S.playing ? 'Pause' : 'Play';
   if (S.playing && Y && S.t >= Y[Y.length - 1]) setT(Y[0]);
@@ -2248,8 +2426,17 @@ buildLegend();
 el.look.dispatchEvent(new Event('change'));
 updateSelUI();
 requestAnimationFrame(frame);
-// Standalone: show the built-in run on open. Picking or dropping files replaces it.
-loadSample();
+if (window.FS_MODE === 'sim') {
+  // the simulation page: no data files; species colours on open, realistic look (set above)
+  document.body.classList.add('simmode');
+  el.colorBy.value = 'species';
+  FALL_U.value = 0;
+  buildLegend();
+  S.dirty = true;
+} else {
+  // Standalone: show the built-in run on open. Picking or dropping files replaces it.
+  loadSample();
+}
 
 })();
 </script>

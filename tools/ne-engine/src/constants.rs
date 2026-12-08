@@ -1,7 +1,7 @@
 //! Constants, copied from `tools/ne_constants.py` and `tools/ne_stand_generator.py`.
 //! Keep in step with those files; a change there is a change here.
 
-pub const ACRES: f64 = 10.0; // generator block, choice
+pub const ACRES: f64 = 1.0; // generator block, choice (1 acre: the simulation page; was 10)
 pub const BA_PER_IN2: f64 = 0.005454154; // ft2 per in2 of DBH
 pub const SAWTIMBER_MIN_DBH: f64 = 10.5; // sourced, USDA NRS-132 Table 5
 pub const Q_FACTOR: f64 = 1.5; // choice (reverse-J per 2-in class)

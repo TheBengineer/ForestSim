@@ -154,7 +154,7 @@ var SIDE = Math.sqrt(43560 * 10); // ft; 10-acre block side, batch layout (docs/
 var SPECIES = {
   SM: ['sugar maple', '#0072B2'], YB: ['yellow birch', '#E69F00'], AB: ['American beech', '#009E73'],
   RM: ['red maple', '#D55E00'], WA: ['white ash', '#CC79A7'], EH: ['eastern hemlock', '#56B4E9'],
-  WP: ['white pine', '#B8A100'], RS: ['red spruce', '#444E8C']
+  WP: ['white pine', '#3f6b57'], RS: ['red spruce', '#444E8C']
 };
 var GREY = '#9a9a9a';
 // illustrative foliage palettes (not measured colours); evergreens keep the same colour in both seasons
@@ -283,6 +283,24 @@ function makeFoliageMat(real) {
   };
   return m;
 }
+// White pine: dark blue-green needle clumps, lighter at the top of the crown, with lumpy
+// silhouette (vertex noise on the cylinder) so it reads as a pine, not a plain tube.
+var WP_MAT = null;
+function makeWhitePineMat() {
+  var m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+  m.onBeforeCompile = function (sh) {
+    sh.uniforms.uSunDir = SUN_DIR_U; sh.uniforms.uBacklight = BACKLIGHT_U;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n// clumps: push each vertex out or in by a per-cell amount (tufts of needles)\nfloat cl = hash3(floor(position * vec3(9.0, 5.0, 9.0)));\ntransformed += normal * (cl - 0.5) * 0.22 * step(0.0, position.y + 0.5);')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n// needle colour, not the species swatch: deep blue-green, lighter toward the crown top\nfloat lv = hash21(floor(vWorldP.xz * 0.9) + vec2(floor(vWorldP.y * 0.9), 0.0));\nvec3 needle = mix(vec3(0.12, 0.25, 0.22), vec3(0.38, 0.52, 0.36), smoothstep(-0.3, 0.5, vLocalY));\ndiffuseColor.rgb = needle * (0.6 + 0.7 * lv);\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 2.2)), hash21(floor(vWorldP.yz * 2.2) + 7.0), hash21(floor(vWorldP.zx * 2.2) + 3.0)) - 0.5;\nnormal = normalize(normal + 1.4 * bump);');
+  };
+  return m;
+}
 function makeGroundMat() {
   if (!S.real) return new THREE.MeshLambertMaterial({ color: GROUND_BASE });
   return new THREE.MeshStandardMaterial({ color: GROUND_REAL, map: S.groundTex, roughness: 1, metalness: 0 });
@@ -341,6 +359,11 @@ function setLook(real) {
     m.material = S.real ? S.foliage.real : S.foliage.flat;
     m.castShadow = S.real; m.receiveShadow = S.real;
   });
+  if (S.wp) {
+    if (!WP_MAT) WP_MAT = makeWhitePineMat();
+    S.wp.material = S.real ? WP_MAT : S.foliage.flat;
+    S.wp.castShadow = S.real; S.wp.receiveShadow = S.real;
+  }
   buildGround();
   S.dirty = true;
 }
@@ -734,29 +757,32 @@ async function loadSample() {
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {
   if (!renderer) return;
-  [S.mesh, S.sphere, S.stick, S.wp].forEach(function (m) {
+  [S.mesh, S.sphere, S.stick, S.wp, S.wpTrunk].forEach(function (m) {
     if (!m) return;
     scene.remove(m);
     m.geometry.dispose();
   });
   if (S.points) { scene.remove(S.points); S.points.geometry.dispose(); S.points = null; }
-  S.mesh = null; S.sphere = null; S.stick = null; S.wp = null;
+  S.mesh = null; S.sphere = null; S.stick = null; S.wp = null; S.wpTrunk = null;
   if (!S.idx || S.idx.slots === 0) return;
   // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
   var mat = S.real ? S.foliage.real : S.foliage.flat;
   var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), mat, S.idx.slots);
   var sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), mat, S.idx.slots);
   // far standing dead trees: a thin unit cylinder (a stick), in bark colour
-  if (!S.stickMat) S.stickMat = new THREE.MeshStandardMaterial({ color: 0x6b5a46, roughness: 1, metalness: 0 });
+  if (!S.stickMat) S.stickMat = new THREE.MeshStandardMaterial({ color: 0x7a7266, roughness: 1, metalness: 0 });
   var stick = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1), S.stickMat, S.idx.slots);
   // white pine: a cylinder, wider at the top (its branches spread near the top of the crown)
-  var wp = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.75, 0.5, 1, 8, 1), mat, S.idx.slots);
-  [cone, sph, stick, wp].forEach(function (m) {
+  if (!WP_MAT) WP_MAT = makeWhitePineMat();
+  var wp = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.0, 0.9, 1, 12, 8), S.real ? WP_MAT : mat, S.idx.slots);
+  // white pine trunk: a thin bare bole under the crown (a second mesh, bark colour)
+  var wpTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1), S.stickMat, S.idx.slots);
+  [cone, sph, stick, wp, wpTrunk].forEach(function (m) {
     m.count = 0; m.frustumCulled = false; m.visible = !S.real;
     m.castShadow = !!S.real; m.receiveShadow = !!S.real;
     scene.add(m);
   });
-  S.mesh = cone; S.sphere = sph; S.stick = stick; S.wp = wp;
+  S.mesh = cone; S.sphere = sph; S.stick = stick; S.wp = wp; S.wpTrunk = wpTrunk;
   // fast sprites: one point per tree, drawn as a disc of its crown width
   if (!S.spriteMat) {
     S.spriteMat = new THREE.ShaderMaterial({
@@ -803,8 +829,8 @@ function rampColor(v, out) {
 }
 
 function renderTrees(t, snap) {
-  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick, wp = S.wp, pts = S.points;
-  if (!mesh || !sph || !stick || !wp || !T || !I) return 0;
+  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick, wp = S.wp, wpT = S.wpTrunk, pts = S.points;
+  if (!mesh || !sph || !stick || !wp || !wpT || !T || !I) return 0;
   var nCone = 0, nSph = 0, nStk = 0, nWp = 0, nPt = 0;
   var wpSp = [];
   var WPI = T.spCodes.indexOf('WP');
@@ -872,10 +898,15 @@ function renderTrees(t, snap) {
       continue;
     }
     if (sp === WPI) {
+      // crown: from the crown ratio in the data (h), wide and blunt; trunk: the bare bole below it
+      var tr = isNaN(dbh) ? 0.12 : Math.max(0.12, dbh / 36);
       _p.set(x, base + h / 2, y); _q.identity(); _s.set(radius, h, radius);
       _m.compose(_p, _q, _s);
       wp.setMatrixAt(nWp, _m);
       wp.setColorAt(nWp, pickColour(s, sp, rl));
+      _p.set(x, base / 2, y); _s.set(tr, base, tr);
+      _m.compose(_p, _q, _s);
+      wpT.setMatrixAt(nWp, _m);
       wpSp[nWp] = sp; nWp++;
       continue;
     }
@@ -911,7 +942,7 @@ function renderTrees(t, snap) {
   pts.geometry.attributes.aSize.needsUpdate = true;
   pts.geometry.attributes.aCol.needsUpdate = true;
   wp.userData.sp = wpSp;
-  [[mesh, nCone], [sph, nSph], [stick, nStk], [wp, nWp]].forEach(function (pair) {
+  [[mesh, nCone], [sph, nSph], [stick, nStk], [wp, nWp], [wpT, nWp]].forEach(function (pair) {
     var m = pair[0];
     m.count = pair[1];
     m.instanceMatrix.needsUpdate = true;

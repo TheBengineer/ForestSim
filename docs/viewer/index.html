@@ -42,6 +42,8 @@
   .hexNudge .nudge { position:absolute; width:86px; height:50px; transform:translate(-50%,-50%); border:1px solid #333; border-radius:6px; font-size:12px; line-height:1.15; padding:2px; }
   .hexNudge .nudge:disabled { opacity:.55; }
   .hexCentre { position:absolute; left:130px; top:120px; width:64px; height:64px; transform:translate(-50%,-50%); border-radius:50%; border:2px solid #333; }
+  .selmode .spLabel, .selmode .spLegend { cursor:pointer; text-decoration:underline dotted; }
+  .spOn { font-weight:700; background:rgba(0,0,0,.08); border-radius:3px; }
   .legend { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-top:8px; font-size:13px; }
   .sw { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:4px; vertical-align:-1px; border:1px solid rgba(0,0,0,.2); }
   .ramp { display:inline-block; width:160px; height:12px; border-radius:2px; background:linear-gradient(90deg,#440154,#31688e,#35b779,#fde725); border:1px solid rgba(0,0,0,.2); }
@@ -920,6 +922,11 @@ function buildTreeMesh() {
   if (!S.idx || S.idx.slots === 0) return;
   // per-tree state, indexed by slot: selected flags and RGB nudges (linear colour)
   S.sel = new Uint8Array(S.idx.slots); S.selCount = 0; S.nudge = new Float32Array(3 * S.idx.slots); S.slotSp = new Uint8Array(S.idx.slots);
+  S.slotOk = new Uint8Array(S.idx.slots);
+  for (var yk = 0; yk < S.idx.years.length; yk++) for (var sl = 0; sl < S.idx.slots; sl++) {
+    var rr = S.idx.rowOf[yk * S.idx.slots + sl];
+    if (rr >= 0) { S.slotSp[sl] = S.trees.sp[rr]; S.slotOk[sl] = 1; }
+  }
   if (typeof updateSelUI === 'function') updateSelUI();
   // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
   var mat = S.real ? S.foliage.real : S.foliage.flat;
@@ -1215,7 +1222,10 @@ function buildPickers() {
     inp.type = 'color'; inp.value = REAL_SUMMER[code] || GREY; inp.setAttribute('aria-label', name + ' colour');
     inp.addEventListener('input', function () { setSpeciesColour(code, k, inp.value); });
     lab.appendChild(inp);
-    lab.appendChild(document.createTextNode(' ' + name + ' (' + code + ')'));
+    var txt = document.createElement('span');
+    txt.className = 'spLabel'; txt.setAttribute('data-sp', k); txt.textContent = ' ' + name + ' (' + code + ')';
+    lab.appendChild(txt);
+    lab.addEventListener('click', function (e) { if (S.selMode) { e.preventDefault(); toggleSpecies(k); } });
     box.appendChild(lab);
   });
 }
@@ -1272,10 +1282,37 @@ function updateSelUI() {
   b.textContent = 'Select trees: ' + (on ? 'on' : 'off');
   b.setAttribute('aria-pressed', on ? 'true' : 'false');
   document.getElementById('selCount').textContent = n + ' selected';
+  document.body.classList.toggle('selmode', on);
+  var st = speciesState();
+  document.querySelectorAll('[data-sp]').forEach(function (x) {
+    var k = +x.getAttribute('data-sp');
+    x.classList.toggle('spOn', !!(st && st.tot[k] && st.on[k] === st.tot[k]));
+  });
   document.getElementById('clearSel').disabled = !n;
   document.getElementById('clearNudge').disabled = !n;
   document.querySelectorAll('.nudge').forEach(function (x) { x.disabled = !n; });
   refreshHex();
+}
+function speciesState() {
+  if (!S.sel || !S.slotOk || !S.trees) return null;
+  var tot = {}, on = {};
+  for (var i = 0; i < S.sel.length; i++) {
+    if (!S.slotOk[i]) continue;
+    var k = S.slotSp[i];
+    tot[k] = (tot[k] || 0) + 1;
+    if (S.sel[i]) on[k] = (on[k] || 0) + 1;
+  }
+  return { tot: tot, on: on };
+}
+// click a species label in select mode: select all its trees, or clear them if all are already selected
+function toggleSpecies(k) {
+  if (!S.sel || !S.slotOk) return;
+  var st = speciesState(), want = (st.on[k] || 0) < (st.tot[k] || 0) ? 1 : 0;
+  for (var i = 0; i < S.sel.length; i++) {
+    if (!S.slotOk[i] || S.slotSp[i] !== k || S.sel[i] === want) continue;
+    S.sel[i] = want; S.selCount += want ? 1 : -1;
+  }
+  updateSelUI(); S.dirty = true;
 }
 function selectionCentre() {
   var T = S.trees;
@@ -1352,7 +1389,7 @@ function buildLegend() {
     T.spCodes.forEach(function (code, k) {
       var sp = SPECIES[code];
       var col = arr ? '#' + arr[k].getHexString() : (S.real ? (REAL_SUMMER[code] || GREY) : (sp ? sp[1] : GREY));
-      parts.push('<span><span class="sw" style="background:' + col + '"></span>' + (sp ? sp[0] : code) + ' (' + code + ')</span>');
+      parts.push('<span class="spLegend" data-sp="' + k + '"><span class="sw" style="background:' + col + '"></span>' + (sp ? sp[0] : code) + ' (' + code + ')</span>');
     });
     if (arr) parts.push('<span class="muted">illustrative foliage palette, not measured colours</span>');
   }
@@ -1360,7 +1397,13 @@ function buildLegend() {
   if (!T.hasCW) parts.push('<span class="muted">crown_width_ft is empty: fallback radius used.</span>');
   el.legend.innerHTML = parts.join(' ');
   buildPickers();
+  updateSelUI();
 }
+el.legend.addEventListener('click', function (e) {
+  if (!S.selMode) return;
+  var t = e.target.closest('[data-sp]');
+  if (t) toggleSpecies(+t.getAttribute('data-sp'));
+});
 
 function updateNotes() {
   if (S.stands) {

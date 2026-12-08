@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BenSaver stand viewer</title>
+<title>Forestry Sim stand viewer</title>
 <style>
   :root { --ink:#1f2a1d; --muted:#5b6257; --line:#d7dccf; --card:#ffffff; --bg:#f3f5ef; --warn:#fff4d6; --warnline:#e0b84a; }
   * { box-sizing: border-box; }
@@ -52,12 +52,13 @@
 <body>
 
 <header>
-  <h1>BenSaver stand viewer</h1>
+  <h1>Forestry Sim stand viewer</h1>
   <div class="drop" id="drop">
     <span class="hint full"><b>Drop stands.csv and trees.csv here</b>, or</span>
     <button class="full" id="pick" type="button">Pick files…</button>
     <input id="files" type="file" accept=".csv,text/csv" multiple hidden>
-    <button class="full" id="sample" type="button">Load sample (docs/viewer/sample)</button>
+    <button class="full" id="sample" type="button">Reload built-in 200-year run</button>
+    <span class="hint full" id="dataSrc"></span>
     <span class="hint full">Either file alone fills its views. Output format: docs/scenes/ne-stand-batch-output.md.</span>
     <span class="loaded compact" id="loaded"></span>
     <button class="compact" id="replace" type="button">Replace files…</button>
@@ -161,7 +162,7 @@ var STOCK_LINES = [
 // ---- DOM -------------------------------------------------------------------
 function $(id) { return document.getElementById(id); }
 var el = {
-  status: $('status'), drop: $('drop'), files: $('files'), pick: $('pick'), sample: $('sample'),
+  status: $('status'), drop: $('drop'), files: $('files'), pick: $('pick'), sample: $('sample'), dataSrc: $('dataSrc'),
   replace: $('replace'), loaded: $('loaded'), hidePh: $('hidePh'), showPh: $('showPh'),
   ph: document.querySelector('.placeholders'),
   mortNote: $('mortNote'), siNote: $('siNote'),
@@ -706,14 +707,37 @@ async function handleFiles(fileList) {
   }
 }
 
+// Built-in data: data/*.csv.gz, packed by tools/viewer/pack_data.py from the
+// 200-year run in sample/. Decompressed in the browser, then parsed like picked files.
+async function gunzipFetch(url) {
+  var r = await fetch(url);
+  if (!r.ok) throw new Error(url + ' not found (HTTP ' + r.status + ')');
+  if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress gzip');
+  return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).text();
+}
+
+// Show which commit the built-in data came from, with a link to it on GitHub.
+function setDataSource(manifest) {
+  var sha = manifest.source_commit;
+  var repo = manifest.repo || 'TheBengineer/ForestSim';
+  el.dataSrc.textContent = 'Built-in data: 200-year run, from commit ' + sha.slice(0, 7) + ' · ';
+  var a = document.createElement('a');
+  a.href = 'https://github.com/' + repo + '/commit/' + sha;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = 'view commit';
+  el.dataSrc.appendChild(a);
+}
+
 async function loadSample() {
   try {
-    var got = await Promise.all([fetch('sample/stands.csv'), fetch('sample/trees.csv')]);
-    if (!got[0].ok || !got[1].ok) throw new Error('sample files not found');
-    await loadText('sample/stands.csv', await got[0].text());
-    await loadText('sample/trees.csv', await got[1].text());
+    var manifest = await (await fetch('data/manifest.json')).json();
+    var texts = await Promise.all([gunzipFetch('data/stands.csv.gz'), gunzipFetch('data/trees.csv.gz')]);
+    await loadText('stands.csv', texts[0]);
+    await loadText('trees.csv', texts[1]);
+    setDataSource(manifest);
   } catch (err) {
-    setStatus('Load sample failed (' + (err && err.message ? err.message : err) + '). The sample button needs the page served over http, e.g. python3 -m http.server in docs/viewer. Dropping or picking the files works from any location.', true);
+    setStatus('Built-in data failed to load (' + (err && err.message ? err.message : err) + '). It needs the page served over http, as on GitHub Pages or python3 -m http.server in docs/viewer. Dropping or picking CSV files works from any location.', true);
   }
 }
 
@@ -1268,6 +1292,8 @@ updateNotes();
 updateTimeline();
 buildLegend();
 requestAnimationFrame(frame);
+// Standalone: show the built-in run on open. Picking or dropping files replaces it.
+loadSample();
 
 })();
 </script>

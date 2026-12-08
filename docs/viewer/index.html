@@ -85,7 +85,7 @@
 
 <main>
   <section class="card" aria-label="3D scene">
-    <h2>3D scene <span class="muted" style="font-weight:400">· crowns at absolute tree positions, colour by species or rel_light</span></h2>
+    <h2>3D scene <span class="muted" style="font-weight:400">· crowns at absolute tree positions, colour by summer foliage, fall, species or rel_light</span></h2>
     <div class="toolbar">
       <button id="play" type="button" disabled>Play</button>
       <input id="year" type="range" min="0" max="20" step="0.1" value="0" disabled aria-label="Year">
@@ -99,9 +99,9 @@
         <option value="10">10 yr/s</option>
       </select></label>
       <label>Colour by <select id="colorBy">
-        <option value="species" selected>species</option>
-        <option value="summer">summer foliage (illustrative)</option>
-        <option value="fall">fall foliage (illustrative)</option>
+        <option value="summer" selected>summer foliage (default)</option>
+        <option value="fall">fall foliage (blotchy, by sun)</option>
+        <option value="species">species (distinct colours)</option>
         <option value="rel_light" disabled>rel_light (placeholder)</option>
       </select></label>
       <label>Look <select id="look">
@@ -121,7 +121,7 @@
       <div id="hoverTip" class="hoverTip" hidden></div>
     </div>
     <div class="toolbar" aria-label="Species colours">
-      <span class="muted">Species colours (realistic look, colour by species). In select mode, click a name to select its species; a swatch then recolours every selected species together.</span>
+      <span class="muted">Summer foliage colours (colour by summer foliage). In select mode, click a name to select its species; a swatch then recolours every selected species together.</span>
       <span id="pickerList" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center"></span>
       <button id="resetColours" type="button">Reset colours</button>
     </div>
@@ -212,22 +212,39 @@ function hashUnit(str) {
   return ((h >>> 0) % 100000) / 100000;
 }
 function hexOf(h, s, l) { return '#' + new THREE.Color().setHSL(h, s, l).getHexString(); }
-// flat (species) colour: deciduous codes spread round the hue wheel; evergreens sit in the blue-green band
-function spFlatColour(code) {
-  var u = hashUnit(code);
-  return spDeciduous(code) ? hexOf(u, 0.55, 0.5) : hexOf(0.36 + 0.14 * u, 0.4, 0.3);
-}
-// illustrative foliage colours: greens in summer, warm hues in fall; evergreens keep one green
-function foliageColour(code, season) {
-  var u = hashUnit(code + ':foliage');
-  if (!spDeciduous(code)) return hexOf(0.36 + 0.06 * u, 0.4, 0.24);
-  if (season === 'fall') return hexOf(0.02 + 0.12 * u, 0.7, 0.5);
-  return hexOf(0.22 + 0.1 * u, 0.5, 0.36);
-}
+// species colour (colour by species): hues spaced by the golden ratio along the species list, so
+// neighbours in the list get far-apart hues and the species stay easy to tell apart
+function speciesHex(k) { return hexOf((k * 0.618034 + 0.07) % 1, 0.62, 0.5); }
 // realistic look default: one green for hardwoods, a darker blue-green for evergreens
 function realDefault(code) { return spMeta(code).evergreen ? '#5c813c' : '#69953c'; }
 function realHex(code) { return REAL_SUMMER[code] || realDefault(code); }
 function clumpFt(code) { return spMeta(code).evergreen ? CLUMP_EVERGREEN_FT : CLUMP_BROADLEAF_FT; }
+// fall colour range per deciduous species: [low, high]; each leaf lands somewhere in its range.
+// Eyeballed from typical autumn colour, not measured. Evergreens keep their green (fallRange gives null).
+var FALL_RANGE = {
+  SM: ['#e8a21e', '#d2462a'],  // sugar maple: gold and orange through red
+  RM: ['#d63a2a', '#f0623a'],  // red maple: scarlet to orange-red
+  YB: ['#e8c83a', '#f5e06a'],  // yellow birch: clear yellow
+  PB: ['#eedb5a', '#f7ea8a'],  // paper birch: pale yellow
+  AB: ['#a8782f', '#d9a64a'],  // American beech: bronze to tan
+  WA: ['#c9a53a', '#9a6a3c'],  // white ash: yellow to bronze
+  RO: ['#a83a2a', '#c86a2e'],  // red oak: red to russet
+  BO: ['#9a6a2e', '#c28a3a'],  // black oak: russet to yellow-brown
+  WO: ['#8a3a2e', '#b5703e'],  // white oak: burgundy to brown
+  BC: ['#e0943a', '#b84a2a'],  // black cherry: orange-yellow to red
+  YP: ['#e8c83a', '#f0a83a'],  // yellow-poplar: yellow to gold
+  BT: ['#f2d03a', '#f7e46a'],  // bigtooth aspen: bright yellow
+  HI: ['#d8b13a', '#e8c85a'],  // hickory: golden yellow
+  BW: ['#e6c34a', '#f0d870'],  // basswood: yellow
+  TA: ['#d4b43a', '#e6cf6a']   // tamarack: gold
+};
+// fall range for a code; deciduous codes with no entry get a warm range from their hash
+function fallRange(code) {
+  if (spMeta(code).evergreen) return null;
+  if (FALL_RANGE[code]) return FALL_RANGE[code];
+  var u = hashUnit(code + ':fall');
+  return [hexOf(0.07 + 0.06 * u, 0.7, 0.5), hexOf(0.02 + 0.04 * u, 0.75, 0.42)];
+}
 
 var REAL_JITTER = 0.18;  // per-tree brightness variation, +/- this fraction
 var RAMP = ['#440154', '#31688e', '#35b779', '#fde725'].map(function (c) { return new THREE.Color(c); });
@@ -324,6 +341,7 @@ if (renderer) {
 // direction from the scene toward the sun; set when the sun is placed (translucency uses it)
 var SUN_DIR_U = { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() };
 var BACKLIGHT_U = { value: 0.6 };  // leaf backlight strength (0 in potato mode)
+var FALL_U = { value: 0 };  // 1 = fall look (blotchy, per leaf), 0 = summer; set from the colour-by menu
 // RTS-style look (game-engine tricks, not physical lighting):
 // wrapped diffuse: sunlight wraps past the terminator, so the shaded side of a crown is never black
 var WRAP = 0.5;
@@ -370,14 +388,14 @@ function makeFoliageMat(real) {
   if (!real) return new THREE.MeshLambertMaterial();
   var m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   m.onBeforeCompile = function (sh) {
-    sh.uniforms.uSunDir = SUN_DIR_U; sh.uniforms.uBacklight = BACKLIGHT_U;
+    sh.uniforms.uSunDir = SUN_DIR_U; sh.uniforms.uBacklight = BACKLIGHT_U; sh.uniforms.uFall = FALL_U;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nattribute float aOcc;\nvarying float vOcc;\nattribute float aClump;\nvarying float vClump;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nattribute float aOcc;\nvarying float vOcc;\nattribute float aClump;\nvarying float vClump;\nattribute vec3 aFall0;\nattribute vec3 aFall1;\nvarying vec3 vFall0;\nvarying vec3 vFall1;\nvarying vec3 vTreeP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n// lumpy silhouette: push each vertex along its normal by a per-cell amount (leaf clusters, not smooth balls)\nfloat fl = fract(sin(dot(floor(position * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\ntransformed += normal * (fl - 0.5) * 0.3;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;\nvOcc = aOcc;\nvClump = aClump;');
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;\nvOcc = aOcc;\nvClump = aClump;\nvFall0 = aFall0; vFall1 = aFall1;\nvTreeP = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + CLUMP_GLSL + 'varying vec3 vWorldP;\nvarying float vLocalY;\nvarying float vOcc;\nvarying float vClump;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.85 + 0.25 * lv;\n// patch variation: broader clusters of slightly warmer or cooler, brighter or darker canopy\nfloat pt = hash21(floor(vWorldP.xz * 0.12) + 11.0);\ndiffuseColor.rgb *= vec3(0.92 + 0.16 * pt, 0.94 + 0.12 * (1.0 - pt), 0.9 + 0.1 * pt);\ndiffuseColor.rgb *= mix(0.65, 0.95, smoothstep(-0.4, 0.45, vLocalY));  // deeper shade low in the crown, sunlit tops\n// a slight pull toward grey; the haze in the golden sample is not copied\nfloat fl2 = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));\ndiffuseColor.rgb = mix(vec3(fl2), diffuseColor.rgb, 0.92);\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
+      .replace('#include <common>', '#include <common>\n' + CLUMP_GLSL + 'varying vec3 vWorldP;\nvarying float vLocalY;\nvarying float vOcc;\nvarying float vClump;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;\nuniform float uFall;\nvarying vec3 vFall0;\nvarying vec3 vFall1;\nvarying vec3 vTreeP;\nfloat vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y); }')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif (uFall > 0.5) {\n  // blotches: broad patches of turned leaves, more on the sunlit top of each crown; each tree has its own share\n  float pn = 0.65 * vnoise(vWorldP.xz * 0.15 + vec2(vWorldP.y * 0.05)) + 0.35 * vnoise(vWorldP.xz * 0.4 + 7.0);\n  float tb = hash21(vTreeP.xz) - 0.5;\n  float turn = smoothstep(0.55, 0.7, 0.6 * pn + 0.45 * smoothstep(-0.3, 0.6, vLocalY) + 0.35 * tb);\n  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vFall0, vFall1, fract(pn * 3.0 + tb)), turn);\n}\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.85 + 0.25 * lv;\n// patch variation: broader clusters of slightly warmer or cooler, brighter or darker canopy\nfloat pt = hash21(floor(vWorldP.xz * 0.12) + 11.0);\ndiffuseColor.rgb *= vec3(0.92 + 0.16 * pt, 0.94 + 0.12 * (1.0 - pt), 0.9 + 0.1 * pt);\ndiffuseColor.rgb *= mix(0.65, 0.95, smoothstep(-0.4, 0.45, vLocalY));  // deeper shade low in the crown, sunlit tops\n// a slight pull toward grey; the haze in the golden sample is not copied\nfloat fl2 = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));\ndiffuseColor.rgb = mix(vec3(fl2), diffuseColor.rgb, 0.92);\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n// leaf-cluster bumps: jitter the normal per cell so the sphere reads as foliage, not plastic\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 1.7)), hash21(floor(vWorldP.yz * 1.7) + 7.0), hash21(floor(vWorldP.zx * 1.7) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.15 * bump);' + clumpFrag('vClump', 0.9, 0.62));
     sh.fragmentShader = wrapLights(sh.fragmentShader, 'lights_physical_pars_fragment');
     sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vOcc;\nreflectedLight.indirectSpecular *= vOcc;');
@@ -764,10 +782,13 @@ function parseTrees(text) {
   }
   T.hasRL = rlCount > 0; T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
   T.deciduous = T.spCodes.map(function (c) { return spDeciduous(c) ? 1 : 0; });
-  T.spColor = T.spCodes.map(function (code) { return new THREE.Color(spFlatColour(code)); });
-  T.summerColor = T.spCodes.map(function (c) { return new THREE.Color(foliageColour(c, 'summer')); });
+  T.spColor = T.spCodes.map(function (code, k) { return new THREE.Color(speciesHex(k)); });
   T.realColor = T.spCodes.map(function (c) { return new THREE.Color(realHex(c)); });
-  T.fallColor = T.spCodes.map(function (c) { return new THREE.Color(foliageColour(c, 'fall')); });
+  // fall: low and high colour of each range; null for evergreens (they keep their summer colour)
+  var FR = T.spCodes.map(function (c) { return fallRange(c); });
+  T.fall0 = FR.map(function (r) { return r ? new THREE.Color(r[0]) : null; });
+  T.fall1 = FR.map(function (r) { return r ? new THREE.Color(r[1]) : null; });
+  T.fallMid = T.spCodes.map(function (c, k) { return T.fall0[k] ? new THREE.Color().lerpColors(T.fall0[k], T.fall1[k], 0.5) : T.realColor[k].clone(); });
   return T;
 }
 
@@ -972,6 +993,11 @@ function buildTreeMesh() {
     var a = new Float32Array(S.idx.slots); a.fill(CLUMP_DEFAULT);
     m.geometry.setAttribute('aClump', new THREE.InstancedBufferAttribute(a, 1).setUsage(THREE.DynamicDrawUsage));
   });
+  // fall colour range per instance (low and high, linear RGB) for the blotchy fall look
+  [cone, sph].forEach(function (m) {
+    m.geometry.setAttribute('aFall0', new THREE.InstancedBufferAttribute(new Float32Array(S.idx.slots * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    m.geometry.setAttribute('aFall1', new THREE.InstancedBufferAttribute(new Float32Array(S.idx.slots * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  });
   [cone, sph, wp].forEach(function (m) {
     var a = new Float32Array(S.idx.slots); a.fill(1);
     m.geometry.setAttribute('aOcc', new THREE.InstancedBufferAttribute(a, 1).setUsage(THREE.DynamicDrawUsage));
@@ -1086,10 +1112,13 @@ function renderTrees(t, snap) {
   var slots = I.slots, rowOf = I.rowOf;
   var n0 = k0 * slots, n1 = k1 * slots;
   var colourByRL = el.colorBy.value === 'rel_light' && T.hasRL;
-  var colArr = el.colorBy.value === 'fall' ? T.fallColor : (el.colorBy.value === 'summer' ? T.summerColor : T.spColor);
-  // realistic look with species colour: natural greens, with a little per-tree variation
-  var realLook = S.real && el.colorBy.value === 'species' && T.realColor;
-  if (realLook) colArr = T.realColor;
+  // summer foliage: the realistic colours (the species pickers edit these); fall: the same greens in
+  // the real look (the shader turns them), the mid fall colour in the flat look; species: distinct hues
+  var mode = el.colorBy.value;
+  FALL_U.value = mode === 'fall' ? 1 : 0;
+  var colArr = mode === 'species' ? T.spColor : (mode === 'fall' && !S.real ? T.fallMid : T.realColor);
+  // realistic look on summer or fall: natural greens, with a little per-tree variation
+  var realLook = S.real && (mode === 'summer' || mode === 'fall') && T.realColor;
   function jitterCol(sIdx, sp, out) {
     var hsh = Math.abs(Math.sin(sIdx * 12.9898 + 3.1) * 43758.5453) % 1;
     return out.copy(colArr[sp]).multiplyScalar(1 + REAL_JITTER * (2 * hsh - 1));
@@ -1186,6 +1215,11 @@ function renderTrees(t, snap) {
     target.setMatrixAt(n, _m);
     target.setColorAt(n, pickColour(s, sp, rl));
     if (clA && clB) (target === sph ? clB : clA)[n] = clumpOf[sp];
+    // fall range of this tree's species (evergreens: their summer colour, so nothing changes)
+    var f0 = target.geometry.attributes.aFall0.array, f1 = target.geometry.attributes.aFall1.array;
+    var c0 = T.fall0[sp] || T.realColor[sp], c1 = T.fall1[sp] || T.realColor[sp];
+    f0[3 * n] = c0.r; f0[3 * n + 1] = c0.g; f0[3 * n + 2] = c0.b;
+    f1[3 * n] = c1.r; f1[3 * n + 1] = c1.g; f1[3 * n + 2] = c1.b;
     rec(target === sph ? 1 : 0, n, x, y, ht, radius);
   }
   if (doOcc) {
@@ -1207,6 +1241,7 @@ function renderTrees(t, snap) {
     m.count = pair[1];
     m.instanceMatrix.needsUpdate = true;
     if (m.geometry.attributes.aClump) m.geometry.attributes.aClump.needsUpdate = true;
+    if (m.geometry.attributes.aFall0) { m.geometry.attributes.aFall0.needsUpdate = true; m.geometry.attributes.aFall1.needsUpdate = true; }
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   });
   mesh.userData.sp = coneSp; sph.userData.sp = sphSp;
@@ -1510,12 +1545,13 @@ function buildLegend() {
   } else {
     var mode = el.colorBy.value;
     if (mode !== 'summer' && mode !== 'fall') el.colorBy.value = 'species';
-    var arr = mode === 'fall' ? T.fallColor : (mode === 'summer' ? T.summerColor : null);
+    mode = el.colorBy.value;
+    var arr = mode === 'fall' ? T.fallMid : (mode === 'summer' ? T.realColor : T.spColor);
     T.spCodes.forEach(function (code, k) {
-      var col = arr ? '#' + arr[k].getHexString() : (S.real ? realHex(code) : spFlatColour(code));
+      var col = '#' + arr[k].getHexString();
       parts.push('<span class="spLegend" data-sp="' + k + '"><span class="sw" style="background:' + col + '"></span>' + spMeta(code).name + ' (' + code + ')</span>');
     });
-    if (arr) parts.push('<span class="muted">illustrative foliage palette, not measured colours</span>');
+    if (mode === 'fall') parts.push('<span class="muted">fall ranges are eyeballed, not measured; the blotches come from the shader, not a sun model</span>');
   }
   if (!T.hasRL) parts.push('<span class="muted">rel_light is empty in this file, so colour-by rel_light is off.</span>');
   if (!T.hasCW) parts.push('<span class="muted">crown_width_ft is empty: fallback radius used.</span>');
@@ -1842,7 +1878,7 @@ el.play.addEventListener('click', function () {
   if (S.playing && Y && S.t >= Y[Y.length - 1]) setT(Y[0]);
 });
 el.snap.addEventListener('change', function () { S.dirty = true; });
-el.colorBy.addEventListener('change', function () { buildLegend(); S.dirty = true; });
+el.colorBy.addEventListener('change', function () { FALL_U.value = el.colorBy.value === 'fall' ? 1 : 0; buildLegend(); S.dirty = true; });
 el.overview.addEventListener('click', overview);
 // saved camera: 40 degrees above the ground, looking due north, close enough that the canopy fills the view
 function paletteView() {

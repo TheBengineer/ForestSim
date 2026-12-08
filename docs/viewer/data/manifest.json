@@ -1,0 +1,20 @@
+{
+  "files": {
+    "stands.csv": {
+      "gz": "stands.csv.gz",
+      "raw_bytes": 4950,
+      "gz_bytes": 1734,
+      "sha256_raw": "daf210c9108a5e14d895d55422cb9c268e20823dc0b52c81ac38888220ef062f",
+      "source_commit": "21273735530589f2427792fa88227e3aab68c50f"
+    },
+    "trees.csv": {
+      "gz": "trees.csv.gz",
+      "raw_bytes": 9408631,
+      "gz_bytes": 1983858,
+      "sha256_raw": "67220b94732b20c87d5a562f682d386c25596adef8b68b13e8d40c839ba49775",
+      "source_commit": "21273735530589f2427792fa88227e3aab68c50f"
+    }
+  },
+  "source_commit": "21273735530589f2427792fa88227e3aab68c50f",
+  "repo": "TheBengineer/ForestSim"
+}

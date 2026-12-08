@@ -74,8 +74,8 @@ pub struct StandResult {
 /// Deterministic grid: `n` stands cycling through BA targets (60..=80, step 2) and site indices
 /// (50..=70, step 5), default mix, placed on the 10-wide block layout.
 pub fn grid(n: usize) -> Vec<StandSpec> {
-    let bas: Vec<f64> = (0..=10).map(|k| 60.0 + 2.0 * k as f64).collect();
-    let sis: Vec<f64> = (0..=4).map(|k| 50.0 + 5.0 * k as f64).collect();
+    let bas: Vec<f64> = (0..GRID_BA_COUNT).map(|k| GRID_BA_MIN + GRID_BA_STEP * k as f64).collect();
+    let sis: Vec<f64> = (0..GRID_SI_COUNT).map(|k| GRID_SI_MIN + GRID_SI_STEP * k as f64).collect();
     let combos = bas.len() * sis.len();
     let side = block_side_ft();
     (0..n)

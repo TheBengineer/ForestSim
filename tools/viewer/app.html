@@ -1,0 +1,1343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forestry Sim stand viewer</title>
+<style>
+  :root { --ink:#1f2a1d; --muted:#5b6257; --line:#d7dccf; --card:#ffffff; --bg:#f3f5ef; --warn:#fff4d6; --warnline:#e0b84a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:14px 20px 10px; background:#fff; border-bottom:1px solid var(--line); }
+  h1 { margin:0 0 6px; font-size:20px; }
+  h2 { margin:0 0 8px; font-size:16px; }
+  .drop { border:2px dashed #aab39f; border-radius:8px; padding:10px 14px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; transition:background .15s; }
+  body.dragging .drop { background:#e6f1dc; border-color:#4f8a3c; }
+  .drop .hint { color:var(--muted); }
+  button, select { font:inherit; }
+  button { padding:4px 10px; border:1px solid #9ca893; border-radius:5px; background:#fff; cursor:pointer; }
+  button:hover:not(:disabled) { background:#eef3e8; }
+  button:disabled, select:disabled, input:disabled { opacity:.45; cursor:default; }
+  .drop.compact { padding:6px 14px; }
+  .drop.compact .full { display:none; }
+  .drop:not(.compact) .compact { display:none; }
+  .phHead { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  #status { margin-top:8px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; color:var(--muted); white-space:pre-wrap; }
+  #status.err { color:#9b1c1c; }
+  .placeholders { margin:14px 20px 0; padding:10px 14px; background:var(--warn); border:1px solid var(--warnline); border-radius:8px; }
+  .placeholders ul { margin:6px 0 0; padding-left:20px; }
+  main { padding:14px 20px 30px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
+  .toolbar { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; margin-bottom:8px; }
+  .toolbar label { display:inline-flex; gap:6px; align-items:center; }
+  #yearLabel { font-variant-numeric:tabular-nums; min-width:260px; }
+  #year { width:360px; }
+  .muted { color:var(--muted); }
+  .note { color:var(--muted); font-size:12.5px; margin:6px 0 0; }
+  #sceneWrap { position:relative; }
+  #scene { width:100%; height:560px; display:block; border-radius:6px; background:#f4f6f2; cursor:grab; touch-action:none; }
+  #sceneMsg { position:absolute; left:0; right:0; top:44%; text-align:center; color:var(--muted); pointer-events:none; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-top:8px; font-size:13px; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:4px; vertical-align:-1px; border:1px solid rgba(0,0,0,.2); }
+  .ramp { display:inline-block; width:160px; height:12px; border-radius:2px; background:linear-gradient(90deg,#440154,#31688e,#35b779,#fde725); border:1px solid rgba(0,0,0,.2); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:14px; }
+  figure { margin:0; }
+  figcaption { font-size:13px; font-weight:600; margin-bottom:4px; }
+  figcaption span { font-weight:400; color:var(--muted); }
+  canvas.chart { width:100%; height:230px; display:block; }
+  figure.wide { grid-column:1 / -1; }
+  canvas.stock { width:100%; height:430px; display:block; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Forestry Sim stand viewer</h1>
+  <div class="drop" id="drop">
+    <span class="hint full"><b>Drop stands.csv and trees.csv here</b>, or</span>
+    <button class="full" id="pick" type="button">Pick files…</button>
+    <input id="files" type="file" accept=".csv,text/csv" multiple hidden>
+    <button class="full" id="sample" type="button">Reload built-in 200-year run</button>
+    <span class="hint full" id="dataSrc"></span>
+    <span class="hint full">Either file alone fills its views. Output format: docs/scenes/ne-stand-batch-output.md.</span>
+    <span class="loaded compact" id="loaded"></span>
+    <button class="compact" id="replace" type="button">Replace files…</button>
+  </div>
+  <div id="status">Nothing loaded yet.</div>
+  <button id="showPh" type="button" hidden>Show placeholder notes</button>
+</header>
+
+<section class="placeholders" aria-label="Placeholders in this output">
+  <div class="phHead"><b>Placeholders in this output, not calibrated results</b> <button id="hidePh" type="button">Close</button></div>
+  <ul>
+    <li><b>Light is a placeholder.</b> <code>rel_light</code> comes from a shade model with unsourced curves and k values. Colour-by rel_light shows that model, not measured light.</li>
+    <li><b>Mortality is off by default.</b> <span id="mortNote">Load stands.csv to check whether trees per acre fall in this run.</span></li>
+    <li><b>Site index is a placeholder.</b> The engine uses a placeholder grid (50–70 ft at base age 50). <span id="siNote">Load stands.csv to see the range in this run.</span></li>
+  </ul>
+</section>
+
+<main>
+  <section class="card" aria-label="3D scene">
+    <h2>3D scene <span class="muted" style="font-weight:400">· crowns at absolute tree positions, colour by species or rel_light</span></h2>
+    <div class="toolbar">
+      <button id="play" type="button" disabled>Play</button>
+      <input id="year" type="range" min="0" max="20" step="0.1" value="0" disabled aria-label="Year">
+      <span id="yearLabel" class="muted">no tree data loaded</span>
+    </div>
+    <div class="toolbar">
+      <label><input id="snap" type="checkbox"> logged years only (no interpolation)</label>
+      <label>Speed <select id="speed">
+        <option value="2">2 yr/s</option>
+        <option value="5" selected>5 yr/s</option>
+        <option value="10">10 yr/s</option>
+      </select></label>
+      <label>Colour by <select id="colorBy">
+        <option value="species" selected>species</option>
+        <option value="summer">summer foliage (illustrative)</option>
+        <option value="fall">fall foliage (illustrative)</option>
+        <option value="rel_light" disabled>rel_light (placeholder)</option>
+      </select></label>
+      <label>Look <select id="look">
+        <option value="flat" selected>flat</option>
+        <option value="real">realistic (experimental shaders)</option>
+      </select></label>
+      <button id="overview" type="button" disabled>Overview</button>
+      <span class="muted">Drag to orbit, wheel to zoom, click a stand to select it, double-click to zoom to it.</span>
+    </div>
+    <div id="sceneWrap">
+      <canvas id="scene" aria-label="3D view of stands and trees"></canvas>
+      <div id="sceneMsg"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species (sugar maple, yellow birch, beech, red maple, white ash) are drawn as oblate spheroids; evergreens (hemlock, white pine, red spruce) as cones. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
+  </section>
+
+  <section class="card" aria-label="Stand time series">
+    <h2>Stand time series and stocking <span class="muted" style="font-weight:400">· from stands.csv</span></h2>
+    <div class="toolbar">
+      <label>Stand <select id="stand" disabled></select></label>
+      <span id="standInfo" class="muted">Load stands.csv.</span>
+    </div>
+    <div class="grid">
+      <figure><figcaption id="capBA">Basal area, ft²/ac</figcaption><canvas id="cBA" class="chart"></canvas></figure>
+      <figure><figcaption id="capTPA">Trees per acre</figcaption><canvas id="cTPA" class="chart"></canvas></figure>
+      <figure><figcaption id="capQMD">Quadratic mean DBH, in</figcaption><canvas id="cQMD" class="chart"></canvas></figure>
+      <figure><figcaption id="capSAW">Sawtimber basal area, ft²/ac (&gt; 10.5 in)</figcaption><canvas id="cSAW" class="chart"></canvas></figure>
+      <figure class="wide"><figcaption>Stocking: basal area against trees per acre <span>· the lines are the B, C and A stocking lines from the silviculture note</span></figcaption>
+        <canvas id="cStock" class="stock"></canvas>
+        <p class="note">A-line 125 → 90 ft²/ac over 0–1000 TPA; B-line 65 → 55 over 0–600 TPA; C-line 50 → 35 over 0–400 TPA. The notes read these by eye (about ±5–10 ft²/ac and ±50 TPA). Dashed parts are linear extrapolation past each line's range. Dots are logged years; the ring is the interpolated position at the year set in the 3D scene.</p>
+      </figure>
+    </div>
+  </section>
+</main>
+
+<script src="vendor/three.min.js"></script>
+<script>
+(function () {
+'use strict';
+
+// ---- constants -------------------------------------------------------------
+var SIDE = Math.sqrt(43560 * 10); // ft; 10-acre block side, batch layout (docs/scenes/ne-stand-batch-output.md)
+var SPECIES = {
+  SM: ['sugar maple', '#0072B2'], YB: ['yellow birch', '#E69F00'], AB: ['American beech', '#009E73'],
+  RM: ['red maple', '#D55E00'], WA: ['white ash', '#CC79A7'], EH: ['eastern hemlock', '#56B4E9'],
+  WP: ['white pine', '#B8A100'], RS: ['red spruce', '#444E8C']
+};
+var GREY = '#9a9a9a';
+// illustrative foliage palettes (not measured colours); evergreens keep the same colour in both seasons
+var FOLIAGE = {
+  summer: { SM: '#3f7a2e', YB: '#5f9e3a', AB: '#6aa33f', RM: '#4f8a3a', WA: '#7fa84a', EH: '#2f5d3a', WP: '#2c5a3d', RS: '#24472f' },
+  fall:   { SM: '#e0622a', YB: '#e8c13a', AB: '#b98a3c', RM: '#c92f2a', WA: '#8c5a8f', EH: '#2f5d3a', WP: '#2c5a3d', RS: '#24472f' }
+};
+// deciduous species are drawn as oblate spheroids; the rest (evergreen conifers, unknown codes) as cones
+var DECIDUOUS = { SM: 1, YB: 1, AB: 1, RM: 1, WA: 1 };
+var RAMP = ['#440154', '#31688e', '#35b779', '#fde725'].map(function (c) { return new THREE.Color(c); });
+var GROUND_BASE = 0xdde8d3, GROUND_SEL = 0xf2e3a0;
+var STOCK_LINES = [
+  { name: 'A-line', a: 125, b: 90, x1: 1000, color: '#7a4fb3' },
+  { name: 'B-line', a: 65, b: 55, x1: 600, color: '#1f7a8c' },
+  { name: 'C-line', a: 50, b: 35, x1: 400, color: '#b5651d' }
+];
+
+// ---- DOM -------------------------------------------------------------------
+function $(id) { return document.getElementById(id); }
+var el = {
+  status: $('status'), drop: $('drop'), files: $('files'), pick: $('pick'), sample: $('sample'), dataSrc: $('dataSrc'),
+  replace: $('replace'), loaded: $('loaded'), hidePh: $('hidePh'), showPh: $('showPh'),
+  ph: document.querySelector('.placeholders'),
+  mortNote: $('mortNote'), siNote: $('siNote'),
+  play: $('play'), year: $('year'), yearLabel: $('yearLabel'), snap: $('snap'), speed: $('speed'),
+  colorBy: $('colorBy'), look: $('look'), overview: $('overview'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
+  stand: $('stand'), standInfo: $('standInfo'),
+  capBA: $('capBA'), capTPA: $('capTPA'), capQMD: $('capQMD'), capSAW: $('capSAW'),
+  cBA: $('cBA'), cTPA: $('cTPA'), cQMD: $('cQMD'), cSAW: $('cSAW'), cStock: $('cStock')
+};
+
+function setStatus(msg, isErr) {
+  el.status.textContent = msg;
+  el.status.className = isErr ? 'err' : '';
+}
+
+// collapse the file picker to a one-line summary once something is loaded
+function updateDropState() {
+  var parts = [];
+  if (S.stands) parts.push('stands.csv (' + S.stands.size + ' stands)');
+  if (S.trees) parts.push('trees.csv (' + S.trees.n.toLocaleString() + ' rows)');
+  el.loaded.textContent = parts.length ? 'Loaded: ' + parts.join(' · ') : '';
+  el.drop.classList.toggle('compact', parts.length > 0);
+}
+
+// ---- state -----------------------------------------------------------------
+var S = {
+  stands: null,        // Map stand_id -> rows sorted by year
+  standYears: [],      // logged years from stands.csv
+  trees: null,         // parsed trees.csv (typed arrays)
+  idx: null,           // tree index: sidList, sidIndex, base, slots, years, rowOf
+  mesh: null, sphere: null,   // cones (evergreen) and oblate spheroids (deciduous)
+  ground: null, planes: [], bounds: null, framed: false,
+  cam: { theta: 0.6, phi: 0.95, dist: 3000, target: null },
+  t: 0, playing: false, lastTs: 0, dirty: true, selected: null
+};
+
+// ---- three.js setup --------------------------------------------------------
+var renderer = null, scene = null, camera = null, raycaster = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: el.scene, antialias: true });
+  renderer.setClearColor(0xf4f6f2, 1);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(40, 1, 5, 500000);
+  raycaster = new THREE.Raycaster();
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  var sun = new THREE.DirectionalLight(0xffffff, 0.75);
+  sun.position.set(0.6, 1, 0.4);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  scene.add(sun);
+  scene.add(sun.target);
+  S.sun = sun;
+  S.hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4a35, 0);
+  scene.add(S.hemi);
+  S.fill = new THREE.DirectionalLight(0xdfe9ff, 0);
+  S.fill.position.set(-1, 0.6, -0.5);
+  scene.add(S.fill);
+  S.ground = new THREE.Group();
+  scene.add(S.ground);
+  S.cam.target = new THREE.Vector3(0, 0, 0);
+} catch (err) {
+  renderer = null;
+  el.sceneMsg.textContent = 'WebGL is not available in this browser, so the 3D scene cannot draw. The charts still work.';
+}
+
+var _m = null, _p = null, _s = null, _q = null, _c = null, GREY_COL = null;
+if (renderer) {
+  _m = new THREE.Matrix4(); _p = new THREE.Vector3(); _s = new THREE.Vector3(); _q = new THREE.Quaternion();
+  _c = new THREE.Color(); GREY_COL = new THREE.Color(GREY);
+}
+
+// ---- looks: flat (Lambert, as before) or realistic (experimental shaders) ----
+// Foliage: Standard material with two cheap additions in the shader. Brightness varies per
+// leaf-cluster cell (hash of world xz/y), and the lower part of each crown is darker (a
+// stand-in for ambient occlusion). Ground: procedural noise texture. Sky: gradient background,
+// distance fog, soft shadows from the sun, hemisphere light. Experimental: not calibrated.
+function makeFoliageMat(real) {
+  if (!real) return new THREE.MeshLambertMaterial();
+  var m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
+  m.onBeforeCompile = function (sh) {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.8 + 0.35 * lv;\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(-0.5, 0.5, vLocalY));')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n// leaf-cluster bumps: jitter the normal per cell so the sphere reads as foliage, not plastic\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 1.7)), hash21(floor(vWorldP.yz * 1.7) + 7.0), hash21(floor(vWorldP.zx * 1.7) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.9 * bump);');
+  };
+  return m;
+}
+function makeGroundMat() {
+  if (!S.real) return new THREE.MeshLambertMaterial({ color: GROUND_BASE });
+  return new THREE.MeshStandardMaterial({ color: GROUND_BASE, map: S.groundTex, roughness: 1, metalness: 0 });
+}
+function makeGroundTex() {
+  var cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+  var c = cv.getContext('2d'), img = c.createImageData(256, 256);
+  for (var i = 0; i < img.data.length; i += 4) {
+    var v = 165 + Math.random() * 70;
+    img.data[i] = v; img.data[i + 1] = v * 0.93; img.data[i + 2] = v * 0.78; img.data[i + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+  var t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(24, 24);
+  return t;
+}
+function makeSky() {
+  var cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
+  var c = cv.getContext('2d'), g = c.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#5b92c9'); g.addColorStop(0.6, '#bcd9ee'); g.addColorStop(1, '#e9f2f7');
+  c.fillStyle = g; c.fillRect(0, 0, 4, 256);
+  return new THREE.CanvasTexture(cv);
+}
+function setLook(real) {
+  S.real = !!real;
+  if (!renderer) return;
+  renderer.shadowMap.enabled = S.real;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = S.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  S.hemi.intensity = S.real ? 0.5 : 0;
+  S.sun.intensity = S.real ? 1.6 : 0.75;
+  S.sun.color.set(S.real ? 0xfff1d6 : 0xffffff);
+  S.fill.intensity = S.real ? 0.35 : 0;
+  scene.background = S.real ? S.sky : null;
+  scene.fog = S.real ? S.fog : null;
+  renderer.setClearColor(0xf4f6f2, 1);
+  [S.mesh, S.sphere].forEach(function (m) {
+    if (!m) return;
+    m.material = S.real ? S.foliage.real : S.foliage.flat;
+    m.castShadow = S.real; m.receiveShadow = S.real;
+  });
+  buildGround();
+  buildProtoMeshes();
+  S.dirty = true;
+}
+
+// ---- L-system tree prototypes (realistic look) ----
+// Three prototypes, each one bark mesh and one leaf-cluster mesh: two deciduous branching
+// trees (seeds 11, 12) and one conifer with whorled limbs (seed 21). Each tree in the CSV
+// is an instance of one prototype, scaled to its height and crown width, with a random yaw.
+// Prototypes are generated from a seed, so they are the same on every run. They are not fitted
+// to the crown-width or crown-ratio values in the CSV, and they are shared across trees.
+var UP_AXIS = new THREE.Vector3(0, 1, 0);
+function rng(seed) {
+  var s = seed >>> 0;
+  return function () {
+    s = (s + 0x6D2B79F5) >>> 0;
+    var t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function makeProtoGeos() {
+  if (S.protoGeo) return S.protoGeo;
+  var cyl = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true).toNonIndexed();
+  var ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
+  function addGeo(acc, src, m) {
+    var nm = new THREE.Matrix3().getNormalMatrix(m);
+    var sp = src.attributes.position.array, sn = src.attributes.normal.array;
+    var v = new THREE.Vector3(), w = new THREE.Vector3();
+    for (var i = 0; i < sp.length; i += 3) {
+      v.set(sp[i], sp[i + 1], sp[i + 2]).applyMatrix4(m);
+      acc.p.push(v.x, v.y, v.z);
+      w.set(sn[i], sn[i + 1], sn[i + 2]).applyMatrix3(nm).normalize();
+      acc.n.push(w.x, w.y, w.z);
+    }
+  }
+  // scale so the tree is 1 unit tall; Rn = max horizontal extent in those units
+  function toProto(bark, leaf) {
+    var H = 0, i, x, z, R = 0;
+    for (i = 1; i < bark.p.length; i += 3) H = Math.max(H, bark.p[i]);
+    for (i = 1; i < leaf.p.length; i += 3) H = Math.max(H, leaf.p[i]);
+    function geo(acc) {
+      var g = new THREE.BufferGeometry();
+      var p = new Float32Array(acc.p.length);
+      for (var j = 0; j < acc.p.length; j++) p[j] = acc.p[j] / H;
+      g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(acc.n), 3));
+      return g;
+    }
+    [bark, leaf].forEach(function (acc) {
+      for (i = 0; i < acc.p.length; i += 3) {
+        x = acc.p[i]; z = acc.p[i + 2];
+        R = Math.max(R, Math.sqrt(x * x + z * z));
+      }
+    });
+    return { bark: geo(bark), leaf: geo(leaf), Rn: R / H };
+  }
+  function perpTo(dir) {
+    var p = Math.abs(dir.y) < 0.9 ? new THREE.Vector3().crossVectors(dir, UP_AXIS) : new THREE.Vector3(1, 0, 0);
+    return p.normalize();
+  }
+  function spread(dir, ang, az) {
+    var p = perpTo(dir), p2 = new THREE.Vector3().crossVectors(dir, p);
+    return dir.clone().multiplyScalar(Math.cos(ang))
+      .addScaledVector(p, Math.sin(ang) * Math.cos(az))
+      .addScaledVector(p2, Math.sin(ang) * Math.sin(az)).normalize();
+  }
+  function buildOne(seed, conifer) {
+    var R = rng(seed), bark = { p: [], n: [] }, leaf = { p: [], n: [] };
+    var M = new THREE.Matrix4(), SC = new THREE.Vector3(), P = new THREE.Vector3();
+    function limb(a, dir, len, r) {
+      var Q = new THREE.Quaternion().setFromUnitVectors(UP_AXIS, dir);
+      P.copy(dir).multiplyScalar(len * 0.5).add(a);
+      M.compose(P, Q, SC.set(r, len, r));
+      addGeo(bark, cyl, M);
+      return a.clone().addScaledVector(dir, len);
+    }
+    function blob(c, size) {
+      M.compose(c, new THREE.Quaternion(), SC.set(size, size * 0.8, size));
+      addGeo(leaf, ico, M);
+    }
+    if (!conifer) {
+      (function branch(a, dir, len, r, depth) {
+        var b = limb(a, dir, len, r);
+        if (depth === 0) {
+          for (var k = 0; k < 3; k++) {
+            blob(b.clone().add(new THREE.Vector3((R() - 0.5) * 0.12, (R() - 0.5) * 0.08, (R() - 0.5) * 0.12)), 0.09 + R() * 0.05);
+          }
+          return;
+        }
+        if (R() < 0.3) blob(b, 0.07);
+        var n = depth > 2 ? 3 : 2;
+        for (var i = 0; i < n; i++) branch(b, spread(dir, 0.35 + R() * 0.35, R() * Math.PI * 2), len * 0.74, r * 0.7, depth - 1);
+      })(new THREE.Vector3(), UP_AXIS.clone(), 0.32, 0.03, 4);
+    } else {
+      limb(new THREE.Vector3(), UP_AXIS.clone(), 1.0, 0.025);
+      for (var w = 0; w < 9; w++) {
+        var y0 = 0.12 + w * 0.1, L = 0.36 * (1 - w / 10) + 0.05;
+        for (var k2 = 0; k2 < 6; k2++) {
+          var az = k2 * Math.PI * 2 / 6 + R() * 0.4;
+          var dir = new THREE.Vector3(Math.cos(az), 0.1 - w * 0.02, Math.sin(az)).normalize();
+          var st = new THREE.Vector3(0, y0, 0);
+          limb(st, dir, L, 0.012);
+          for (var j = 1; j <= 3; j++) blob(st.clone().addScaledVector(dir, L * j / 3.5), 0.05 + 0.02 * R());
+        }
+      }
+    }
+    return toProto(bark, leaf);
+  }
+  S.protoGeo = [buildOne(11, false), buildOne(12, false), buildOne(21, true)];
+  return S.protoGeo;
+}
+function buildProtoMeshes() {
+  if (S.protoMeshes) {
+    S.protoMeshes.forEach(function (p) { scene.remove(p.bark); scene.remove(p.leaf); });
+  }
+  S.protoMeshes = null;
+  if (!renderer || !S.real || !S.idx || S.idx.slots === 0) { applyVisibility(); return; }
+  var G = makeProtoGeos(), slots = S.idx.slots;
+  if (!S.barkMat) S.barkMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95, metalness: 0 });
+  S.protoMeshes = G.map(function (g) {
+    var bark = new THREE.InstancedMesh(g.bark, S.barkMat, slots);
+    var leaf = new THREE.InstancedMesh(g.leaf, S.foliage.real, slots);
+    [bark, leaf].forEach(function (m) {
+      m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
+      scene.add(m);
+    });
+    return { bark: bark, leaf: leaf, Rn: g.Rn, n: 0 };
+  });
+  applyVisibility();
+}
+function applyVisibility() {
+  var real = !!S.real;
+  if (S.mesh) S.mesh.visible = !real;
+  if (S.sphere) S.sphere.visible = !real;
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { p.bark.visible = real; p.leaf.visible = real; });
+}
+
+function resizeScene() {
+  if (!renderer) return;
+  var w = el.scene.clientWidth, h = el.scene.clientHeight;
+  renderer.setPixelRatio(window.devicePixelRatio || 1);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(h, 1);
+  camera.updateProjectionMatrix();
+  S.dirty = true;
+}
+
+function applyCamera() {
+  var c = S.cam, sp = Math.sin(c.phi);
+  camera.position.set(c.target.x + c.dist * sp * Math.sin(c.theta),
+                      c.target.y + c.dist * Math.cos(c.phi),
+                      c.target.z + c.dist * sp * Math.cos(c.theta));
+  camera.lookAt(c.target);
+  if (S.real && scene.fog) { scene.fog.near = c.dist * 0.9; scene.fog.far = c.dist * 4; }
+}
+
+function standOrigin(id) {
+  var rows = S.stands && S.stands.get(id);
+  if (rows) return [rows[0].ox, rows[0].oy];
+  // batch layout: stand id at ((id % 10) x side, (id / 10) x side); used when stands.csv is not loaded
+  return [(id % 10) * SIDE, Math.floor(id / 10) * SIDE];
+}
+
+function allStandIds() {
+  var set = new Set();
+  if (S.stands) S.stands.forEach(function (_v, k) { set.add(k); });
+  if (S.idx) S.idx.sidList.forEach(function (k) { set.add(k); });
+  return Array.from(set).sort(function (a, b) { return a - b; });
+}
+
+function makeLabel(text) {
+  var cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 64;
+  var ctx = cv.getContext('2d');
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillRect(0, 0, 256, 64);
+  ctx.fillStyle = '#1f2a1d';
+  ctx.font = 'bold 34px system-ui, sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 34);
+  return new THREE.CanvasTexture(cv);
+}
+
+function buildGround() {
+  if (!renderer) return;
+  while (S.ground.children.length) {
+    var o = S.ground.children.pop();
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) {
+      o.material.dispose();
+    }
+  }
+  S.planes = [];
+  var ids = allStandIds();
+  var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  ids.forEach(function (id) {
+    var o = standOrigin(id);
+    var geo = new THREE.PlaneGeometry(SIDE, SIDE);
+    var plane = new THREE.Mesh(geo, makeGroundMat());
+    plane.receiveShadow = !!S.real;
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(o[0] + SIDE / 2, 0, o[1] + SIDE / 2);
+    plane.userData.stand = id;
+    S.ground.add(plane);
+    S.planes.push(plane);
+    var edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: 0x4d5f47 }));
+    edges.rotation.x = -Math.PI / 2;
+    edges.position.set(o[0] + SIDE / 2, 0.6, o[1] + SIDE / 2);
+    S.ground.add(edges);
+    var sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabel('stand ' + id), depthTest: false }));
+    sprite.position.set(o[0] + SIDE / 2, 70, o[1] + SIDE / 2);
+    sprite.scale.set(280, 70, 1);
+    S.ground.add(sprite);
+    minx = Math.min(minx, o[0]); miny = Math.min(miny, o[1]);
+    maxx = Math.max(maxx, o[0] + SIDE); maxy = Math.max(maxy, o[1] + SIDE);
+  });
+  S.bounds = ids.length ? { minx: minx, miny: miny, maxx: maxx, maxy: maxy } : null;
+  if (S.sun && S.bounds) {
+    // fit the shadow camera to the scene and put the sun in the south-west, high
+    var b = S.bounds, cx = (b.minx + b.maxx) / 2, cz = (b.miny + b.maxy) / 2;
+    var R = Math.max(b.maxx - b.minx, b.maxy - b.miny) / 2 + 200;
+    S.sun.target.position.set(cx, 0, cz);
+    S.sun.position.set(cx + 1.2 * R, 2 * R, cz + 0.8 * R);
+    var sc = S.sun.shadow.camera;
+    sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 1; sc.far = 8 * R;
+    sc.updateProjectionMatrix();
+  }
+  refreshHighlight();
+}
+
+function refreshHighlight() {
+  S.planes.forEach(function (p) {
+    p.material.color.setHex(p.userData.stand === S.selected ? GROUND_SEL : GROUND_BASE);
+  });
+}
+
+function overview() {
+  if (!S.bounds) return;
+  var b = S.bounds;
+  S.cam.target.set((b.minx + b.maxx) / 2, 0, (b.miny + b.maxy) / 2);
+  S.cam.dist = 1.25 * Math.max(b.maxx - b.minx, b.maxy - b.miny);
+  S.cam.theta = 0.6; S.cam.phi = 0.95;
+  S.dirty = true;
+}
+
+// ---- CSV parsing -----------------------------------------------------------
+function splitLines(text) {
+  return text.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
+}
+function colIndex(line) {
+  var names = line.split(',').map(function (s) { return s.trim(); });
+  var col = {};
+  names.forEach(function (n, j) { col[n] = j; });
+  return col;
+}
+function requireCols(col, names, file) {
+  var missing = names.filter(function (n) { return col[n] === undefined; });
+  if (missing.length) throw new Error(file + ' is missing column(s): ' + missing.join(', '));
+}
+function cell(f, j) { return j === undefined ? '' : (f[j] === undefined ? '' : f[j]); }
+function num(v) {
+  if (v === undefined || v === null) return NaN;
+  var s = String(v).trim();
+  if (s === '') return NaN;
+  var x = +s;
+  return isFinite(x) ? x : NaN;
+}
+
+function parseStands(text) {
+  var lines = splitLines(text);
+  var col = colIndex(lines[0]);
+  requireCols(col, ['stand_id', 'origin_x_ft', 'origin_y_ft', 'ba_target', 'site_index', 'year', 'tpa', 'ba', 'saw_ba', 'qmd', 'mean_ht'], 'stands.csv');
+  var byId = new Map();
+  for (var r = 1; r < lines.length; r++) {
+    var f = lines[r].split(',');
+    var row = {
+      id: num(cell(f, col.stand_id)), ox: num(cell(f, col.origin_x_ft)), oy: num(cell(f, col.origin_y_ft)),
+      bt: num(cell(f, col.ba_target)), si: num(cell(f, col.site_index)), yr: num(cell(f, col.year)),
+      tpa: num(cell(f, col.tpa)), ba: num(cell(f, col.ba)), saw: num(cell(f, col.saw_ba)),
+      qmd: num(cell(f, col.qmd)), ht: num(cell(f, col.mean_ht))
+    };
+    if (!byId.has(row.id)) byId.set(row.id, []);
+    byId.get(row.id).push(row);
+  }
+  byId.forEach(function (rows) { rows.sort(function (a, b) { return a.yr - b.yr; }); });
+  return byId;
+}
+
+function parseTrees(text) {
+  var lines = splitLines(text);
+  var col = colIndex(lines[0]);
+  requireCols(col, ['stand_id', 'year', 'tree_id', 'species', 'x_ft', 'y_ft', 'dbh_in', 'height_ft'], 'trees.csv');
+  var n = lines.length - 1;
+  var T = {
+    n: n, sid: new Int32Array(n), yr: new Float32Array(n), tid: new Int32Array(n), sp: new Uint16Array(n),
+    x: new Float32Array(n), y: new Float32Array(n), dbh: new Float32Array(n), ht: new Float32Array(n),
+    cr: new Float32Array(n), cw: new Float32Array(n), rl: new Float32Array(n),
+    spCodes: [], spColor: [], hasRL: false, hasCR: false, hasCW: false
+  };
+  var spIdx = new Map();
+  var rlCount = 0, crCount = 0, cwCount = 0;
+  for (var r = 1; r <= n; r++) {
+    var f = lines[r].split(',');
+    var i = r - 1;
+    T.sid[i] = num(cell(f, col.stand_id));
+    T.yr[i] = num(cell(f, col.year));
+    T.tid[i] = num(cell(f, col.tree_id));
+    var code = String(cell(f, col.species)).trim();
+    var k = spIdx.get(code);
+    if (k === undefined) { k = T.spCodes.length; T.spCodes.push(code); spIdx.set(code, k); }
+    T.sp[i] = k;
+    T.x[i] = num(cell(f, col.x_ft));
+    T.y[i] = num(cell(f, col.y_ft));
+    T.dbh[i] = num(cell(f, col.dbh_in));
+    T.ht[i] = num(cell(f, col.height_ft));
+    T.cr[i] = num(cell(f, col.crown_ratio_pct));
+    T.cw[i] = num(cell(f, col.crown_width_ft));
+    T.rl[i] = num(cell(f, col.rel_light));
+    if (!isNaN(T.cr[i])) crCount++;
+    if (!isNaN(T.cw[i])) cwCount++;
+    if (!isNaN(T.rl[i])) rlCount++;
+  }
+  T.hasRL = rlCount > 0; T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
+  T.deciduous = T.spCodes.map(function (c) { return DECIDUOUS[c] === 1 ? 1 : 0; });
+  T.spColor = T.spCodes.map(function (code) {
+    var sp = SPECIES[code];
+    return new THREE.Color(sp ? sp[1] : GREY);
+  });
+  T.summerColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.summer[c] || GREY); });
+  T.fallColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.fall[c] || GREY); });
+  return T;
+}
+
+// Index the trees: one slot per (stand, tree_id); rowOf[yearIndex * slots + slot] = row or -1.
+function indexTrees(T) {
+  var sidList = Array.from(new Set(T.sid)).sort(function (a, b) { return a - b; });
+  var sidIndex = new Map(sidList.map(function (s, k) { return [s, k]; }));
+  var maxTid = new Int32Array(sidList.length).fill(-1);
+  var i, k;
+  for (i = 0; i < T.n; i++) {
+    k = sidIndex.get(T.sid[i]);
+    if (T.tid[i] > maxTid[k]) maxTid[k] = T.tid[i];
+  }
+  var base = new Int32Array(sidList.length + 1);
+  for (k = 0; k < sidList.length; k++) base[k + 1] = base[k] + maxTid[k] + 1;
+  var slots = base[sidList.length];
+  var years = Array.from(new Set(T.yr)).sort(function (a, b) { return a - b; });
+  var yearIdx = new Map(years.map(function (y, j) { return [y, j]; }));
+  var rowOf = new Int32Array(years.length * slots).fill(-1);
+  for (i = 0; i < T.n; i++) {
+    var s = base[sidIndex.get(T.sid[i])] + T.tid[i];
+    rowOf[yearIdx.get(T.yr[i]) * slots + s] = i;
+  }
+  return { sidList: sidList, sidIndex: sidIndex, base: base, slots: slots, years: years, rowOf: rowOf };
+}
+
+// ---- loading ---------------------------------------------------------------
+function yieldToPaint() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+async function loadText(name, text) {
+  var nl = text.indexOf('\n');
+  var head = text.slice(0, nl > 0 ? nl : Math.min(text.length, 2000));
+  if (/\btree_id\b/.test(head)) {
+    setStatus('Parsing ' + name + ' (trees) …');
+    await yieldToPaint();
+    S.trees = parseTrees(text);
+    S.idx = indexTrees(S.trees);
+    buildTreeMesh();
+    buildGround();
+    if (!S.framed && S.bounds) { overview(); S.framed = true; }
+    buildLegend();
+    setStatus(describe(name));
+  } else if (/\bba_target\b/.test(head)) {
+    setStatus('Parsing ' + name + ' (stands) …');
+    await yieldToPaint();
+    S.stands = parseStands(text);
+    var years = [];
+    S.stands.forEach(function (rows) { rows.forEach(function (r) { years.push(r.yr); }); });
+    S.standYears = Array.from(new Set(years)).sort(function (a, b) { return a - b; });
+    fillStandSelect();
+    buildGround();
+    if (!S.framed && S.bounds) { overview(); S.framed = true; }
+    setStatus(describe(name));
+  } else {
+    throw new Error(name + ' is neither stands.csv (has ba_target) nor trees.csv (has tree_id)');
+  }
+  updateTimeline();
+  updateNotes();
+  updateDropState();
+  S.dirty = true;
+}
+
+function describe(name) {
+  var parts = [];
+  if (S.stands) parts.push('stands.csv: ' + S.stands.size + ' stands, years ' + S.standYears.join(', '));
+  if (S.trees) parts.push('trees.csv: ' + S.trees.n.toLocaleString() + ' tree rows, ' + S.idx.sidList.length + ' stands, years ' + S.idx.years.join(', ') + (S.trees.hasRL ? ', rel_light present' : ', rel_light empty'));
+  return 'Loaded ' + name + '.  ' + parts.join('  |  ');
+}
+
+async function handleFiles(fileList) {
+  var files = Array.from(fileList || []);
+  for (var j = 0; j < files.length; j++) {
+    try {
+      await loadText(files[j].name, await files[j].text());
+    } catch (err) {
+      setStatus(String(err && err.message ? err.message : err), true);
+    }
+  }
+}
+
+// Built-in data: data/ is packed by tools/viewer/pack_data.py from the 200-year
+// run in sample/. stands.csv.gz is gzip of CSV; trees.fst.gz is gzip of the FST1
+// binary (format described at the top of pack_data.py). Both are decoded in the
+// browser into the CSV text that loadText already parses.
+async function gunzipFetch(url) {
+  var r = await fetch(url);
+  if (!r.ok) throw new Error(url + ' not found (HTTP ' + r.status + ')');
+  if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress gzip');
+  return new Response(r.body.pipeThrough(new DecompressionStream('gzip')));
+}
+
+function decodeFst(buf) {
+  var d = new Uint8Array(buf), i = 0;
+  function uv() { var n = 0, m = 1, b; do { b = d[i++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
+  if (String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'FST1') throw new Error('trees data is not FST1');
+  i = 4;
+  var nseg = uv(), ny = uv(), years = [], sps = [], k, j, streams = [];
+  for (k = 0; k < ny; k++) years.push(uv());
+  var nsp = uv();
+  for (k = 0; k < nsp; k++) { var L = uv(); sps.push(String.fromCharCode.apply(null, d.subarray(i, i + L))); i += L; }
+  for (k = 0; k < 12; k++) { var n = uv(); streams.push({ b: d.subarray(i, i + n), p: 0 }); i += n; }
+  function u8(s) { return s.b[s.p++]; }
+  function suv(s) { var n = 0, m = 1, b; do { b = s.b[s.p++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
+  function ssv(s) { var n = suv(s); return n % 2 ? -(n + 1) / 2 : n / 2; }
+  var st = streams[0], tids = streams[1], xd = streams[2], yd = streams[3], sp = streams[4],
+      start = streams[5], ln = streams[6], dbhd = streams[7], htd = streams[8], crd = streams[9],
+      cwd = streams[10], cwmiss = streams[11];
+  var lines = ['stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft,rel_light'];
+  var px = 0, py = 0;
+  for (k = 0; k < nseg; k++) {
+    var stand = u8(st), tid = suv(tids);
+    px += ssv(xd); py += ssv(yd);
+    var spc = sps[u8(sp)], s0 = u8(start), n2 = u8(ln);
+    var pd = 0, ph = 0, pc = 0, pw = 0;
+    var xs = (px / 100).toFixed(2), ys = (py / 100).toFixed(2);
+    for (j = 0; j < n2; j++) {
+      pd += ssv(dbhd); ph += ssv(htd); pc += ssv(crd);
+      var cw = '';
+      if (!u8(cwmiss)) { pw += ssv(cwd); cw = (pw / 100).toFixed(2); }
+      lines.push([stand, years[s0 + j], tid, spc, xs, ys, (pd / 1000).toFixed(3), (ph / 100).toFixed(2),
+                  (pc / 100).toFixed(2), cw, ''].join(','));
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+// Show which commit the built-in data came from, with a link to it on GitHub.
+function setDataSource(manifest) {
+  var sha = manifest.source_commit;
+  var repo = manifest.repo || 'TheBengineer/ForestSim';
+  el.dataSrc.textContent = 'Built-in data: 200-year run, from commit ' + sha.slice(0, 7) + ' · ';
+  var a = document.createElement('a');
+  a.href = 'https://github.com/' + repo + '/commit/' + sha;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = 'view commit';
+  el.dataSrc.appendChild(a);
+}
+
+// window.FS_BUILTIN is set by tools/viewer/build_single.py: the data is inlined as
+// data: URLs, so the page needs no other files. Without it (running the template
+// directly), the data is read from data/.
+async function loadSample() {
+  try {
+    var built = window.FS_BUILTIN;
+    var manifest = built ? built.manifest : await (await fetch('data/manifest.json')).json();
+    var stands = await (await gunzipFetch(built ? built.stands : 'data/stands.csv.gz')).text();
+    var treesBuf = await (await gunzipFetch(built ? built.trees : 'data/trees.fst.gz')).arrayBuffer();
+    await loadText('stands.csv', stands);
+    await loadText('trees.csv', decodeFst(treesBuf));
+    setDataSource(manifest);
+  } catch (err) {
+    setStatus('Built-in data failed to load (' + (err && err.message ? err.message : err) + '). Dropping or picking CSV files works in any case.', true);
+  }
+}
+
+// ---- tree mesh and scene update -------------------------------------------
+function buildTreeMesh() {
+  if (!renderer) return;
+  buildProtoMeshes();
+  [S.mesh, S.sphere].forEach(function (m) {
+    if (!m) return;
+    scene.remove(m);
+    m.geometry.dispose();
+  });
+  S.mesh = null; S.sphere = null;
+  if (!S.idx || S.idx.slots === 0) return;
+  // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
+  var mat = S.real ? S.foliage.real : S.foliage.flat;
+  var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), mat, S.idx.slots);
+  var sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), mat, S.idx.slots);
+  [cone, sph].forEach(function (m) {
+    m.count = 0; m.frustumCulled = false; m.visible = !S.real;
+    m.castShadow = !!S.real; m.receiveShadow = !!S.real;
+    scene.add(m);
+  });
+  S.mesh = cone; S.sphere = sph;
+}
+
+function bracket(Y, t) {
+  var n = Y.length;
+  if (n === 0) return [0, 0, 0];
+  if (t <= Y[0]) return [0, 0, 0];
+  if (t >= Y[n - 1]) return [n - 1, n - 1, 0];
+  var k = 0;
+  while (k < n - 2 && Y[k + 1] <= t) k++;
+  return [k, k + 1, (t - Y[k]) / ((Y[k + 1] - Y[k]) || 1)];
+}
+
+function lerpNaN(a, b, f) {
+  if (isNaN(a)) return b;
+  if (isNaN(b)) return a;
+  return a + (b - a) * f;
+}
+
+function rampColor(v, out) {
+  var x = Math.min(1, Math.max(0, v)) * (RAMP.length - 1);
+  var i = Math.min(RAMP.length - 2, Math.floor(x));
+  return out.copy(RAMP[i]).lerp(RAMP[i + 1], x - i);
+}
+
+function renderTrees(t, snap) {
+  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere;
+  if (!mesh || !sph || !T || !I) return 0;
+  var nCone = 0, nSph = 0;
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { p.n = 0; });
+  var br = bracket(I.years, t), k0 = br[0], k1 = br[1], f = br[2];
+  var slots = I.slots, rowOf = I.rowOf;
+  var n0 = k0 * slots, n1 = k1 * slots;
+  var colourByRL = el.colorBy.value === 'rel_light' && T.hasRL;
+  var colArr = el.colorBy.value === 'fall' ? T.fallColor : (el.colorBy.value === 'summer' ? T.summerColor : T.spColor);
+  // before the first logged tree year there are no trees to draw (e.g. a pasture at year 0)
+  var nSlots = t < I.years[0] ? 0 : slots;
+  for (var s = 0; s < nSlots; s++) {
+    var r0 = rowOf[n0 + s], r1 = rowOf[n1 + s];
+    if (r0 < 0 && r1 < 0) continue;  // tree not logged at either bracketing year
+    var x, y, ht, cr, cw, rl, sp;
+    if (!snap && r0 >= 0 && r1 >= 0) {
+      // interpolate between logged years (display choice)
+      x = lerpNaN(T.x[r0], T.x[r1], f);
+      y = lerpNaN(T.y[r0], T.y[r1], f);
+      ht = lerpNaN(T.ht[r0], T.ht[r1], f);
+      cr = lerpNaN(T.cr[r0], T.cr[r1], f);
+      cw = lerpNaN(T.cw[r0], T.cw[r1], f);
+      rl = lerpNaN(T.rl[r0], T.rl[r1], f);
+      sp = T.sp[r0];
+    } else {
+      // one logged state only: the nearer one when snapping, otherwise whichever is present.
+      // A tree first logged at the next year (a seedling) is not drawn until that year.
+      if (!snap && r0 < 0 && k0 !== k1) continue;
+      var r =(snap && r1 >= 0 && (f >= 0.5 || r0 < 0)) ? r1 : (r0 >= 0 ? r0 : r1);
+      x = T.x[r]; y = T.y[r]; ht = T.ht[r]; cr = T.cr[r]; cw = T.cw[r]; rl = T.rl[r]; sp = T.sp[r];
+    }
+    if (isNaN(ht) || isNaN(x) || isNaN(y)) continue;
+    var radius = isNaN(cw) ? 0.15 * ht : cw / 2;
+    var crown = isNaN(cr) ? 0.4 : cr / 100;
+    var base = ht * (1 - crown);
+    var h = ht - base;
+    if (S.protoMeshes) {
+      // realistic: one L-system prototype per tree, scaled to height and crown width, random yaw
+      var pm = S.protoMeshes[T.deciduous[sp] ? (s % 2) : 2];
+      var sxz = radius / pm.Rn;
+      _p.set(x, 0, y);
+      _q.setFromAxisAngle(UP_AXIS, ((s * 0.618034) % 1) * Math.PI * 2);
+      _s.set(sxz, ht, sxz);
+      _m.compose(_p, _q, _s);
+      pm.bark.setMatrixAt(pm.n, _m);
+      pm.leaf.setMatrixAt(pm.n, _m);
+      pm.leaf.setColorAt(pm.n, colArr[sp]);
+      pm.n++;
+      continue;
+    }
+    _p.set(x, base + h / 2, y);
+    var target, n;
+    if (T.deciduous[sp]) {
+      // oblate spheroid: horizontal radius = crown radius, vertical semi-axis = half the crown depth
+      _s.set(radius, h / 2, radius);
+      target = sph; n = nSph++;
+    } else {
+      _s.set(radius, h, radius);
+      target = mesh; n = nCone++;
+    }
+    _m.compose(_p, _q, _s);
+    target.setMatrixAt(n, _m);
+    if (colourByRL) {
+      if (isNaN(rl)) _c.copy(GREY_COL); else rampColor(rl, _c);
+    } else {
+      _c.copy(colArr[sp]);
+    }
+    target.setColorAt(n, _c);
+  }
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) {
+    p.bark.count = p.n; p.leaf.count = p.n;
+    p.bark.instanceMatrix.needsUpdate = true;
+    p.leaf.instanceMatrix.needsUpdate = true;
+    if (p.leaf.instanceColor) p.leaf.instanceColor.needsUpdate = true;
+  });
+  [mesh, sph].forEach(function (m, j) {
+    m.count = j === 0 ? nCone : nSph;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  });
+  return nCone + nSph;
+}
+
+// ---- legend, notes, timeline ----------------------------------------------
+function buildLegend() {
+  var T = S.trees;
+  el.colorBy.querySelector('option[value="rel_light"]').disabled = !(T && T.hasRL);
+  if (!T) { el.legend.innerHTML = ''; return; }
+  var parts = [];
+  if (el.colorBy.value === 'rel_light' && T.hasRL) {
+    parts.push('<span><b>rel_light</b> (placeholder light model):</span><span>0</span><span class="ramp"></span><span>1</span><span class="muted">grey = no value</span>');
+  } else {
+    var mode = el.colorBy.value;
+    if (mode !== 'summer' && mode !== 'fall') el.colorBy.value = 'species';
+    var arr = mode === 'fall' ? T.fallColor : (mode === 'summer' ? T.summerColor : null);
+    T.spCodes.forEach(function (code, k) {
+      var sp = SPECIES[code];
+      var col = arr ? '#' + arr[k].getHexString() : (sp ? sp[1] : GREY);
+      parts.push('<span><span class="sw" style="background:' + col + '"></span>' + (sp ? sp[0] : code) + ' (' + code + ')</span>');
+    });
+    if (arr) parts.push('<span class="muted">illustrative foliage palette, not measured colours</span>');
+  }
+  if (!T.hasRL) parts.push('<span class="muted">rel_light is empty in this file, so colour-by rel_light is off.</span>');
+  if (!T.hasCW) parts.push('<span class="muted">crown_width_ft is empty: fallback radius used.</span>');
+  el.legend.innerHTML = parts.join(' ');
+}
+
+function updateNotes() {
+  if (S.stands) {
+    var sis = [];
+    S.stands.forEach(function (rows) { rows.forEach(function (r) { if (!isNaN(r.si)) sis.push(r.si); }); });
+    el.siNote.textContent = sis.length ? 'In this file site index runs from ' + Math.min.apply(null, sis) + ' to ' + Math.max.apply(null, sis) + ' ft (placeholder, not a site survey).' : 'site_index is empty in this file.';
+    var falling = false, constant = true;
+    S.stands.forEach(function (rows) {
+      if (rows.length > 1) {
+        var a = rows[0].tpa, b = rows[rows.length - 1].tpa;
+        if (b < a * 0.98) falling = true;
+        if (Math.abs(b - a) > 0.5) constant = false;
+      }
+    });
+    el.mortNote.textContent = falling
+      ? 'In this file trees per acre fall between logged years, so mortality was on for this run (placeholder model, see docs).'
+      : (constant ? 'In this file trees per acre stay constant across logged years, as expected with mortality off.' : 'In this file trees per acre change, but not all of them fall.');
+  } else {
+    el.siNote.textContent = 'Load stands.csv to see the range in this run.';
+    el.mortNote.textContent = 'Load stands.csv to check whether trees per acre fall in this run.';
+  }
+}
+
+function timeline() {
+  // union of stand and tree years, so a pasture start at year 0 (no trees logged yet) is reachable
+  if (S.idx && S.standYears.length) {
+    return Array.from(new Set(S.idx.years.concat(S.standYears))).sort(function (a, b) { return a - b; });
+  }
+  return S.idx ? S.idx.years : S.standYears;
+}
+
+function updateTimeline() {
+  var Y = timeline();
+  var hasTime = !!(Y && Y.length);
+  el.play.disabled = !(hasTime && S.trees);
+  el.year.disabled = !hasTime;
+  if (hasTime) {
+    el.year.min = Y[0];
+    el.year.max = Y[Y.length - 1];
+    if (S.t < Y[0] || S.t > Y[Y.length - 1]) S.t = Y[0];
+    el.year.value = S.t;
+  }
+  el.overview.disabled = !S.bounds;
+}
+
+function updateYearLabel(t) {
+  var Y = timeline();
+  if (!Y || !Y.length) { el.yearLabel.textContent = 'no years loaded'; return; }
+  var br = bracket(Y, t);
+  var txt = 'Year ' + t.toFixed(1);
+  if (S.trees && !el.snap.checked && br[0] !== br[1] && br[2] > 0) {
+    txt += '  · interpolated between logged years ' + Y[br[0]] + ' and ' + Y[br[1]];
+  } else if (S.trees && Math.abs(t - Y[br[0]]) < 1e-6) {
+    txt += '  · logged year';
+  } else if (S.trees) {
+    txt += '  · nearest logged state ' + Y[br[2] >= 0.5 ? br[1] : br[0]];
+  }
+  el.yearLabel.textContent = txt;
+}
+
+// ---- charts (plain canvas, no library) -------------------------------------
+function niceStep(range, target) {
+  var raw = range / target;
+  var p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  var f = raw / p;
+  var nf = f < 1.5 ? 1 : (f < 3 ? 2 : (f < 7 ? 5 : 10));
+  return nf * p;
+}
+function ticks(lo, hi, n) {
+  var step = niceStep(hi - lo || 1, n);
+  var out = [];
+  for (var v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+function fmt(v) {
+  if (!isFinite(v)) return '–';
+  if (Number.isInteger(v)) return String(v);
+  var a = Math.abs(v);
+  return a >= 100 ? v.toFixed(0) : (a >= 10 ? v.toFixed(1) : v.toFixed(2));
+}
+function prep(cv) {
+  var dpr = window.devicePixelRatio || 1;
+  var w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return null;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  }
+  var ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = '11px system-ui, sans-serif';
+  return { ctx: ctx, w: w, h: h };
+}
+function interpAt(pts, t) {
+  if (!pts.length) return NaN;
+  if (t <= pts[0][0]) return pts[0][1];
+  for (var i = 0; i < pts.length - 1; i++) {
+    var a = pts[i], b = pts[i + 1];
+    if (t <= b[0]) return a[1] + (b[1] - a[1]) * (t - a[0]) / ((b[0] - a[0]) || 1);
+  }
+  return pts[pts.length - 1][1];
+}
+
+function drawLine(cv, o, t) {
+  var g = prep(cv); if (!g) return;
+  var ctx = g.ctx, w = g.w, h = g.h;
+  var m = { l: 52, r: 14, t: 12, b: 30 };
+  var pw = w - m.l - m.r, ph = h - m.t - m.b;
+  function X(x) { return m.l + (x - o.xMin) / ((o.xMax - o.xMin) || 1) * pw; }
+  function Y(y) { return m.t + ph - (y - o.yMin) / ((o.yMax - o.yMin) || 1) * ph; }
+
+  ticks(o.yMin, o.yMax, 4).forEach(function (v) {
+    ctx.strokeStyle = '#e3e6df'; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(m.l + pw, Y(v)); ctx.stroke();
+    ctx.fillStyle = '#5b6257'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(fmt(v), m.l - 6, Y(v));
+  });
+  ticks(o.xMin, o.xMax, 6).forEach(function (v) {
+    ctx.fillStyle = '#5b6257'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(fmt(v), X(v), m.t + ph + 5);
+  });
+  ctx.strokeStyle = '#8a9185'; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(m.l, m.t); ctx.lineTo(m.l, m.t + ph); ctx.lineTo(m.l + pw, m.t + ph); ctx.stroke();
+
+  (o.hLines || []).forEach(function (hl) {
+    ctx.strokeStyle = hl.color; ctx.setLineDash([5, 4]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(m.l, Y(hl.y)); ctx.lineTo(m.l + pw, Y(hl.y)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = hl.color; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillText(hl.label, m.l + pw - 2, Y(hl.y) - 2);
+  });
+
+  o.series.forEach(function (s) {
+    if (!s.pts.length) return;
+    ctx.strokeStyle = s.color; ctx.lineWidth = 2; ctx.setLineDash([]);
+    ctx.beginPath();
+    s.pts.forEach(function (p, i) { if (i) ctx.lineTo(X(p[0]), Y(p[1])); else ctx.moveTo(X(p[0]), Y(p[1])); });
+    ctx.stroke();
+    ctx.fillStyle = s.color;
+    s.pts.forEach(function (p) { ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 3, 0, Math.PI * 2); ctx.fill(); });
+  });
+
+  if (t >= o.xMin && t <= o.xMax) {
+    ctx.strokeStyle = '#333'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+    ctx.beginPath(); ctx.moveTo(X(t), m.t); ctx.lineTo(X(t), m.t + ph); ctx.stroke();
+    ctx.setLineDash([]);
+    o.series.forEach(function (s) {
+      var v = interpAt(s.pts, t);
+      if (!isFinite(v)) return;
+      ctx.strokeStyle = s.color; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(X(t), Y(v), 6, 0, Math.PI * 2); ctx.stroke();
+    });
+  }
+  ctx.fillStyle = '#5b6257'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillText('year', m.l + pw / 2, h - 1);
+}
+
+function drawStocking(cv, rows, t) {
+  var g = prep(cv); if (!g) return;
+  var ctx = g.ctx, w = g.w, h = g.h;
+  var m = { l: 56, r: 18, t: 14, b: 40 };
+  var pw = w - m.l - m.r, ph = h - m.t - m.b;
+  var maxX = 0, maxY = 0;
+  rows.forEach(function (r) { maxX = Math.max(maxX, r.tpa); maxY = Math.max(maxY, r.ba); });
+  var xMax = Math.max(1000, Math.ceil(maxX * 1.05 / 100) * 100);
+  var yMax = Math.max(130, Math.ceil(maxY * 1.08 / 10) * 10);
+  function X(x) { return m.l + x / xMax * pw; }
+  function Y(y) { return m.t + ph - y / yMax * ph; }
+
+  ticks(0, yMax, 6).forEach(function (v) {
+    ctx.strokeStyle = '#e3e6df'; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(m.l, Y(v)); ctx.lineTo(m.l + pw, Y(v)); ctx.stroke();
+    ctx.fillStyle = '#5b6257'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(fmt(v), m.l - 6, Y(v));
+  });
+  ticks(0, xMax, 8).forEach(function (v) {
+    ctx.fillStyle = '#5b6257'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(fmt(v), X(v), m.t + ph + 5);
+  });
+  ctx.strokeStyle = '#8a9185'; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(m.l, m.t); ctx.lineTo(m.l, m.t + ph); ctx.lineTo(m.l + pw, m.t + ph); ctx.stroke();
+  ctx.fillStyle = '#5b6257'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillText('trees per acre', m.l + pw / 2, h - 1);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+  ctx.fillText('basal area, ft²/ac', m.l + 4, m.t + 2);
+
+  STOCK_LINES.forEach(function (L) {
+    var slope = (L.b - L.a) / L.x1;
+    function yAt(x) { return L.a + slope * x; }
+    var xEnd = Math.min(L.x1, xMax);
+    ctx.strokeStyle = L.color; ctx.lineWidth = 2; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(X(0), Y(yAt(0))); ctx.lineTo(X(xEnd), Y(yAt(xEnd))); ctx.stroke();
+    if (L.x1 < xMax) {
+      ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(X(L.x1), Y(yAt(L.x1))); ctx.lineTo(X(xMax), Y(yAt(xMax))); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = L.color; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+    ctx.fillText(L.name, X(L.x1) - 4, Y(yAt(L.x1)) - 3);
+  });
+
+  var pts = rows.map(function (r) { return [r.tpa, r.ba, r.yr]; });
+  ctx.strokeStyle = '#1f2a1d'; ctx.lineWidth = 1.5; ctx.setLineDash([]);
+  ctx.beginPath();
+  pts.forEach(function (p, i) { if (i) ctx.lineTo(X(p[0]), Y(p[1])); else ctx.moveTo(X(p[0]), Y(p[1])); });
+  ctx.stroke();
+  pts.forEach(function (p) {
+    ctx.fillStyle = '#1f2a1d'; ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.fillText(String(p[2]), X(p[0]) + 5, Y(p[1]) - 3);
+  });
+  var tpaT = interpAt(rows.map(function (r) { return [r.yr, r.tpa]; }), t);
+  var baT = interpAt(rows.map(function (r) { return [r.yr, r.ba]; }), t);
+  if (isFinite(tpaT) && isFinite(baT)) {
+    ctx.strokeStyle = '#d14b16'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(X(tpaT), Y(baT), 7, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+// ---- stand time series -----------------------------------------------------
+function fillStandSelect() {
+  var ids = S.stands ? Array.from(S.stands.keys()).sort(function (a, b) { return a - b; }) : [];
+  var prev = el.stand.value;
+  el.stand.innerHTML = '';
+  ids.forEach(function (id) {
+    var o = document.createElement('option');
+    o.value = id; o.textContent = 'stand ' + id;
+    el.stand.appendChild(o);
+  });
+  if (ids.length) el.stand.value = (prev !== '' && ids.indexOf(+prev) >= 0) ? prev : String(ids[0]);
+  el.stand.disabled = !ids.length;
+  if (ids.length) S.selected = +el.stand.value;
+}
+
+function drawCharts(t) {
+  var rows = S.stands && S.stands.get(+el.stand.value);
+  if (!rows || !rows.length) {
+    el.standInfo.textContent = S.stands ? 'No stand selected.' : 'Load stands.csv for the time series.';
+    ['cBA', 'cTPA', 'cQMD', 'cSAW', 'cStock'].forEach(function (k) { prep(el[k]); });
+    return;
+  }
+  var r0 = rows[0];
+  el.standInfo.textContent = 'stand ' + r0.id + ' · origin (' + fmt(r0.ox) + ', ' + fmt(r0.oy) + ') ft · ba_target ' + fmt(r0.bt) + ' ft²/ac · site index ' + fmt(r0.si) + ' ft (placeholder)';
+  var lastYear = rows[rows.length - 1].yr;
+  function series(key) { return rows.map(function (r) { return [r.yr, r[key]]; }).filter(function (p) { return isFinite(p[1]); }); }
+  function lineOpt(key, color, extra) {
+    var pts = series(key);
+    var hi = Math.max.apply(null, pts.map(function (p) { return p[1]; }).concat([0]));
+    var o = { xMin: 0, xMax: Math.max(lastYear, 1), yMin: 0, yMax: Math.max(hi * 1.1, 1), series: [{ pts: pts, color: color }], hLines: [] };
+    if (extra) extra(o);
+    return o;
+  }
+  function cap(id, label, key) {
+    el[id].innerHTML = label + ' <span>· year ' + t.toFixed(1) + ': ' + fmt(interpAt(series(key), t)) + ' (interpolated)</span>';
+  }
+  cap('capBA', 'Basal area, ft²/ac', 'ba');
+  cap('capTPA', 'Trees per acre', 'tpa');
+  cap('capQMD', 'Quadratic mean DBH, in', 'qmd');
+  cap('capSAW', 'Sawtimber basal area, ft²/ac (&gt; 10.5 in)', 'saw');
+
+  drawLine(el.cBA, lineOpt('ba', '#2b6cb0', function (o) {
+    o.hLines.push({ y: r0.bt, color: '#888', label: 'ba_target ' + fmt(r0.bt) });
+    o.yMax = Math.max(o.yMax, r0.bt * 1.1);
+  }), t);
+  drawLine(el.cTPA, lineOpt('tpa', '#2f855a'), t);
+  drawLine(el.cQMD, lineOpt('qmd', '#9c4221'), t);
+  drawLine(el.cSAW, lineOpt('saw', '#6b46c1'), t);
+  drawStocking(el.cStock, rows, t);
+}
+
+// ---- playback and render loop ----------------------------------------------
+function setT(t) {
+  S.t = t;
+  el.year.value = t;
+  S.dirty = true;
+}
+
+function draw() {
+  var t = S.t;
+  if (renderer) {
+    applyCamera();
+    renderTrees(t, el.snap.checked);
+    renderer.render(scene, camera);
+  }
+  updateYearLabel(t);
+  drawCharts(t);
+}
+
+function frame(ts) {
+  var Y = timeline();
+  if (S.playing && Y && Y.length) {
+    var dt = S.lastTs ? (ts - S.lastTs) / 1000 : 0;
+    var t = S.t + dt * (+el.speed.value);
+    if (t > Y[Y.length - 1]) t = Y[0];
+    setT(t);
+  }
+  S.lastTs = S.playing ? ts : 0;
+  if (S.dirty) { S.dirty = false; draw(); }
+  requestAnimationFrame(frame);
+}
+
+// ---- events ----------------------------------------------------------------
+el.year.addEventListener('input', function () {
+  S.playing = false; el.play.textContent = 'Play';
+  setT(+el.year.value);
+});
+el.play.addEventListener('click', function () {
+  var Y = timeline();
+  S.playing = !S.playing;
+  el.play.textContent = S.playing ? 'Pause' : 'Play';
+  if (S.playing && Y && S.t >= Y[Y.length - 1]) setT(Y[0]);
+});
+el.snap.addEventListener('change', function () { S.dirty = true; });
+el.colorBy.addEventListener('change', function () { buildLegend(); S.dirty = true; });
+el.overview.addEventListener('click', overview);
+el.stand.addEventListener('change', function () { S.selected = +el.stand.value; refreshHighlight(); S.dirty = true; });
+el.pick.addEventListener('click', function () { el.files.click(); });
+el.files.addEventListener('change', function () { handleFiles(el.files.files); el.files.value = ''; });
+el.sample.addEventListener('click', loadSample);
+el.replace.addEventListener('click', function () { el.drop.classList.remove('compact'); });
+el.hidePh.addEventListener('click', function () { el.ph.hidden = true; el.showPh.hidden = false; });
+el.showPh.addEventListener('click', function () { el.ph.hidden = false; el.showPh.hidden = true; });
+window.addEventListener('resize', resizeScene);
+
+window.addEventListener('dragenter', function (e) { e.preventDefault(); document.body.classList.add('dragging'); });
+window.addEventListener('dragover', function (e) {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  document.body.classList.add('dragging');
+});
+window.addEventListener('dragleave', function (e) { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+window.addEventListener('drop', function (e) {
+  e.preventDefault();
+  document.body.classList.remove('dragging');
+  handleFiles(e.dataTransfer ? e.dataTransfer.files : []);
+});
+
+// orbit, zoom and pick on the scene
+var drag = null;
+el.scene.addEventListener('pointerdown', function (e) {
+  drag = { x: e.clientX, y: e.clientY, moved: 0 };
+  el.scene.setPointerCapture(e.pointerId);
+  el.scene.style.cursor = 'grabbing';
+});
+el.scene.addEventListener('pointermove', function (e) {
+  if (!drag) return;
+  var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  drag.moved += Math.abs(dx) + Math.abs(dy);
+  S.cam.theta -= dx * 0.006;
+  S.cam.phi = Math.min(1.5, Math.max(0.08, S.cam.phi - dy * 0.006));
+  S.dirty = true;
+});
+function pickStand(e) {
+  if (!renderer || !S.planes.length) return null;
+  var rect = el.scene.getBoundingClientRect();
+  var ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  var hits = raycaster.intersectObjects(S.planes, false);
+  return hits.length ? hits[0].object.userData.stand : null;
+}
+el.scene.addEventListener('pointerup', function (e) {
+  if (drag && drag.moved < 5) {
+    var id = pickStand(e);
+    if (id !== null && S.stands && S.stands.has(id)) {
+      el.stand.value = String(id);
+      S.selected = id; refreshHighlight(); S.dirty = true;
+    }
+  }
+  drag = null;
+  el.scene.style.cursor = 'grab';
+});
+el.scene.addEventListener('dblclick', function (e) {
+  var id = pickStand(e);
+  if (id === null) return;
+  var o = standOrigin(id);
+  S.cam.target.set(o[0] + SIDE / 2, 0, o[1] + SIDE / 2);
+  S.cam.dist = 420;
+  S.dirty = true;
+});
+el.scene.addEventListener('wheel', function (e) {
+  e.preventDefault();
+  S.cam.dist = Math.min(300000, Math.max(60, S.cam.dist * Math.exp(e.deltaY * 0.001)));
+  S.dirty = true;
+}, { passive: false });
+
+// ---- start -----------------------------------------------------------------
+if (renderer) {
+  S.foliage = { flat: makeFoliageMat(false), real: makeFoliageMat(true) };
+  S.groundTex = makeGroundTex();
+  S.sky = makeSky();
+  S.fog = new THREE.Fog(0xdde9f0, 1, 1);
+}
+el.look.addEventListener('change', function () { setLook(el.look.value === 'real'); });
+resizeScene();
+updateNotes();
+updateTimeline();
+buildLegend();
+requestAnimationFrame(frame);
+// Standalone: show the built-in run on open. Picking or dropping files replaces it.
+loadSample();
+
+})();
+</script>
+</body>
+</html>

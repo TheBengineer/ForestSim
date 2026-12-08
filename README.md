@@ -16,14 +16,12 @@ Design and research stage. The simulation code is being written; no island scene
 batch CSV output (`docs/viewer/sample/`). It draws the trees of each stand in 3D with the vendored
 Three.js in `docs/viewer/vendor/`.
 
-To open it, serve the viewer folder over HTTP, since a `file://` page can't load the CSVs:
+**Live:** https://thebengineer.github.io/ForestSim/viewer/
 
-```bash
-cd docs/viewer
-python3 -m http.server 8000
-```
-
-Then open http://localhost:8000.
+The live page is one HTML file (`docs/viewer/index.html`, about 1.2 MB). It has Three.js and the
+200-year run built in, so it needs no other files and can also be opened directly from disk.
+It is generated: edit `tools/viewer/app.html`, then run `python3 tools/viewer/pack_data.py`
+(the data, from `docs/viewer/sample/`) and `python3 tools/viewer/build_single.py`.
 
 ## Documents
 

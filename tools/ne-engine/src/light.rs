@@ -181,11 +181,43 @@ pub fn relative_light(trees: &[Tree], mode: LightMode, wrap: Option<f64>) -> Vec
 fn relative_light_flat(trees: &[Tree], wrap: Option<f64>) -> Vec<CrownLight> {
     let g: Vec<(f64, f64, f64, f64, f64)> = trees.iter().map(|t| geom(t, wrap)).collect();
     let mut out = Vec::with_capacity(trees.len());
+    // Crowns only overlap when their centres are closer than the sum of their radii, which is
+    // at most twice the largest radius. A grid of that cell size finds every neighbour in the
+    // 3 x 3 cells around a tree, so the search is near-linear. A wrapped (torus) run keeps the
+    // full search, since its neighbours can lie across the edge.
+    let max_r = g.iter().map(|x| x.3).fold(0.0f64, f64::max);
+    let cell = (2.0 * max_r).max(1e-6);
+    let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    if wrap.is_none() {
+        for (j, gj) in g.iter().enumerate() {
+            let key = ((gj.0 / cell).floor() as i64, (gj.1 / cell).floor() as i64);
+            grid.entry(key).or_default().push(j);
+        }
+    }
+    let all: Vec<usize> = (0..trees.len()).collect();
     for (i, t) in trees.iter().enumerate() {
         let (xi, yi, _hi, ri, mid_i) = g[i];
         let mut s_on = 0.0f64;
         let mut s_off = 0.0f64;
-        for (j, tj) in trees.iter().enumerate() {
+        let owned: Vec<usize>;
+        let candidates: &[usize] = if wrap.is_none() {
+            let cx = (xi / cell).floor() as i64;
+            let cy = (yi / cell).floor() as i64;
+            let mut v = Vec::new();
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    if let Some(list) = grid.get(&(cx + dx, cy + dy)) {
+                        v.extend_from_slice(list);
+                    }
+                }
+            }
+            owned = v;
+            &owned
+        } else {
+            &all
+        };
+        for &j in candidates {
+            let tj = &trees[j];
             if j == i {
                 continue;
             }

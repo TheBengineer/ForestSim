@@ -26,6 +26,8 @@ pub struct Options {
     pub light: LightMode,
     /// Torus wrap at the block edges (for light distances).
     pub wrap: bool,
+    /// Shade-driven vigor, decline and death (see `vigor_cycle`). Replaces `densdep` and `mortality`.
+    pub vigor: bool,
     /// Seed for mortality and placement draws; the batch runner passes the stand id.
     pub seed: u64,
 }
@@ -39,6 +41,7 @@ impl Default for Options {
             origin: (0.0, 0.0),
             light: LightMode::Off,
             wrap: false,
+            vigor: false,
             seed: 0,
         }
     }
@@ -115,7 +118,7 @@ pub fn seed_shares(trees: &[Tree]) -> [f64; 8] {
 /// Add seedlings for one cycle of `years`. Expected counts per species (seed rain * years *
 /// block acres * seed share * germination * survival), rounded to whole trees. New ids continue
 /// from the largest id in the stand, so ids stay unique within a stand (dead ids are not reused).
-pub fn establish_cycle(trees: &mut Vec<Tree>, years: u32, origin: (f64, f64), rng: &mut Rng) {
+pub fn establish_cycle(trees: &mut Vec<Tree>, years: u32, origin: (f64, f64), rng: &mut Rng, year0: u32) {
     let g = germination_fraction(floor_light(trees));
     let shares = seed_shares(trees);
     let stand_ba = stand_ba_per_acre(trees);
@@ -134,6 +137,8 @@ pub fn establish_cycle(trees: &mut Vec<Tree>, years: u32, origin: (f64, f64), rn
             let cr = crown_ratio_pct(s, SEEDLING_DBH_IN, stand_ba)
                 .map(|c| c.clamp(10.0, 100.0));
             let fcw = cr.and_then(|c| crown_width_ft(s, SEEDLING_DBH_IN, c, HOPKINS_INDEX));
+            // a seedling stands from a year within the cycle, so the log shows it from then on
+            let born = (year0 + 1 + (rng.unit() * years as f64) as u32).min(year0 + years);
             trees.push(Tree {
                 id: next_id,
                 species: s,
@@ -143,6 +148,8 @@ pub fn establish_cycle(trees: &mut Vec<Tree>, years: u32, origin: (f64, f64), rn
                 fcw,
                 x,
                 y,
+                vigor: 1.0,
+                born,
             });
             next_id += 1;
         }
@@ -296,12 +303,12 @@ pub fn summary(trees: &[Tree], year: u32) -> Summary {
 
 /// Run `years` in cycles of `CYCLE_YEARS`, returning a summary at year 0 and each cycle end.
 pub fn run(trees: &mut Vec<Tree>, si: f64, years: u32) -> Vec<Summary> {
-    run_with_callback(trees, si, years, |_, _, _| {})
+    run_with_callback(trees, si, years, |_, _, _, _| {})
 }
 
 /// As `run`, and calls `on_cycle(year, trees)` at year 0 and at the end of every cycle, so a
 /// caller can log tree state. Tree state is the cycle-end state; growth is not interpolated.
-pub fn run_with_callback<F: FnMut(u32, &[Tree], &[CrownLight])>(
+pub fn run_with_callback<F: FnMut(u32, &[Tree], &[CrownLight], &[Snag])>(
     trees: &mut Vec<Tree>,
     si: f64,
     years: u32,
@@ -313,7 +320,7 @@ pub fn run_with_callback<F: FnMut(u32, &[Tree], &[CrownLight])>(
 /// Full run: each cycle, light (if on) at cycle start scales diameter growth; growth; then
 /// mortality (if on). Calls `on_cycle(year, trees, light)` at year 0 and each cycle end, with light
 /// recomputed at that state (empty when the light layer is off).
-pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight])>(
+pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight], &[Snag])>(
     trees: &mut Vec<Tree>,
     si: f64,
     years: u32,
@@ -323,7 +330,8 @@ pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight])>(
     let mut rows = vec![summary(trees, 0)];
     let wrap_len = if opts.wrap { Some(block_side_ft() * 0.3048) } else { None };
     let light_now = |t: &[Tree]| relative_light(t, opts.light, wrap_len);
-    on_cycle(0, trees, &light_now(trees));
+    let mut snags: Vec<Snag> = Vec::new();
+    on_cycle(0, trees, &light_now(trees), &snags);
     let mut rng = Rng::new(opts.seed ^ 0x5DEE_CE66_D1CE_4E5B);
     let mut y = 0;
     while y < years {
@@ -341,17 +349,79 @@ pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight])>(
             )
         };
         cycle_growth(trees, si, step, mult.as_deref());
-        if opts.densdep {
+        if opts.vigor {
+            vigor_cycle(trees, &mut snags, &lights, step, y + step, &mut rng);
+        } else if opts.densdep {
             density_mortality_cycle(trees, step, &mut rng);
         } else if opts.mortality {
             mortality_cycle(trees, step, &mut rng);
         }
         if opts.establish {
-            establish_cycle(trees, step, opts.origin, &mut rng);
+            establish_cycle(trees, step, opts.origin, &mut rng, y);
         }
         y += step;
         rows.push(summary(trees, y));
-        on_cycle(y, trees, &light_now(trees));
+        on_cycle(y, trees, &light_now(trees), &snags);
     }
     rows
+}
+
+/// A standing dead tree. It has no crown; `died` is the cycle-end year it was found dead.
+#[derive(Clone, Debug)]
+pub struct Snag {
+    pub tree: Tree,
+    pub died: u32,
+}
+
+/// One cycle of shade-driven vigor, decline and death, ending at `year`. `lights` are the
+/// cycle-start light values, aligned with `trees` (empty or missing means full light).
+///
+/// Vigor moves with growth light: it rises above VIGOR_L_CRIT and falls below it. A tree below
+/// VIGOR_CROWN_LIMIT loses crown ratio, and crown width follows. Below VIGOR_DECLINE, disease
+/// kills at a rate that rises as vigor falls; any tree can die outright. Dead trees leave the
+/// live list and stand as snags for one cycle, then fall. Nothing is removed in one step.
+pub fn vigor_cycle(
+    trees: &mut Vec<Tree>,
+    snags: &mut Vec<Snag>,
+    lights: &[CrownLight],
+    years: u32,
+    year: u32,
+    rng: &mut Rng,
+) {
+    let yrs = years as f64;
+    let mut dead = vec![false; trees.len()];
+    for (i, t) in trees.iter_mut().enumerate() {
+        let light = lights.get(i).map_or(1.0, |c| c.growth);
+        t.vigor = (t.vigor + VIGOR_GAIN_PER_YEAR * (light - VIGOR_L_CRIT) * yrs).clamp(0.0, 1.0);
+        if t.vigor < VIGOR_CROWN_LIMIT {
+            if let Some(cr) = t.cr {
+                let loss = CR_LOSS_PER_YEAR * yrs * (VIGOR_CROWN_LIMIT - t.vigor) / VIGOR_CROWN_LIMIT;
+                let new = (cr - loss).max(CR_MIN_PCT);
+                t.cr = Some(new);
+                t.fcw = crown_width_ft(t.species, t.dbh, new, HOPKINS_INDEX);
+            }
+        }
+        let disease = if t.vigor < VIGOR_DECLINE {
+            DISEASE_RATE_PER_YEAR * (VIGOR_DECLINE - t.vigor) / VIGOR_DECLINE
+        } else {
+            0.0
+        };
+        let p_yr = (disease + BACKGROUND_OUTRIGHT_PER_YEAR).clamp(0.0, 1.0);
+        let p_cycle = 1.0 - (1.0 - p_yr).powi(years as i32);
+        dead[i] = t.vigor <= 0.0 || rng.unit() < p_cycle;
+    }
+    let mut keep = Vec::with_capacity(trees.len());
+    for (t, d) in trees.drain(..).zip(dead) {
+        if d {
+            let mut tree = t;
+            tree.cr = None;
+            tree.fcw = None;
+            snags.push(Snag { tree, died: year });
+        } else {
+            keep.push(t);
+        }
+    }
+    *trees = keep;
+    // a snag stands for the cycle after it died, then falls (the log is at cycle ends)
+    snags.retain(|s| year.saturating_sub(s.died) < CYCLE_YEARS);
 }

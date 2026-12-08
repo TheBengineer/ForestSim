@@ -12,7 +12,7 @@ use ne_engine::Tree;
 fn uniform_stand(n_per_acre: f64, dbh: f64) -> Vec<Tree> {
     let n = (n_per_acre * ACRES).round() as usize;
     (0..n)
-        .map(|id| Tree { id, species: 0, dbh, height: 30.0, cr: None, fcw: None, x: 0.0, y: 0.0 })
+        .map(|id| Tree { id, species: 0, dbh, height: 30.0, cr: None, fcw: None, x: 0.0, y: 0.0, vigor: 1.0, born: 0 })
         .collect()
 }
 
@@ -70,7 +70,7 @@ fn floor_light_is_full_sun_with_no_trees_and_drops_with_cover() {
 fn pasture_fills_with_seedlings_and_ids_stay_unique() {
     let opts = Options { establish: true, densdep: true, ..Options::default() };
     let mut trees: Vec<Tree> = Vec::new();
-    let rows = run_full(&mut trees, SITE_INDEX_BASE, 60, opts, |_, _, _| {});
+    let rows = run_full(&mut trees, SITE_INDEX_BASE, 60, opts, |_, _, _, _| {});
     assert!(!trees.is_empty(), "pasture should be colonised in 60 years");
     assert!(rows.iter().all(|r| r.tpa.is_finite() && r.ba.is_finite() && r.mean_ht.is_finite()));
     assert_eq!(rows[0].tpa, 0.0);
@@ -89,7 +89,7 @@ fn establishment_adds_trees_to_an_existing_stand_with_unique_ids() {
     let max0 = base.iter().map(|t| t.id).max().unwrap();
     let mut trees = base;
     let opts = Options { establish: true, ..Options::default() };
-    run_full(&mut trees, SITE_INDEX_BASE, 20, opts, |_, _, _| {});
+    run_full(&mut trees, SITE_INDEX_BASE, 20, opts, |_, _, _, _| {});
     assert!(trees.len() > n0, "establishment should add seedlings");
     let mut ids: Vec<usize> = trees.iter().map(|t| t.id).collect();
     ids.sort_unstable();
@@ -137,7 +137,7 @@ fn seed_comes_from_every_species_nearby_not_only_the_stand() {
 fn pasture_is_seeded_by_all_eight_species_in_one_cycle() {
     let opts = Options { establish: true, ..Options::default() };
     let mut trees: Vec<Tree> = Vec::new();
-    run_full(&mut trees, SITE_INDEX_BASE, 10, opts, |_, _, _| {});
+    run_full(&mut trees, SITE_INDEX_BASE, 10, opts, |_, _, _, _| {});
     let mut present = [false; 8];
     for t in &trees {
         present[t.species] = true;

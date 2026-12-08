@@ -168,7 +168,7 @@ pub const BACKGROUND_MORT_PER_YEAR: f64 = 0.002;
 
 /// Seed supply per acre per year, from trees in the stand and in the surroundings within about
 /// 200 yd (600 ft). PLACEHOLDER (sets how fast a pasture fills; not sourced).
-pub const SEED_RAIN_PER_ACRE_YR: f64 = 200.0;
+pub const SEED_RAIN_PER_ACRE_YR: f64 = 1400.0;
 /// Share of seed supply from the stand's own trees (by basal area); the rest comes from the
 /// surroundings. PLACEHOLDER: 0.5, not sourced.
 pub const SEED_LOCAL_WEIGHT: f64 = 0.5;
@@ -176,14 +176,35 @@ pub const SEED_LOCAL_WEIGHT: f64 = 0.5;
 /// user's observation that seed from every tree type nearby reaches the stand. Choice.
 pub const SEED_NEIGHBOUR_SHARE: f64 = 1.0 / 8.0;
 /// Germination at full forest-floor light, fraction of seeds. Placeholder.
-pub const GERM_MAX: f64 = 0.30;
+pub const GERM_MAX: f64 = 1.00;
 /// Forest-floor light at which germination is half its maximum. Placeholder.
 pub const GERM_HALF_LIGHT: f64 = 0.20;
 /// Fraction of germinated seedlings alive at the end of the cycle. Placeholder.
-pub const SEEDLING_SURVIVAL: f64 = 0.10;
+pub const SEEDLING_SURVIVAL: f64 = 1.00;
 /// Entry size of a new seedling. Placeholder.
 pub const SEEDLING_DBH_IN: f64 = 0.5;
 pub const SEEDLING_HT_FT: f64 = 1.5;
 /// Crown width for a tree without a crown-width row (red spruce), as ft per inch of DBH.
 /// Placeholder; used only for forest-floor light.
 pub const FALLBACK_CROWN_WIDTH_PER_DBH: f64 = 1.0;
+
+// ---------------------------------------------------- shade, vigor, decline and snags
+// All PLACEHOLDERS, not sourced. A tree's vigor (1 = healthy) follows its growth light each
+// cycle. Shaded trees lose vigor, lose crown, then decline; a declining tree can die of disease;
+// any tree can die outright. Dead trees stand as snags with no crown for one cycle, then fall.
+/// Vigor change per year per unit of growth light above (+) or below (-) VIGOR_L_CRIT.
+pub const VIGOR_GAIN_PER_YEAR: f64 = 0.05;
+/// Growth light below which a tree loses vigor.
+pub const VIGOR_L_CRIT: f64 = 0.35;
+/// Below this vigor a tree loses crown ratio.
+pub const VIGOR_CROWN_LIMIT: f64 = 0.6;
+/// Crown ratio points lost per year at zero vigor, scaled by the deficit below VIGOR_CROWN_LIMIT.
+pub const CR_LOSS_PER_YEAR: f64 = 1.0;
+/// Smallest crown ratio a shaded tree keeps, percent.
+pub const CR_MIN_PCT: f64 = 5.0;
+/// Below this vigor a tree is declining and disease can kill it.
+pub const VIGOR_DECLINE: f64 = 0.3;
+/// Annual death chance from disease at zero vigor, scaled by the deficit below VIGOR_DECLINE.
+pub const DISEASE_RATE_PER_YEAR: f64 = 0.15;
+/// Annual outright death chance at any vigor (windthrow, injury).
+pub const BACKGROUND_OUTRIGHT_PER_YEAR: f64 = 0.002;

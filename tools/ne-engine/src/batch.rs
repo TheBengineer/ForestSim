@@ -32,6 +32,8 @@ pub struct StandSpec {
     pub mortality: bool,
     /// Density-dependent mortality (placeholder SDI limit; see constants). Replaces `mortality`.
     pub densdep: bool,
+    /// Shade-driven vigor, decline and death, with snags (see growth::vigor_cycle).
+    pub vigor: bool,
     /// Seedling establishment from seed rain, germinated by forest-floor light (placeholder).
     pub establish: bool,
     /// Light layer: off, flat (plan overlap) or sun (shadows). Placeholder shade curve.
@@ -55,6 +57,10 @@ pub struct TreeRow {
     pub fcw: Option<f64>,
     /// Relative light driving growth (1 = full sun); `None` when the light layer is off.
     pub rel_light: Option<f64>,
+    /// live, declining (vigor below VIGOR_DECLINE), or snag (standing dead, no crown).
+    pub status: &'static str,
+    pub vigor: f64,
+    pub born: u32,
 }
 
 /// Summaries for one stand, plus its tree log when logging is on.
@@ -86,6 +92,7 @@ pub fn grid(n: usize) -> Vec<StandSpec> {
                 ),
                 mortality: false,
                 densdep: false,
+                vigor: false,
                 establish: false,
                 light: LightMode::Off,
                 wrap: false,
@@ -104,9 +111,26 @@ pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
         Vec::new()
     };
     let mut log: Vec<TreeRow> = Vec::new();
+    let row = |year: u32, t: &crate::Tree, status: &'static str, light: Option<f64>| TreeRow {
+        stand_id: spec.id,
+        year,
+        tree_id: t.id,
+        species: SPECIES[t.species].code,
+        x: t.x,
+        y: t.y,
+        dbh: t.dbh,
+        height: t.height,
+        cr: t.cr,
+        fcw: t.fcw,
+        rel_light: light,
+        status,
+        vigor: t.vigor,
+        born: t.born,
+    };
     let opts = growth::Options {
         mortality: spec.mortality,
         densdep: spec.densdep,
+        vigor: spec.vigor,
         establish: spec.establish,
         origin: spec.origin,
         light: spec.light,
@@ -114,25 +138,18 @@ pub fn run_one(spec: &StandSpec, years: u32, log_trees: bool) -> StandResult {
         seed: spec.id as u64,
     };
     let rows = if log_trees {
-        growth::run_full(&mut trees, spec.site_index, years, opts, |year, ts, light| {
+        growth::run_full(&mut trees, spec.site_index, years, opts, |year, ts, light, snags| {
             for (i, t) in ts.iter().enumerate() {
-                log.push(TreeRow {
-                    rel_light: light.get(i).map(|l| l.growth),
-                    stand_id: spec.id,
-                    year,
-                    tree_id: t.id,
-                    species: SPECIES[t.species].code,
-                    x: t.x,
-                    y: t.y,
-                    dbh: t.dbh,
-                    height: t.height,
-                    cr: t.cr,
-                    fcw: t.fcw,
-                });
+                let status = if t.vigor < VIGOR_DECLINE { "declining" } else { "live" };
+                log.push(row(year, t, status, light.get(i).map(|l| l.growth)));
+            }
+            // snags cast no shade: they are logged with no crown and no light value
+            for sn in snags {
+                log.push(row(year, &sn.tree, "snag", None));
             }
         })
     } else {
-        growth::run_full(&mut trees, spec.site_index, years, opts, |_, _, _| {})
+        growth::run_full(&mut trees, spec.site_index, years, opts, |_, _, _, _| {})
     };
     StandResult { spec: spec.clone(), rows, trees: log }
 }
@@ -182,16 +199,17 @@ pub fn to_csv(results: &[StandResult]) -> String {
 /// species has no coefficients for that quantity.
 pub fn trees_to_csv(results: &[StandResult]) -> String {
     let mut out = String::from(
-        "stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft,rel_light\n",
+        "stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft,rel_light,status,vigor,born\n",
     );
     for r in results {
         for t in &r.trees {
             out.push_str(&format!(
-                "{},{},{},{},{:.2},{:.2},{:.3},{:.2},{},{},{}\n",
+                "{},{},{},{},{:.2},{:.2},{:.3},{:.2},{},{},{},{},{:.3},{}\n",
                 t.stand_id, t.year, t.tree_id, t.species, t.x, t.y, t.dbh, t.height,
                 t.cr.map(|v| format!("{v:.2}")).unwrap_or_default(),
                 t.fcw.map(|v| format!("{v:.2}")).unwrap_or_default(),
                 t.rel_light.map(|v| format!("{v:.4}")).unwrap_or_default(),
+                t.status, t.vigor, t.born,
             ));
         }
     }

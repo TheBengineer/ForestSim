@@ -9,6 +9,7 @@
 //!       6th argument: comma list of flags:
 //!         `mortality`  flat FVS-NE-form mortality (placeholder MWT)
 //!         `densdep`    density-dependent mortality (placeholder SDI limit); replaces `mortality`
+//!         `vigor`      shade-driven vigor, decline, disease and snags (placeholder); replaces `densdep`
 //!         `establish`  seedlings from seed rain, germinated by forest-floor light (placeholder)
 //!         `pasture`    start with no trees (BA target 0); pair with `establish`
 //!         `light` (flat), `sun` (shadows), `sphere` (ray-traced ellipsoid crowns), `wrap` (torus)
@@ -47,6 +48,7 @@ fn batch_cmd(args: &[String]) {
     let flags: Vec<&str> = args.get(5).map(|s| s.split(',').collect()).unwrap_or_default();
     let mortality = flags.contains(&"mortality");
     let densdep = flags.contains(&"densdep");
+    let vigor = flags.contains(&"vigor");
     let establish = flags.contains(&"establish");
     let pasture = flags.contains(&"pasture");
     let light = if flags.contains(&"sphere") {
@@ -64,6 +66,7 @@ fn batch_cmd(args: &[String]) {
     for sp in specs.iter_mut() {
         sp.mortality = mortality;
         sp.densdep = densdep;
+        sp.vigor = vigor;
         sp.establish = establish;
         sp.light = light;
         sp.wrap = wrap;

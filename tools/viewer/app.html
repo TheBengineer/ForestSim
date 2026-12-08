@@ -135,14 +135,14 @@
     <div class="toolbar" aria-label="Nudge selected trees in RGB">
       <div class="hexNudge" id="hexNudge">
         <div id="hexCentre" class="hexCentre" title="current colour of the selected trees"></div>
-        <button class="nudge" type="button" data-axis="0" data-dir="1" disabled style="left:130px;top:32px">More red</button>
-        <button class="nudge" type="button" data-axis="1" data-dir="1" disabled style="left:54px;top:164px">More green</button>
-        <button class="nudge" type="button" data-axis="2" data-dir="1" disabled style="left:206px;top:164px">More blue</button>
-        <button class="nudge" type="button" data-axis="0" data-dir="-1" disabled style="left:130px;top:208px">Less red</button>
-        <button class="nudge" type="button" data-axis="1" data-dir="-1" disabled style="left:206px;top:76px">Less green</button>
-        <button class="nudge" type="button" data-axis="2" data-dir="-1" disabled style="left:54px;top:76px">Less blue</button>
+        <button class="nudge" type="button" data-ch="h" data-dir="1" disabled style="left:130px;top:32px">Hue +</button>
+        <button class="nudge" type="button" data-ch="s" data-dir="1" disabled style="left:54px;top:164px">Sat +</button>
+        <button class="nudge" type="button" data-ch="v" data-dir="1" disabled style="left:206px;top:164px">Value +</button>
+        <button class="nudge" type="button" data-ch="h" data-dir="-1" disabled style="left:130px;top:208px">Hue &minus;</button>
+        <button class="nudge" type="button" data-ch="s" data-dir="-1" disabled style="left:206px;top:76px">Sat &minus;</button>
+        <button class="nudge" type="button" data-ch="v" data-dir="-1" disabled style="left:54px;top:76px">Value &minus;</button>
       </div>
-      <div class="muted" style="max-width:340px">Each button shows the selected trees' colour 20% further along that axis. A click moves them 5%. Opposite buttons are opposite directions.</div>
+      <div class="muted" style="max-width:340px">The hexagon is hue, saturation and value. Each button shows the selected trees' colour 5% along that axis; a click moves them 1.25%. Opposite buttons are opposite directions.</div>
       <button class="hsv" type="button" data-s="0" data-v="1" disabled title="Value up (HSV)">Brighter</button>
       <button class="hsv" type="button" data-s="0" data-v="-1" disabled title="Value down (HSV): toward black">Less bright</button>
       <button class="hsv" type="button" data-s="-1" data-v="0" disabled title="Saturation down (HSV): toward white">Whiter</button>
@@ -1240,8 +1240,8 @@ function buildPickers() {
   });
 }
 // ---- tree selection, colour nudges, copy ----------------------------------------
-var NUDGE_STEP = 0.025;    // one click: 2.5% of full scale, per channel (sRGB) and per HSV step
-var NUDGE_PREVIEW = 0.20;  // the hexagon shows the colour 20% along each axis
+var NUDGE_STEP = 0.0125;   // one click: 1.25% of full scale, per channel (sRGB) and per HSV step
+var NUDGE_PREVIEW = 0.05;  // the hexagon shows the colour 5% along each axis
 function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 function toS(v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; }
 function toL(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
@@ -1282,33 +1282,56 @@ function hsv2rgb(h, s, v) {
   else if (hh < 4) { g = x; b = c; } else if (hh < 5) { r = x; b = c; } else { r = c; b = x; }
   return [r + m, g + m, b + m];
 }
-function nudgeHSV(dS, dV) {
+// one edit applied to the selection. A species whose trees are all selected gets the edit on its
+// species colour (so its swatch moves); the other selected trees get it as their own nudge.
+function applyEdit(fn) {
   var T = S.trees;
   if (!S.sel || !S.selCount || !T || !T.realColor) return;
+  var st = speciesState(), full = {};
+  T.spCodes.forEach(function (c, k) { if (st.tot[k] && st.on[k] === st.tot[k]) full[k] = 1; });
+  Object.keys(full).forEach(function (k) {
+    var b = T.realColor[k];
+    var out = fn([toS(b.r), toS(b.g), toS(b.b)]);
+    b.setRGB(toL(out[0]), toL(out[1]), toL(out[2]));
+    REAL_SUMMER[T.spCodes[k]] = rgbHex(out);
+  });
   for (var i = 0; i < S.sel.length; i++) {
-    if (!S.sel[i]) continue;
+    if (!S.sel[i] || full[S.slotSp[i]]) continue;
     var base = T.realColor[S.slotSp[i]];
     if (!base) continue;
     var b0 = [toS(base.r), toS(base.g), toS(base.b)];
     var cur = [0, 1, 2].map(function (c) { return clamp01(b0[c] + S.nudge[3 * i + c]); });
-    var hsv = rgb2hsv(cur[0], cur[1], cur[2]);
-    hsv[1] = clamp01(hsv[1] + dS * NUDGE_STEP);
-    hsv[2] = clamp01(hsv[2] + dV * NUDGE_STEP);
-    var out = hsv2rgb(hsv[0], hsv[1], hsv[2]);
-    for (var c = 0; c < 3; c++) S.nudge[3 * i + c] = Math.max(-1, Math.min(1, out[c] - b0[c]));
+    var out2 = fn(cur);
+    for (var c2 = 0; c2 < 3; c2++) S.nudge[3 * i + c2] = Math.max(-1, Math.min(1, out2[c2] - b0[c2]));
   }
+  // the swatches show the new species colours
+  document.querySelectorAll('#pickerList input[data-k]').forEach(function (inp) {
+    var k = +inp.getAttribute('data-k'), hex = REAL_SUMMER[T.spCodes[k]];
+    if (hex && inp.value !== hex) inp.value = hex;
+  });
   S.dirty = true;
+  buildLegend();
   updateSelUI();
 }
-function nudgeSelected(axis, dir) {
-  if (!S.sel || !S.selCount) return;
-  for (var i = 0; i < S.sel.length; i++) {
-    if (!S.sel[i]) continue;
-    var k = 3 * i + axis;
-    S.nudge[k] = Math.max(-1, Math.min(1, S.nudge[k] + dir * NUDGE_STEP));
-  }
-  S.dirty = true;
-  updateSelUI();
+// HSV: saturation and value move by a step, hue is left alone
+function nudgeHSV(dS, dV) {
+  applyEdit(function (c) {
+    var hsv = rgb2hsv(c[0], c[1], c[2]);
+    hsv[1] = clamp01(hsv[1] + dS * NUDGE_STEP);
+    hsv[2] = clamp01(hsv[2] + dV * NUDGE_STEP);
+    return hsv2rgb(hsv[0], hsv[1], hsv[2]);
+  });
+}
+// shift one HSV axis: 'h' rotates the hue (amount is a fraction of the wheel), 's' and 'v' move saturation or value
+function hsvShift(c, ch, dir, amount) {
+  var hsv = rgb2hsv(c[0], c[1], c[2]);
+  if (ch === 'h') hsv[0] = ((hsv[0] + dir * amount * 360) % 360 + 360) % 360;
+  else if (ch === 's') hsv[1] = clamp01(hsv[1] + dir * amount);
+  else hsv[2] = clamp01(hsv[2] + dir * amount);
+  return hsv2rgb(hsv[0], hsv[1], hsv[2]);
+}
+function nudgeHex(ch, dir) {
+  applyEdit(function (c) { return hsvShift(c, ch, dir, NUDGE_STEP); });
 }
 function clearSelection() {
   if (!S.sel) return;
@@ -1376,9 +1399,8 @@ function refreshHex() {
   if (!cen) return;
   cen.style.background = c ? rgbHex(c) : '#888888';
   document.querySelectorAll('.nudge').forEach(function (b) {
-    var ax = +b.getAttribute('data-axis'), d = +b.getAttribute('data-dir');
-    var v = (c || [0.53, 0.53, 0.53]).slice();
-    v[ax] = clamp01(v[ax] + d * NUDGE_PREVIEW);
+    var ch = b.getAttribute('data-ch'), d = +b.getAttribute('data-dir');
+    var v = hsvShift(c || [0.53, 0.53, 0.53], ch, d, NUDGE_PREVIEW);
     b.style.background = rgbHex(v);
     b.style.color = (0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]) > 0.55 ? '#000' : '#fff';
   });
@@ -1408,7 +1430,7 @@ document.getElementById('selectMode').addEventListener('click', function () { S.
 document.getElementById('clearSel').addEventListener('click', clearSelection);
 document.getElementById('clearNudge').addEventListener('click', clearNudges);
 document.querySelectorAll('.nudge').forEach(function (b) {
-  b.addEventListener('click', function () { nudgeSelected(+b.getAttribute('data-axis'), +b.getAttribute('data-dir')); });
+  b.addEventListener('click', function () { nudgeHex(b.getAttribute('data-ch'), +b.getAttribute('data-dir')); });
 });
 document.querySelectorAll('.hsv').forEach(function (b) {
   b.addEventListener('click', function () { nudgeHSV(+b.getAttribute('data-s'), +b.getAttribute('data-v')); });

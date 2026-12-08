@@ -279,7 +279,30 @@ pub const MIX_DEFAULT: [f64; N_SPECIES] = [
     0.03, 0.02, 0.02, 0.01, 0.03, 0.01, 0.02, 0.02, 0.02, 0.01, 0.01, 0.01, // BC YP WO BO PB BT HI BW BF TA WS RN
 ];
 
+// ---------------------------------------------------------------- run grid (batch / WASM setup)
+// The stand grid the viewer and batch runs cycle through. PLACEHOLDER ranges: not sourced, chosen
+// to span the New England stands the model is first tested on.
+pub const GRID_BA_MIN: f64 = 60.0;   // ft2/ac, first basal-area target
+pub const GRID_BA_STEP: f64 = 2.0;   // ft2/ac per step
+pub const GRID_BA_COUNT: usize = 11; // 60..=80
+pub const GRID_SI_MIN: f64 = 50.0;   // ft, first site index
+pub const GRID_SI_STEP: f64 = 5.0;   // ft per step
+pub const GRID_SI_COUNT: usize = 5;  // 50..=70
+
 // ---------------------------------------------------------------- light layer (off by default)
+// Placeholder latitude, solar hours and leaf-on window. Moved here from light.rs, which re-exports them.
+/// Placeholder latitude (the plan's 45 N; the island's latitude is not chosen).
+pub const LATITUDE_DEG: f64 = 45.0;
+/// Solar hours sampled each day (local solar time).
+pub const SUN_HOURS: [f64; 3] = [9.0, 12.0, 15.0];
+/// Leaf-on months (May to September), a placeholder for the leaf-on window.
+pub const LEAF_ON_MONTHS: [u32; 5] = [5, 6, 7, 8, 9];
+/// Sun altitude for the summer light, degrees. New England midsummer noon is near 70; the
+/// working value is 60, as the viewer's brief asks.
+pub const SUMMER_SUN_ALT_DEG: f64 = 60.0;
+/// Azimuths from due south sampled across the summer day, degrees (west positive).
+pub const SUMMER_SUN_AZ_DEG: [f64; 3] = [-45.0, 0.0, 45.0];
+
 // Crown geometry (Beaudet et al. 2002, sourced): crown depth = 0.45 * height (m); crown radius =
 // 0.1 * DBH (cm -> m). Units as recorded in the notes; confirm against the paper.
 pub const CROWN_DEPTH_COEF: f64 = 0.45;

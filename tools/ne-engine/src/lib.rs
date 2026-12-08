@@ -9,6 +9,7 @@ pub mod constants;
 pub mod generator;
 pub mod growth;
 pub mod light;
+pub mod placeholders;
 pub mod sphere;
 pub mod wasm;
 

@@ -108,12 +108,8 @@ pub struct SunSample {
     pub month: u32,
 }
 
-/// Placeholder latitude (the plan's 45° N; the island's latitude is not chosen).
-pub const LATITUDE_DEG: f64 = 45.0;
-/// Solar hours sampled each day (local solar time).
-pub const SUN_HOURS: [f64; 3] = [9.0, 12.0, 15.0];
-/// Leaf-on months (May to September), a placeholder for the leaf-on window.
-pub const LEAF_ON_MONTHS: [u32; 5] = [5, 6, 7, 8, 9];
+// Latitude, sun hours, leaf-on months and the summer sun are placeholders kept in constants.rs.
+pub use crate::constants::{LATITUDE_DEG, SUN_HOURS, LEAF_ON_MONTHS};
 
 /// Sun samples: mid-month for each month, at SUN_HOURS. Samples with the sun below the horizon
 /// are dropped.
@@ -183,11 +179,7 @@ pub fn relative_light(trees: &[Tree], mode: LightMode, wrap: Option<f64>) -> Vec
     }
 }
 
-/// Sun altitude for the summer light, degrees. New England midsummer noon is near 70; the
-/// working value is 60, as the viewer's brief asks.
-pub const SUMMER_SUN_ALT_DEG: f64 = 60.0;
-/// Azimuths from due south sampled across the summer day, degrees (west positive).
-pub const SUMMER_SUN_AZ_DEG: [f64; 3] = [-45.0, 0.0, 45.0];
+pub use crate::constants::{SUMMER_SUN_ALT_DEG, SUMMER_SUN_AZ_DEG};
 
 /// Summer sun samples: the fixed altitude at each azimuth, all leaf-on.
 pub fn summer_samples() -> Vec<SunSample> {

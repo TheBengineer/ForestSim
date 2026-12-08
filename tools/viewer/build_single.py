@@ -4,7 +4,7 @@
 Inputs:
   tools/viewer/app.html          the page template (its script and layout)
   docs/viewer/vendor/three.min.js  Three.js, inlined into the page
-  docs/viewer/data/              built by tools/viewer/pack_data.py
+  docs/viewer/data/run.fsr.gz    built by tools/viewer/pack_data.py
 
 Output: one HTML file with Three.js and the built-in 200-year run inlined as
 data: URLs, so it works from GitHub Pages or a local file with no other files.
@@ -38,14 +38,8 @@ def main():
     three = (VIEWER / "vendor" / "three.min.js").read_text(encoding="utf-8")
     assert "</script" not in three.lower(), "three.min.js would close the inline script early"
 
-    data = DATA
-    manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
-    builtin = {
-        "manifest": manifest,
-        "stands": data_url(data / "stands.csv.gz", "application/gzip"),
-        "trees": data_url(data / "trees.fst.gz", "application/gzip"),
-        "species": (data / "species.csv").read_text(encoding="utf-8"),
-    }
+    # the built-in run is one file (run.fsr.gz, see pack_single.py); the page reads its manifest too
+    builtin = {"run": data_url(DATA / "run.fsr.gz", "application/gzip")}
     # Escape "<" so the JSON can never end the script element.
     payload = json.dumps(builtin).replace("<", "\\u003c")
     inline = "<script>window.FS_BUILTIN = %s;</script>\n<script>\n%s\n</script>" % (payload, three)

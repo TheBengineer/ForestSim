@@ -463,6 +463,9 @@ def main():
     for name, f in manifest["files"].items():
         print(name, "->", f["file"], f["bytes"], "bytes")
     print("wrote", OUT / "manifest.json")
+    # one file for the run: stands, species, trees and manifest (see pack_single.py)
+    import pack_single
+    print("wrote", pack_single.pack(OUT))
 
 
 if __name__ == "__main__":

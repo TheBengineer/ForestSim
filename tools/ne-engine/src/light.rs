@@ -31,6 +31,10 @@ pub enum LightMode {
     Sun,
     /// Crown ellipsoids and ray-traced sun (CPU, BVH). See `sphere`.
     Sphere,
+    /// Direct sun at a fixed summer altitude (SUMMER_SUN_ALT_DEG), from three azimuths across the
+    /// day, leaf-on only. Shadows are cast on the torus, so a tree at one edge shades the floor
+    /// at the other (see `Options::wrap`).
+    Summer,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -175,7 +179,32 @@ pub fn relative_light(trees: &[Tree], mode: LightMode, wrap: Option<f64>) -> Vec
         LightMode::Flat => relative_light_flat(trees, wrap),
         LightMode::Sun => relative_light_sun(trees, wrap),
         LightMode::Sphere => crate::sphere::relative_light_sphere(trees, wrap),
+        LightMode::Summer => relative_light_sun_with(trees, wrap, &summer_samples(), true),
     }
+}
+
+/// Sun altitude for the summer light, degrees. New England midsummer noon is near 70; the
+/// working value is 60, as the viewer's brief asks.
+pub const SUMMER_SUN_ALT_DEG: f64 = 60.0;
+/// Azimuths from due south sampled across the summer day, degrees (west positive).
+pub const SUMMER_SUN_AZ_DEG: [f64; 3] = [-45.0, 0.0, 45.0];
+
+/// Summer sun samples: the fixed altitude at each azimuth, all leaf-on.
+pub fn summer_samples() -> Vec<SunSample> {
+    let alt = SUMMER_SUN_ALT_DEG.to_radians();
+    SUMMER_SUN_AZ_DEG
+        .iter()
+        .map(|&az_s| {
+            // from north, clockwise: south is 180 degrees
+            let az_n = (180.0 + az_s).to_radians();
+            SunSample {
+                toward_sun: (az_n.sin(), az_n.cos()),
+                cot_alt: 1.0 / alt.tan(),
+                alt_rad: alt,
+                month: LEAF_ON_MONTHS[0],
+            }
+        })
+        .collect()
 }
 
 fn relative_light_flat(trees: &[Tree], wrap: Option<f64>) -> Vec<CrownLight> {
@@ -253,15 +282,20 @@ fn relative_light_flat(trees: &[Tree], wrap: Option<f64>) -> Vec<CrownLight> {
 }
 
 fn relative_light_sun(trees: &[Tree], wrap: Option<f64>) -> Vec<CrownLight> {
+    relative_light_sun_with(trees, wrap, &sun_samples(), false)
+}
+
+/// Shadow light averaged over the given sun samples. `all_leaf_on`: every sample is in the
+/// leaf-on season (the summer light), so the leaf-off terms are not used.
+fn relative_light_sun_with(trees: &[Tree], wrap: Option<f64>, samples: &[SunSample], all_leaf_on: bool) -> Vec<CrownLight> {
     let g: Vec<(f64, f64, f64, f64, f64)> = trees.iter().map(|t| geom(t, wrap)).collect();
-    let samples = sun_samples();
     let n = trees.len();
     let mut sum_on = vec![0.0f64; n]; // leaf-on months: all shaders
     let mut sum_off = vec![0.0f64; n]; // leaf-off months: evergreen shaders only
     let mut n_on = 0usize;
     let mut n_off = 0usize;
-    for sun in &samples {
-        let leaf_on = LEAF_ON_MONTHS.contains(&sun.month);
+    for sun in samples {
+        let leaf_on = all_leaf_on || LEAF_ON_MONTHS.contains(&sun.month);
         if leaf_on {
             n_on += 1;
         } else {
@@ -297,6 +331,13 @@ fn relative_light_sun(trees: &[Tree], wrap: Option<f64>) -> Vec<CrownLight> {
         }
     }
     let total = (n_on + n_off) as f64;
+    if all_leaf_on {
+        // summer only: the evergreen growth light is the leaf-on mean (no winter samples)
+        return (0..n).map(|i| {
+            let leaf_on = if n_on > 0 { sum_on[i] / n_on as f64 } else { 1.0 };
+            CrownLight { leaf_on, leaf_off: 1.0, growth: leaf_on }
+        }).collect();
+    }
     (0..n)
         .map(|i| {
             let leaf_on = if n_on > 0 { sum_on[i] / n_on as f64 } else { 1.0 };

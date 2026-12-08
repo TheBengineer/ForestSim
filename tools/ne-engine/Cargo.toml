@@ -1,0 +1,17 @@
+[package]
+name = "ne-engine"
+version = "0.1.0"
+edition = "2021"
+description = "Parallel NE stand growth engine (port of tools/ne_stand_sim.py); constants from tools/ne_constants.py"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "ne-engine"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3

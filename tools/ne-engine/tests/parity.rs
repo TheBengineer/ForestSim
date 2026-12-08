@@ -1,0 +1,48 @@
+//! Parity with the Python reference (`tools/ne_stand_sim.py`) for the default one-stand run.
+//! Golden values are full-precision output from the Python reference (50 years, SI 60, light
+//! and mortality off). Tolerance is 1e-4 ft2/ac, which covers floating-point differences in
+//! pow/exp between the two languages.
+
+use ne_engine::constants::*;
+use ne_engine::{generator, growth};
+
+const GOLDEN_BA: [(u32, f64); 6] = [
+    (0, 64.74953462639999),
+    (10, 78.14426168353744),
+    (20, 91.99898486037344),
+    (30, 106.50518108572574),
+    (40, 121.62071371865586),
+    (50, 137.38077074646824),
+];
+
+#[test]
+fn generator_matches_python_counts_and_ba() {
+    let trees = generator::generate(65.0, &MIX_DEFAULT);
+    assert_eq!(trees.len(), 1583, "block stem count");
+    let s = growth::summary(&trees, 0);
+    assert!((s.ba - 64.74953462639999).abs() < 1e-4, "year-0 BA {}", s.ba);
+    assert!((s.tpa - 158.3).abs() < 1e-9, "TPA {}", s.tpa);
+}
+
+#[test]
+fn fifty_year_basal_area_matches_python() {
+    let mut trees = generator::generate(65.0, &MIX_DEFAULT);
+    let rows = growth::run(&mut trees, SITE_INDEX_BASE, 50);
+    for (year, want) in GOLDEN_BA {
+        let got = rows.iter().find(|r| r.year == year).expect("year present").ba;
+        assert!(
+            (got - want).abs() < 1e-4,
+            "year {year}: rust {got} vs python {want}"
+        );
+    }
+}
+
+#[test]
+fn no_diameter_decreases_in_first_cycle() {
+    let mut trees = generator::generate(65.0, &MIX_DEFAULT);
+    let before: Vec<f64> = trees.iter().map(|t| t.dbh).collect();
+    growth::cycle_growth(&mut trees, SITE_INDEX_BASE, 10, None);
+    for (t, d0) in trees.iter().zip(before) {
+        assert!(t.dbh >= d0, "DBH shrank: {} -> {}", d0, t.dbh);
+    }
+}

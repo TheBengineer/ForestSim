@@ -868,7 +868,7 @@ async function handleFiles(fileList) {
   var files = Array.from(fileList || []);
   for (var j = 0; j < files.length; j++) {
     try {
-      if (/\.fst(\.gz)?$/i.test(files[j].name)) await loadFstFile(files[j].name, files[j]);
+      if (/\.(fst|gz)$/i.test(files[j].name)) await loadFstFile(files[j].name, files[j]);
       else await loadText(files[j].name, await files[j].text());
     } catch (err) {
       setStatus(String(err && err.message ? err.message : err), true);
@@ -893,6 +893,7 @@ function gunzipBuffer(buf) {
   if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress gzip');
   return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
+// A file from the packer: a run (run.fsr.gz, see pack_single.py) or a trees-only FST2 file.
 async function loadFstFile(name, file) {
   setStatus('Reading ' + name + ' …');
   await yieldToPaint();
@@ -901,11 +902,30 @@ async function loadFstFile(name, file) {
   if (head[0] === 0x1f && head[1] === 0x8b) buf = await gunzipBuffer(buf);
   setStatus('Decoding ' + name + ' …');
   await yieldToPaint();
-  await placeTrees(name, parseTreesFst(buf));
+  if (new TextDecoder().decode(new Uint8Array(buf, 0, 6)) === 'FSRUN1') await loadRun(name, buf);
+  else { await placeTrees(name, parseTreesFst(buf)); finishLoad(); }
+}
+// one run file: stands, species, trees and manifest (container format in pack_single.py)
+function parseRun(buf) {
+  var d = new Uint8Array(buf), i = 6;
+  function uv() { var n = 0, m = 1, b; do { b = d[i++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
+  var out = {}, count = uv(), k;
+  for (k = 0; k < count; k++) {
+    var L = uv(); var name = new TextDecoder().decode(d.subarray(i, i + L)); i += L;
+    var n = uv(); out[name] = d.subarray(i, i + n); i += n;
+  }
+  return out;
+}
+async function loadRun(name, buf) {
+  var parts = parseRun(buf);
+  loadSpeciesCsv(new TextDecoder().decode(parts['species.csv']));
+  await loadText('stands.csv', new TextDecoder().decode(parts['stands.csv']));
+  await placeTrees(name, parseTreesFst(parts['trees.fst']));
   finishLoad();
+  return JSON.parse(new TextDecoder().decode(parts['manifest.json']));
 }
 function parseTreesFst(buf) {
-  var d = new Uint8Array(buf), i = 0;
+  var d = buf instanceof Uint8Array ? buf : new Uint8Array(buf), i = 0;
   function uv() { var n = 0, m = 1, b; do { b = d[i++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
   if (d.length < 4 || String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'FST2') throw new Error('trees file is not FST2 (packed trees.fst.gz)');
   i = 4;
@@ -958,16 +978,11 @@ function parseTreesFst(buf) {
 async function loadSample() {
   try {
     var built = window.FS_BUILTIN;
-    var manifest = built ? built.manifest : await (await fetch('data/manifest.json')).json();
-    var stands = await (await gunzipFetch(built ? built.stands : 'data/stands.csv.gz')).text();
-    var treesBuf = await (await gunzipFetch(built ? built.trees : 'data/trees.fst.gz')).arrayBuffer();
-    loadSpeciesCsv(built ? built.species : await (await fetch('data/species.csv')).text());
-    await loadText('stands.csv', stands);
-    await placeTrees('trees.fst.gz', parseTreesFst(treesBuf));
-    finishLoad();
+    var buf = await (await gunzipFetch(built ? built.run : 'data/run.fsr.gz')).arrayBuffer();
+    var manifest = await loadRun('run.fsr.gz', buf);
     setDataSource(manifest);
   } catch (err) {
-    setStatus('Built-in data failed to load (' + (err && err.message ? err.message : err) + '). Dropping or picking CSV files works in any case.', true);
+    setStatus('Built-in data failed to load (' + (err && err.message ? err.message : err) + '). Dropping or picking files works in any case.', true);
   }
 }
 

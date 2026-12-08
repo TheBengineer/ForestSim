@@ -26,6 +26,7 @@
   #status.err { color:#9b1c1c; }
   .placeholders { margin:14px 20px 0; padding:10px 14px; background:var(--warn); border:1px solid var(--warnline); border-radius:8px; }
   .placeholders ul { margin:6px 0 0; padding-left:20px; }
+  .hoverTip { position:absolute; pointer-events:none; background:rgba(24,30,24,.92); color:#fff; padding:4px 8px; border-radius:4px; font-size:12px; white-space:nowrap; transform:translate(12px,14px); z-index:5; }
   main { padding:14px 20px 30px; display:grid; gap:16px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
   .toolbar { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; margin-bottom:8px; }
@@ -64,10 +65,10 @@
     <button class="compact" id="replace" type="button">Replace files…</button>
   </div>
   <div id="status">Nothing loaded yet.</div>
-  <button id="showPh" type="button" hidden>Show placeholder notes</button>
+  <button id="showPh" type="button">Show placeholder notes</button>
 </header>
 
-<section class="placeholders" aria-label="Placeholders in this output">
+<section class="placeholders" aria-label="Placeholders in this output" hidden>
   <div class="phHead"><b>Placeholders in this output, not calibrated results</b> <button id="hidePh" type="button">Close</button></div>
   <ul>
     <li><b>Light is a placeholder.</b> <code>rel_light</code> comes from a shade model with unsourced curves and k values. Colour-by rel_light shows that model, not measured light.</li>
@@ -100,6 +101,7 @@
       <label>Look <select id="look">
         <option value="flat" selected>flat</option>
         <option value="real">realistic (experimental shaders)</option>
+        <option value="potato">potato (realistic, no shadows, plain sky, no backlight)</option>
       </select></label>
       <button id="overview" type="button" disabled>Overview</button>
       <span class="muted">Drag to orbit, wheel to zoom, click a stand to select it, double-click to zoom to it.</span>
@@ -107,6 +109,7 @@
     <div id="sceneWrap">
       <canvas id="scene" aria-label="3D view of stands and trees"></canvas>
       <div id="sceneMsg"></div>
+      <div id="hoverTip" class="hoverTip" hidden></div>
     </div>
     <div class="legend" id="legend"></div>
     <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species (sugar maple, yellow birch, beech, red maple, white ash) are drawn as oblate spheroids; evergreens (hemlock, white pine, red spruce) as cones. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
@@ -151,8 +154,20 @@ var FOLIAGE = {
 };
 // deciduous species are drawn as oblate spheroids; the rest (evergreen conifers, unknown codes) as cones
 var DECIDUOUS = { SM: 1, YB: 1, AB: 1, RM: 1, WA: 1 };
+// realistic look only: natural summer greens by species (sunlit canopy of hardwoods is
+// yellow-green, conifers blue-green; see the northern hardwood reference photo)
+// Step 1: two summer swatches. Step 2: each species is either light or dark.
+var REAL_SWATCH = {
+  light: '#8dbb4e',  // light green: sunlit, paler foliage
+  dark:  '#3c6e44'   // dark green: shaded hardwood and conifer foliage
+};
+var REAL_SPECIES_SWATCH = { SM: 'dark', YB: 'light', AB: 'light', RM: 'dark', WA: 'light', EH: 'dark', WP: 'dark', RS: 'dark' };
+var REAL_SUMMER = {};
+Object.keys(REAL_SPECIES_SWATCH).forEach(function (c) { REAL_SUMMER[c] = REAL_SWATCH[REAL_SPECIES_SWATCH[c]]; });
+var REAL_JITTER = 0.18;  // per-tree brightness variation, +/- this fraction
 var RAMP = ['#440154', '#31688e', '#35b779', '#fde725'].map(function (c) { return new THREE.Color(c); });
 var GROUND_BASE = 0xdde8d3, GROUND_SEL = 0xf2e3a0;
+var GROUND_REAL = 0x3f5630;  // realistic look: green understory and litter, not pale sand
 var STOCK_LINES = [
   { name: 'A-line', a: 125, b: 90, x1: 1000, color: '#7a4fb3' },
   { name: 'B-line', a: 65, b: 55, x1: 600, color: '#1f7a8c' },
@@ -165,6 +180,7 @@ var el = {
   status: $('status'), drop: $('drop'), files: $('files'), pick: $('pick'), sample: $('sample'), dataSrc: $('dataSrc'),
   replace: $('replace'), loaded: $('loaded'), hidePh: $('hidePh'), showPh: $('showPh'),
   ph: document.querySelector('.placeholders'),
+  hoverTip: document.getElementById('hoverTip'),
   mortNote: $('mortNote'), siNote: $('siNote'),
   play: $('play'), year: $('year'), yearLabel: $('yearLabel'), snap: $('snap'), speed: $('speed'),
   colorBy: $('colorBy'), look: $('look'), overview: $('overview'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
@@ -239,23 +255,27 @@ if (renderer) {
 // leaf-cluster cell (hash of world xz/y), and the lower part of each crown is darker (a
 // stand-in for ambient occlusion). Ground: procedural noise texture. Sky: gradient background,
 // distance fog, soft shadows from the sun, hemisphere light. Experimental: not calibrated.
+// direction from the scene toward the sun; set when the sun is placed (translucency uses it)
+var SUN_DIR_U = { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() };
+var BACKLIGHT_U = { value: 0.6 };  // leaf backlight strength (0 in potato mode)
 function makeFoliageMat(real) {
   if (!real) return new THREE.MeshLambertMaterial();
   var m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   m.onBeforeCompile = function (sh) {
+    sh.uniforms.uSunDir = SUN_DIR_U; sh.uniforms.uBacklight = BACKLIGHT_U;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.8 + 0.35 * lv;\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(-0.5, 0.5, vLocalY));')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n// leaf-cluster bumps: jitter the normal per cell so the sphere reads as foliage, not plastic\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 1.7)), hash21(floor(vWorldP.yz * 1.7) + 7.0), hash21(floor(vWorldP.zx * 1.7) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.9 * bump);');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.62 + 0.6 * lv;\ndiffuseColor.rgb *= mix(0.4, 1.0, smoothstep(-0.5, 0.5, vLocalY));\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n// leaf-cluster bumps: jitter the normal per cell so the sphere reads as foliage, not plastic\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 1.7)), hash21(floor(vWorldP.yz * 1.7) + 7.0), hash21(floor(vWorldP.zx * 1.7) + 3.0)) - 0.5;\nnormal = normalize(normal + 1.2 * bump);');
   };
   return m;
 }
 function makeGroundMat() {
   if (!S.real) return new THREE.MeshLambertMaterial({ color: GROUND_BASE });
-  return new THREE.MeshStandardMaterial({ color: GROUND_BASE, map: S.groundTex, roughness: 1, metalness: 0 });
+  return new THREE.MeshStandardMaterial({ color: GROUND_REAL, map: S.groundTex, roughness: 1, metalness: 0 });
 }
 function makeGroundTex() {
   var cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
@@ -270,27 +290,43 @@ function makeGroundTex() {
   t.repeat.set(24, 24);
   return t;
 }
-function makeSky() {
-  var cv = document.createElement('canvas'); cv.width = 4; cv.height = 256;
-  var c = cv.getContext('2d'), g = c.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#5b92c9'); g.addColorStop(0.6, '#bcd9ee'); g.addColorStop(1, '#e9f2f7');
-  c.fillStyle = g; c.fillRect(0, 0, 4, 256);
+// Sky: a blue-to-haze gradient with soft cumulus. The clouds are blobs drawn on a canvas,
+// denser and greyer low down, with a bright top edge (no post-processing needed).
+function makeSky(cloudy) {
+  var W = 1024, H = 512;
+  var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  var c = cv.getContext('2d'), g = c.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#4f85bd'); g.addColorStop(0.5, '#9dc4e2'); g.addColorStop(1, '#dfeaf0');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  var R = rng(77);
+  for (var i = 0; cloudy && i < 420; i++) {
+    var y = H * (0.02 + 0.55 * Math.pow(R(), 1.4)), x = R() * W;
+    var r = 14 + R() * 60, a = 0.06 + 0.16 * R();
+    var grey = y > H * 0.3 ? 225 : 255;            // lower clouds are greyer (overcast base)
+    var grd = c.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, 'rgba(' + grey + ',' + grey + ',' + (grey - 4) + ',' + a.toFixed(3) + ')');
+    grd.addColorStop(1, 'rgba(' + grey + ',' + grey + ',' + grey + ',0)');
+    c.fillStyle = grd; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+  }
   return new THREE.CanvasTexture(cv);
 }
 function setLook(real) {
   S.real = !!real;
   if (!renderer) return;
-  renderer.shadowMap.enabled = S.real;
+  renderer.shadowMap.enabled = S.real && !S.potato;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = S.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-  S.hemi.intensity = S.real ? 0.5 : 0;
-  S.sun.intensity = S.real ? 1.6 : 0.75;
+  renderer.toneMappingExposure = S.real ? 1.2 : 1.0;
+  S.hemi.intensity = S.real ? 0.9 : 0;
+  S.sun.intensity = S.real ? 1.0 : 0.75;
   S.sun.color.set(S.real ? 0xfff1d6 : 0xffffff);
   S.fill.intensity = S.real ? 0.35 : 0;
-  scene.background = S.real ? S.sky : null;
+  scene.background = S.real ? (S.potato ? S.skyPlain : S.sky) : null;
+  if (S.bigGround) S.bigGround.visible = S.real && !S.potato;
+  BACKLIGHT_U.value = S.potato ? 0 : 0.6;
   scene.fog = S.real ? S.fog : null;
   renderer.setClearColor(0xf4f6f2, 1);
-  [S.mesh, S.sphere].forEach(function (m) {
+  [S.mesh, S.sphere, S.stick].forEach(function (m) {
     if (!m) return;
     m.material = S.real ? S.foliage.real : S.foliage.flat;
     m.castShadow = S.real; m.receiveShadow = S.real;
@@ -326,10 +362,13 @@ var TREE_DECL = [
   'attribute vec2 aBG;',       // x: year it starts to grow (node: year it forms); y: years to extend (tube)
   'attribute vec4 aKS;',       // x: kind (0 trunk, 1 branch, 2 node); y: 0 base ring, 1 end ring;
                                // z: model radius at DBH 1 ft (branch); w: node radius (feet)
+  'attribute vec2 aUV;',       // leaf card corner (-1..1); 0 for bark
+  'varying vec2 vLeafUV;',
 ].join('\n');
 var TREE_BODY = [
   'float A = aAge;',
   'float H = max(aTree.x, 0.001);',
+  'float snagF = step(aTree.y, -0.5);',
   'float R = max(aTree.y, 0.001);',
   'float B = aTree.z;',
   'float D = aTree.w;',
@@ -338,11 +377,13 @@ var TREE_BODY = [
   'vec3 p0 = position;',
   'vec3 pe;',
   'float amp;',
+  'float nodeS = 0.0;',
   'float on;',
   'if (aKS.x > 1.5) {',
   '  pe = p0;',
   '  on = step(0.0, A - aBG.x);',
-  '  amp = aKS.w * clamp((A - aBG.x) / ' + NODE_GROW.toFixed(1) + ', 0.0, 1.0);',
+  '  nodeS = clamp((A - aBG.x) / ' + NODE_GROW.toFixed(1) + ', 0.0, 1.0);',
+  '  amp = 0.0;', // leaf cards scale about their centre (aP1), see the transform below
   '} else {',
   '  float f = clamp((A - aBG.x) / max(aBG.y, 0.001), 0.0, 1.0);',
   '  pe = p0 + (aP1 - p0) * min(aKS.y, f);',
@@ -352,8 +393,12 @@ var TREE_BODY = [
   'vec2 hv = pe.xz / R;',
   'float q = (pe.y - cz) / hz;',
   'float e = sqrt(dot(hv, hv) + q * q);',
-  'float inside = clamp(1.0 - (e - 1.0) / 0.3, 0.0, 1.0);',
-  'vec3 transformed = pe + normal * (amp * on * inside);'
+  'float inside = mix(clamp(1.0 - (e - 1.0) / 0.3, 0.0, 1.0), 1.0, snagF);',
+  'if (aKS.x > 0.5) on *= 1.0 - snagF;',
+  // a leaf card: its corners scale about the cluster centre (aP1) as it grows; others move along normal
+  'vec3 transformed = (aKS.x > 1.5) ? aP1 + (p0 - aP1) * (nodeS * on * inside) : pe + normal * (amp * on * inside);',
+  'vLeafUV = aUV;',
+  'transformed *= 1.0 - snagF * step(0.5, aKS.x);', // snag: trunk only, no branches or leaves
 ].join('\n');
 
 // Adds the tree model to a material or a depth material (shadows use the same shape).
@@ -363,15 +408,41 @@ function injectTreeVertex(sh) {
     .replace('#include <begin_vertex>', TREE_BODY);
 }
 
+// Leaf cards: a ragged lobed outline with a solid middle and one soft leaf per cell of a
+// 6x6 grid (about 3 in 4 cells have a leaf). Anything outside the mask is discarded by the
+// alpha test (alphaTest 0.5), so the cards read as clusters of leaves, not squares.
+var LEAF_MASK_GLSL = [
+  'float leafHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+  'float leafMask(vec2 uv) {',
+  '  vec2 q = uv * vec2(1.0, 0.9);',
+  '  float r = length(q);',
+  '  float ang = atan(q.y, q.x);',
+  '  float edge = 0.92 + 0.12 * sin(ang * 3.0 + 1.7) + 0.06 * sin(ang * 7.0 + 0.4);',
+  '  float inside = 1.0 - smoothstep(edge - 0.1, edge, r);',
+  '  vec2 g = (uv + 1.0) * 3.0;',
+  '  vec2 f = fract(g) - 0.5;',
+  '  float leaf = 1.0 - smoothstep(0.36, 0.46, length(f * vec2(1.0, 1.25)));',
+  '  float present = step(0.25, leafHash(floor(g)));',
+  '  float core = 1.0 - smoothstep(0.35, 0.6, r);',
+  '  return inside * max(core, leaf * present);',
+  '}',
+].join('\n');
+function injectLeafMask(sh) {
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vLeafUV;\n' + LEAF_MASK_GLSL)
+    .replace('#include <alphatest_fragment>', 'diffuseColor.a *= leafMask(vLeafUV);\n#include <alphatest_fragment>');
+}
+
 function v3cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
 function v3unit(a) { var l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; }
 function v3anyPerp(d) { return v3unit(v3cross(d, Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])); }
 
 // Vertex accumulator. Every vertex carries the same attribute set (see TREE_DECL).
-function ProtoAcc() { this.p = []; this.p1 = []; this.n = []; this.s = []; this.birth = []; this.grow = []; this.kind = []; this.rad = []; this.size = []; }
-ProtoAcc.prototype.add = function (p, p1, n, s, birth, grow, kind, rad, size) {
+function ProtoAcc() { this.p = []; this.p1 = []; this.n = []; this.s = []; this.birth = []; this.grow = []; this.kind = []; this.rad = []; this.size = []; this.uv = []; }
+ProtoAcc.prototype.add = function (p, p1, n, s, birth, grow, kind, rad, size, uv) {
   this.p.push(p[0], p[1], p[2]); this.p1.push(p1[0], p1[1], p1[2]); this.n.push(n[0], n[1], n[2]);
   this.s.push(s); this.birth.push(birth); this.grow.push(grow); this.kind.push(kind); this.rad.push(rad); this.size.push(size);
+  this.uv.push(uv ? uv[0] : 0, uv ? uv[1] : 0);
 };
 ProtoAcc.prototype.geo = function () {
   var g = new THREE.BufferGeometry(), f = THREE.Float32BufferAttribute;
@@ -385,6 +456,7 @@ ProtoAcc.prototype.geo = function () {
   }
   g.setAttribute('aBG', new f(bg, 2));
   g.setAttribute('aKS', new f(ks, 4));
+  g.setAttribute('aUV', new f(this.uv, 2));
   return g;
 };
 
@@ -404,12 +476,27 @@ function addTube(acc, P0, P1, kind, birth, grow, rad0, rad1, sides) {
   }
 }
 
-// A node (leaf cluster): an octahedron at c. It forms at year birth and grows to size.
-var OCT_DIRS = null;
+// A node (leaf cluster) at c: three crossed leaf cards (6 triangles), each 2 triangles of
+// a quad. The fragment shader cuts the leaves out of each card (leafMask), so the crown edge
+// is ragged with no extra triangles. The cards form at year birth and grow to size.
+// Corners keep their offset in position; the shader scales them about c (aP1).
+var LEAF_CORNERS = [[-1, -1], [1, -1], [-1, 1], [-1, 1], [1, -1], [1, 1]];
 function addNode(acc, c, birth, size) {
-  if (!OCT_DIRS) OCT_DIRS = new THREE.OctahedronGeometry(1, 0).toNonIndexed().attributes.position.array;
-  for (var i = 0; i < OCT_DIRS.length; i += 3) {
-    acc.add(c, c, [OCT_DIRS[i], OCT_DIRS[i + 1], OCT_DIRS[i + 2]], 0, birth, 0, 2, 0, size);
+  var up = [0, 1, 0];
+  var rr = Math.hypot(c[0], c[2]);
+  var out = rr > 1e-6 ? [c[0] / rr, 0, c[2] / rr] : [0, 0, 0];
+  var ph = Math.abs(Math.sin(c[0] * 91.7 + c[1] * 47.3 + c[2] * 13.1)) * Math.PI; // fixed per node
+  for (var k = 0; k < 3; k++) {
+    var th = ph + k * Math.PI / 3, cs = Math.cos(th), sn = Math.sin(th);
+    var h = [cs, 0, sn];                    // card horizontal axis
+    var nc = [-sn, 0, cs];                  // card normal (horizontal)
+    // shading normal: out from the trunk and up, so the crown lights like a dome, not a flat card
+    var n = v3unit([out[0] * 0.6 + up[0] * 0.8 + nc[0] * 0.25, out[1] * 0.6 + up[1] * 0.8 + nc[1] * 0.25, out[2] * 0.6 + up[2] * 0.8 + nc[2] * 0.25]);
+    for (var j = 0; j < LEAF_CORNERS.length; j++) {
+      var su = LEAF_CORNERS[j][0], sv = LEAF_CORNERS[j][1];
+      var p = [c[0] + h[0] * su * size * 0.9, c[1] + sv * size * 0.75, c[2] + h[2] * su * size * 0.9];
+      acc.add(p, c, n, 0, birth, 0, 2, 0, size, [su, sv]);
+    }
   }
 }
 
@@ -489,12 +576,18 @@ function buildProtoMeshes() {
   }
   if (!S.leafMat) {
     var lm = makeFoliageMat(true), prev = lm.onBeforeCompile;
-    lm.onBeforeCompile = function (sh) { prev(sh); injectTreeVertex(sh); };
+    lm.onBeforeCompile = function (sh) { prev(sh); injectTreeVertex(sh); injectLeafMask(sh); };
+    lm.alphaTest = 0.5; lm.side = THREE.DoubleSide; // leaf cards are alpha-cut and seen from both sides
     S.leafMat = lm;
   }
   if (!S.depthMat) {
     S.depthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     S.depthMat.onBeforeCompile = injectTreeVertex;
+  }
+  if (!S.leafDepthMat) {
+    // shadows of the leaf cards are cut the same way, so the crowns cast lacy shadows
+    S.leafDepthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, alphaTest: 0.5, side: THREE.DoubleSide });
+    S.leafDepthMat.onBeforeCompile = function (sh) { injectTreeVertex(sh); injectLeafMask(sh); };
   }
   S.protoMeshes = S.treeGeo.map(function (g) {
     var tree = new Float32Array(slots * 4), age = new Float32Array(slots);
@@ -505,9 +598,9 @@ function buildProtoMeshes() {
     });
     var bark = new THREE.InstancedMesh(bg, S.barkMat, slots);
     var leaf = new THREE.InstancedMesh(lg, S.leafMat, slots);
-    [bark, leaf].forEach(function (m) {
+    [bark, leaf].forEach(function (m, j) {
       m.count = 0; m.frustumCulled = false; m.castShadow = true; m.receiveShadow = true;
-      m.customDepthMaterial = S.depthMat;
+      m.customDepthMaterial = j === 0 ? S.depthMat : S.leafDepthMat;
       scene.add(m);
     });
     return { bark: bark, leaf: leaf, tree: tree, age: age, n: 0 };
@@ -538,7 +631,7 @@ function applyCamera() {
                       c.target.y + c.dist * Math.cos(c.phi),
                       c.target.z + c.dist * sp * Math.cos(c.theta));
   camera.lookAt(c.target);
-  if (S.real && scene.fog) { scene.fog.near = c.dist * 0.9; scene.fog.far = c.dist * 4; }
+  if (S.real && scene.fog) { scene.fog.near = c.dist * 0.9; scene.fog.far = c.dist * 2.2; }
 }
 
 function standOrigin(id) {
@@ -608,6 +701,7 @@ function buildGround() {
     var R = Math.max(b.maxx - b.minx, b.maxy - b.miny) / 2 + 200;
     S.sun.target.position.set(cx, 0, cz);
     S.sun.position.set(cx + 1.2 * R, 2 * R, cz + 0.8 * R);
+    SUN_DIR_U.value.copy(S.sun.position).sub(S.sun.target.position).normalize();
     var sc = S.sun.shadow.camera;
     sc.left = -R; sc.right = R; sc.top = R; sc.bottom = -R; sc.near = 1; sc.far = 8 * R;
     sc.updateProjectionMatrix();
@@ -617,7 +711,7 @@ function buildGround() {
 
 function refreshHighlight() {
   S.planes.forEach(function (p) {
-    p.material.color.setHex(p.userData.stand === S.selected ? GROUND_SEL : GROUND_BASE);
+    p.material.color.setHex(p.userData.stand === S.selected ? GROUND_SEL : (S.real ? GROUND_REAL : GROUND_BASE));
   });
 }
 
@@ -682,6 +776,7 @@ function parseTrees(text) {
     n: n, sid: new Int32Array(n), yr: new Float32Array(n), tid: new Int32Array(n), sp: new Uint16Array(n),
     x: new Float32Array(n), y: new Float32Array(n), dbh: new Float32Array(n), ht: new Float32Array(n),
     cr: new Float32Array(n), cw: new Float32Array(n), rl: new Float32Array(n),
+    snag: new Uint8Array(n), born: new Float32Array(n),
     spCodes: [], spColor: [], hasRL: false, hasCR: false, hasCW: false
   };
   var spIdx = new Map();
@@ -703,6 +798,10 @@ function parseTrees(text) {
     T.cr[i] = num(cell(f, col.crown_ratio_pct));
     T.cw[i] = num(cell(f, col.crown_width_ft));
     T.rl[i] = num(cell(f, col.rel_light));
+    // optional columns: a standing dead tree (no crown), and the year a tree first stood
+    T.snag[i] = String(cell(f, col.status)).trim() === 'snag' ? 1 : 0;
+    var bornV = num(cell(f, col.born));
+    T.born[i] = isNaN(bornV) ? 0 : bornV;
     if (!isNaN(T.cr[i])) crCount++;
     if (!isNaN(T.cw[i])) cwCount++;
     if (!isNaN(T.rl[i])) rlCount++;
@@ -714,6 +813,7 @@ function parseTrees(text) {
     return new THREE.Color(sp ? sp[1] : GREY);
   });
   T.summerColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.summer[c] || GREY); });
+  T.realColor = T.spCodes.map(function (c) { return new THREE.Color(REAL_SUMMER[c] || GREY); });
   T.fallColor = T.spCodes.map(function (c) { return new THREE.Color(FOLIAGE.fall[c] || GREY); });
   return T;
 }
@@ -796,7 +896,7 @@ async function handleFiles(fileList) {
 }
 
 // Built-in data: data/ is packed by tools/viewer/pack_data.py from the 200-year
-// run in sample/. stands.csv.gz is gzip of CSV; trees.fst.gz is gzip of the FST1
+// run in sample/. stands.csv.gz is gzip of CSV; trees.fst.gz is gzip of the FST2
 // binary (format described at the top of pack_data.py). Both are decoded in the
 // browser into the CSV text that loadText already parses.
 async function gunzipFetch(url) {
@@ -809,33 +909,35 @@ async function gunzipFetch(url) {
 function decodeFst(buf) {
   var d = new Uint8Array(buf), i = 0;
   function uv() { var n = 0, m = 1, b; do { b = d[i++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
-  if (String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'FST1') throw new Error('trees data is not FST1');
+  if (String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'FST2') throw new Error('trees data is not FST2');
   i = 4;
   var nseg = uv(), ny = uv(), years = [], sps = [], k, j, streams = [];
   for (k = 0; k < ny; k++) years.push(uv());
   var nsp = uv();
   for (k = 0; k < nsp; k++) { var L = uv(); sps.push(String.fromCharCode.apply(null, d.subarray(i, i + L))); i += L; }
-  for (k = 0; k < 12; k++) { var n = uv(); streams.push({ b: d.subarray(i, i + n), p: 0 }); i += n; }
+  for (k = 0; k < 14; k++) { var n = uv(); streams.push({ b: d.subarray(i, i + n), p: 0 }); i += n; }
   function u8(s) { return s.b[s.p++]; }
   function suv(s) { var n = 0, m = 1, b; do { b = s.b[s.p++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
   function ssv(s) { var n = suv(s); return n % 2 ? -(n + 1) / 2 : n / 2; }
   var st = streams[0], tids = streams[1], xd = streams[2], yd = streams[3], sp = streams[4],
       start = streams[5], ln = streams[6], dbhd = streams[7], htd = streams[8], crd = streams[9],
-      cwd = streams[10], cwmiss = streams[11];
-  var lines = ['stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft,rel_light'];
+      cwd = streams[10], cwmiss = streams[11], snagS = streams[12], bornS = streams[13];
+  var lines = ['stand_id,year,tree_id,species,x_ft,y_ft,dbh_in,height_ft,crown_ratio_pct,crown_width_ft,rel_light,status,born'];
   var px = 0, py = 0;
   for (k = 0; k < nseg; k++) {
     var stand = u8(st), tid = suv(tids);
     px += ssv(xd); py += ssv(yd);
     var spc = sps[u8(sp)], s0 = u8(start), n2 = u8(ln);
+    var isSnag = u8(snagS), born = suv(bornS);
     var pd = 0, ph = 0, pc = 0, pw = 0;
     var xs = (px / 100).toFixed(2), ys = (py / 100).toFixed(2);
     for (j = 0; j < n2; j++) {
       pd += ssv(dbhd); ph += ssv(htd); pc += ssv(crd);
       var cw = '';
       if (!u8(cwmiss)) { pw += ssv(cwd); cw = (pw / 100).toFixed(2); }
+      // a snag has no crown ratio: its crown fields are empty
       lines.push([stand, years[s0 + j], tid, spc, xs, ys, (pd / 1000).toFixed(3), (ph / 100).toFixed(2),
-                  (pc / 100).toFixed(2), cw, ''].join(','));
+                  isSnag ? '' : (pc / 100).toFixed(2), cw, '', isSnag ? 'snag' : 'live', born].join(','));
     }
   }
   return lines.join('\n') + '\n';
@@ -875,23 +977,26 @@ async function loadSample() {
 function buildTreeMesh() {
   if (!renderer) return;
   buildProtoMeshes();
-  [S.mesh, S.sphere].forEach(function (m) {
+  [S.mesh, S.sphere, S.stick].forEach(function (m) {
     if (!m) return;
     scene.remove(m);
     m.geometry.dispose();
   });
-  S.mesh = null; S.sphere = null;
+  S.mesh = null; S.sphere = null; S.stick = null;
   if (!S.idx || S.idx.slots === 0) return;
   // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
   var mat = S.real ? S.foliage.real : S.foliage.flat;
   var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), mat, S.idx.slots);
   var sph = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), mat, S.idx.slots);
-  [cone, sph].forEach(function (m) {
+  // far standing dead trees: a thin unit cylinder (a stick), in bark colour
+  if (!S.stickMat) S.stickMat = new THREE.MeshStandardMaterial({ color: 0x6b5a46, roughness: 1, metalness: 0 });
+  var stick = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1), S.stickMat, S.idx.slots);
+  [cone, sph, stick].forEach(function (m) {
     m.count = 0; m.frustumCulled = false; m.visible = !S.real;
     m.castShadow = !!S.real; m.receiveShadow = !!S.real;
     scene.add(m);
   });
-  S.mesh = cone; S.sphere = sph;
+  S.mesh = cone; S.sphere = sph; S.stick = stick;
 }
 
 function bracket(Y, t) {
@@ -917,21 +1022,30 @@ function rampColor(v, out) {
 }
 
 function renderTrees(t, snap) {
-  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere;
-  if (!mesh || !sph || !T || !I) return 0;
-  var nCone = 0, nSph = 0, nearN = 0;
-  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { p.n = 0; });
+  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick;
+  if (!mesh || !sph || !stick || !T || !I) return 0;
+  var nCone = 0, nSph = 0, nStk = 0, nearN = 0;
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { p.n = 0; p.spList = []; });
+  // species of each drawn instance, for the hover label
+  var coneSp = [], sphSp = [];
   var br = bracket(I.years, t), k0 = br[0], k1 = br[1], f = br[2];
   var slots = I.slots, rowOf = I.rowOf;
   var n0 = k0 * slots, n1 = k1 * slots;
   var colourByRL = el.colorBy.value === 'rel_light' && T.hasRL;
   var colArr = el.colorBy.value === 'fall' ? T.fallColor : (el.colorBy.value === 'summer' ? T.summerColor : T.spColor);
+  // realistic look with species colour: natural greens, with a little per-tree variation
+  var realLook = S.real && el.colorBy.value === 'species' && T.realColor;
+  if (realLook) colArr = T.realColor;
+  function jitterCol(sIdx, sp, out) {
+    var hsh = Math.abs(Math.sin(sIdx * 12.9898 + 3.1) * 43758.5453) % 1;
+    return out.copy(colArr[sp]).multiplyScalar(1 + REAL_JITTER * (2 * hsh - 1));
+  }
   // before the first logged tree year there are no trees to draw (e.g. a pasture at year 0)
   var nSlots = t < I.years[0] ? 0 : slots;
   for (var s = 0; s < nSlots; s++) {
     var r0 = rowOf[n0 + s], r1 = rowOf[n1 + s];
     if (r0 < 0 && r1 < 0) continue;  // tree not logged at either bracketing year
-    var x, y, ht, cr, cw, rl, sp, dbh;
+    var x, y, ht, cr, cw, rl, sp, dbh, snagNow;
     if (!snap && r0 >= 0 && r1 >= 0) {
       // interpolate between logged years (display choice)
       x = lerpNaN(T.x[r0], T.x[r1], f);
@@ -942,16 +1056,20 @@ function renderTrees(t, snap) {
       rl = lerpNaN(T.rl[r0], T.rl[r1], f);
       dbh = lerpNaN(T.dbh[r0], T.dbh[r1], f);
       sp = T.sp[r0];
+      snagNow = f >= 0.5 ? T.snag[r1] : T.snag[r0];
     } else {
       // one logged state only: the nearer one when snapping, otherwise whichever is present.
       // A tree first logged at the next year (a seedling) is not drawn until that year.
-      if (!snap && r0 < 0 && k0 !== k1) continue;
+      // a seedling first logged at the next year is drawn from the year it stood (its birth)
+      if (!snap && r0 < 0 && k0 !== k1 && T.born[r1] > t) continue;
       var r =(snap && r1 >= 0 && (f >= 0.5 || r0 < 0)) ? r1 : (r0 >= 0 ? r0 : r1);
       x = T.x[r]; y = T.y[r]; ht = T.ht[r]; cr = T.cr[r]; cw = T.cw[r]; rl = T.rl[r]; sp = T.sp[r]; dbh = T.dbh[r];
+      snagNow = T.snag[r];
     }
     if (isNaN(ht) || isNaN(x) || isNaN(y)) continue;
+    // a snag: standing dead, no crown; drawn as a bare trunk (R = -1 tells the shader)
     var radius = isNaN(cw) ? 0.15 * ht : cw / 2;
-    var crown = isNaN(cr) ? 0.4 : cr / 100;
+    var crown = snagNow ? 0 : (isNaN(cr) ? 0.4 : cr / 100);
     var base = ht * (1 - crown);
     var h = ht - base;
     // realistic, near: the tree's fixed skeleton; the shader sets its size from H, R, B, D (feet)
@@ -963,7 +1081,8 @@ function renderTrees(t, snap) {
     if (near) {
       var pm = S.protoMeshes[T.deciduous[sp] ? (s % 2) : 2];
       var j = 4 * pm.n;
-      pm.tree[j] = ht; pm.tree[j + 1] = radius; pm.tree[j + 2] = base;
+      // R = -1 marks a snag: the shader keeps the trunk and drops the crown
+      pm.tree[j] = ht; pm.tree[j + 1] = snagNow ? -1 : radius; pm.tree[j + 2] = base;
       pm.tree[j + 3] = isNaN(dbh) ? 0.03 * ht : dbh / 12;
       pm.age[pm.n] = t;
       _p.set(x, 0, y);
@@ -972,8 +1091,17 @@ function renderTrees(t, snap) {
       _m.compose(_p, _q, _s);
       pm.bark.setMatrixAt(pm.n, _m);
       pm.leaf.setMatrixAt(pm.n, _m);
-      pm.leaf.setColorAt(pm.n, colArr[sp]);
+      pm.leaf.setColorAt(pm.n, realLook ? jitterCol(s, sp, _c) : colArr[sp]);
+      pm.spList[pm.n] = sp;
       pm.n++; nearN++;
+      continue;
+    }
+    if (snagNow) {
+      // far standing dead tree: a stick the height of the tree, no crown
+      var sr = isNaN(dbh) ? 0.15 : Math.max(0.15, dbh / 24);
+      _p.set(x, ht / 2, y); _q.identity(); _s.set(sr, ht, sr);
+      _m.compose(_p, _q, _s);
+      stick.setMatrixAt(nStk++, _m);
       continue;
     }
     _p.set(x, base + h / 2, y);
@@ -981,17 +1109,17 @@ function renderTrees(t, snap) {
     if (T.deciduous[sp]) {
       // oblate spheroid: horizontal radius = crown radius, vertical semi-axis = half the crown depth
       _s.set(radius, h / 2, radius);
-      target = sph; n = nSph++;
+      target = sph; n = nSph++; sphSp[n] = sp;
     } else {
       _s.set(radius, h, radius);
-      target = mesh; n = nCone++;
+      target = mesh; n = nCone++; coneSp[n] = sp;
     }
     _m.compose(_p, _q, _s);
     target.setMatrixAt(n, _m);
     if (colourByRL) {
       if (isNaN(rl)) _c.copy(GREY_COL); else rampColor(rl, _c);
     } else {
-      _c.copy(colArr[sp]);
+      if (realLook) jitterCol(s, sp, _c); else _c.copy(colArr[sp]);
     }
     target.setColorAt(n, _c);
   }
@@ -1005,12 +1133,15 @@ function renderTrees(t, snap) {
     p.leaf.instanceMatrix.needsUpdate = true;
     if (p.leaf.instanceColor) p.leaf.instanceColor.needsUpdate = true;
   });
-  [mesh, sph].forEach(function (m, j) {
-    m.count = j === 0 ? nCone : nSph;
+  [[mesh, nCone], [sph, nSph], [stick, nStk]].forEach(function (pair) {
+    var m = pair[0];
+    m.count = pair[1];
     m.instanceMatrix.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   });
-  return nCone + nSph;
+  mesh.userData.sp = coneSp; sph.userData.sp = sphSp;
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { p.leaf.userData.sp = p.spList; });
+  return nCone + nSph + nStk;
 }
 
 // ---- legend, notes, timeline ----------------------------------------------
@@ -1027,7 +1158,7 @@ function buildLegend() {
     var arr = mode === 'fall' ? T.fallColor : (mode === 'summer' ? T.summerColor : null);
     T.spCodes.forEach(function (code, k) {
       var sp = SPECIES[code];
-      var col = arr ? '#' + arr[k].getHexString() : (sp ? sp[1] : GREY);
+      var col = arr ? '#' + arr[k].getHexString() : (S.real ? (REAL_SUMMER[code] || GREY) : (sp ? sp[1] : GREY));
       parts.push('<span><span class="sw" style="background:' + col + '"></span>' + (sp ? sp[0] : code) + ' (' + code + ')</span>');
     });
     if (arr) parts.push('<span class="muted">illustrative foliage palette, not measured colours</span>');
@@ -1381,7 +1512,7 @@ el.scene.addEventListener('pointerdown', function (e) {
   el.scene.style.cursor = 'grabbing';
 });
 el.scene.addEventListener('pointermove', function (e) {
-  if (!drag) return;
+  if (!drag) { queueHover(e); return; }
   var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.x = e.clientX; drag.y = e.clientY;
   drag.moved += Math.abs(dx) + Math.abs(dy);
@@ -1389,6 +1520,42 @@ el.scene.addEventListener('pointermove', function (e) {
   S.cam.phi = Math.min(1.5, Math.max(0.08, S.cam.phi - dy * 0.006));
   S.dirty = true;
 });
+// hover: the species of the canopy under the pointer (the crown instance the ray hits first)
+var hoverEv = null, hoverQueued = false;
+function queueHover(e) {
+  hoverEv = e;
+  if (hoverQueued) return;
+  hoverQueued = true;
+  requestAnimationFrame(updateHover);
+}
+function hoverSpecies(e) {
+  if (!renderer || !camera || !S.mesh) return null;
+  var rect = el.scene.getBoundingClientRect();
+  var ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  var objs = [];
+  [S.mesh, S.sphere].forEach(function (m) { if (m && m.visible && m.count > 0) objs.push(m); });
+  if (S.protoMeshes) S.protoMeshes.forEach(function (p) { if (p.leaf.visible && p.leaf.count > 0) objs.push(p.leaf); });
+  var hits = raycaster.intersectObjects(objs, false);
+  for (var i = 0; i < hits.length; i++) {
+    var list = hits[i].object.userData.sp;
+    if (list && hits[i].instanceId !== undefined && list[hits[i].instanceId] !== undefined) return list[hits[i].instanceId];
+  }
+  return null;
+}
+function updateHover() {
+  hoverQueued = false;
+  var sp = (hoverEv && !drag && S.trees) ? hoverSpecies(hoverEv) : null;
+  if (sp === null || sp === undefined) { el.hoverTip.hidden = true; return; }
+  var code = S.trees.spCodes[sp], info = SPECIES[code];
+  el.hoverTip.textContent = (info ? info[0] : code) + ' (' + code + ')';
+  var rect = el.scene.getBoundingClientRect();
+  el.hoverTip.style.left = (hoverEv.clientX - rect.left) + 'px';
+  el.hoverTip.style.top = (hoverEv.clientY - rect.top) + 'px';
+  el.hoverTip.hidden = false;
+}
+el.scene.addEventListener('pointerleave', function () { el.hoverTip.hidden = true; });
+
 function pickStand(e) {
   if (!renderer || !S.planes.length) return null;
   var rect = el.scene.getBoundingClientRect();
@@ -1426,10 +1593,15 @@ el.scene.addEventListener('wheel', function (e) {
 if (renderer) {
   S.foliage = { flat: makeFoliageMat(false), real: makeFoliageMat(true) };
   S.groundTex = makeGroundTex();
-  S.sky = makeSky();
+  S.sky = makeSky(true);
+  S.skyPlain = makeSky(false);
   S.fog = new THREE.Fog(0xdde9f0, 1, 1);
+// a large forest-floor plane under and beyond the stands, so the stand edges do not end in air
+S.bigGround = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshStandardMaterial({ color: 0x46622f, roughness: 1, metalness: 0 }));
+S.bigGround.rotation.x = -Math.PI / 2; S.bigGround.position.y = -0.6; S.bigGround.receiveShadow = true;
+scene.add(S.bigGround);
 }
-el.look.addEventListener('change', function () { setLook(el.look.value === 'real'); });
+el.look.addEventListener('change', function () { S.potato = el.look.value === 'potato'; setLook(el.look.value !== 'flat'); });
 resizeScene();
 updateNotes();
 updateTimeline();

@@ -141,10 +141,10 @@
       <button id="paletteView" type="button" disabled>Colour palette view</button>
       <button id="savePng" type="button">Save canvas PNG</button>
       <button id="gifRecord" type="button">Record GIF</button>
-      <label class="muted">size <input id="gifW" type="number" min="200" max="1600" step="10" value="640" style="width:5em"> ×<input id="gifH" type="number" min="150" max="1200" step="10" value="400" style="width:5em"> px</label>
+      <label class="muted">width <input id="gifW" type="number" min="200" max="1600" step="10" value="390" style="width:5em"> px, height fits the trees and legend</label>
       <select id="gifMode" aria-label="GIF mode"><option value="understory" selected>time-lapse, understory view</option><option value="orbit">orbit at this year</option></select>
       <label class="muted">elev. <input id="gifElev" type="number" min="0" max="89" value="8" style="width:4em"> °</label>
-      <label class="muted">distance <input id="gifDist" type="number" min="20" max="600" value="250" style="width:5em"> ft</label>
+      <label class="muted">distance <input id="gifDist" type="number" min="20" max="600" value="340" style="width:5em"> ft</label>
       <select id="gifFrames" aria-label="GIF frames (orbit)"><option value="24">24 frames</option><option value="48" selected>48 frames</option><option value="96">96 frames</option></select>
       <span id="gifStatus" class="muted"></span>
       <span class="muted">Drag to orbit, wheel to zoom, click a stand to select it, double-click to zoom to it.</span>
@@ -2421,28 +2421,40 @@ function gifLegend(T) {
     return { code: c, name: spMeta(c).name, hex: '#' + cols[k].getHexString(), n: counts[k] };
   }).filter(function (o) { return o.n > 0; });
 }
-function gifOverlay(ctx, w, h, title, legend) {
+// the legend, packed: small type, the swatch and the name, as many columns as the frame
+// width allows. The layout is the same for every frame, so it is also used to leave room.
+var GIF_FULL_H = 844;  // the nominal frame height the camera projects into
+var GIF_LEG_FONT = '10px system-ui, -apple-system, Segoe UI, sans-serif';
+function gifLegendLayout(ctx, w, names) {
+  ctx.font = GIF_LEG_FONT;
+  var widest = 0;
+  names.forEach(function (n) { widest = Math.max(widest, ctx.measureText(n).width); });
+  var colW = Math.ceil(widest) + 16;  // swatch (8) and its gap (4), then the name
+  var cols = Math.max(1, Math.min(names.length, Math.floor((w - 8) / colW)));
+  var rows = Math.ceil(names.length / cols), rowH = 12;
+  return { colW: colW, cols: cols, rows: rows, rowH: rowH, boxH: rows * rowH + 6 };
+}
+function gifOverlay(ctx, w, h, title, legend, layout) {
   ctx.textBaseline = 'middle';
-  ctx.font = '600 15px system-ui, -apple-system, Segoe UI, sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = '600 14px system-ui, -apple-system, Segoe UI, sans-serif';
   var tw = ctx.measureText(title).width;
-  ctx.fillRect(8, 8, tw + 16, 26);
-  ctx.fillStyle = '#1f2a1d';
-  ctx.fillText(title, 16, 21);
-  // legend: swatch and full name, in columns along the bottom
-  ctx.font = '12px system-ui, -apple-system, Segoe UI, sans-serif';
-  var colW = 190, cols = Math.max(1, Math.floor((w - 16) / colW)), rows = Math.ceil(legend.length / cols);
-  var boxH = rows * 18 + 10, y0 = h - boxH - 8;
   ctx.fillStyle = 'rgba(255,255,255,0.88)';
-  ctx.fillRect(8, y0, w - 16, boxH);
+  ctx.fillRect(4, 4, tw + 12, 22);
+  ctx.fillStyle = '#1f2a1d';
+  ctx.fillText(title, 10, 15);
+  // legend along the bottom
+  var y0 = h - layout.boxH - 4;
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillRect(4, y0, w - 8, layout.boxH + 2);
+  ctx.font = GIF_LEG_FONT;
   legend.forEach(function (o, i) {
-    var x = 16 + (i % cols) * colW, y = y0 + 9 + Math.floor(i / cols) * 18 + 7;
+    var x = 8 + (i % layout.cols) * layout.colW, y = y0 + 4 + Math.floor(i / layout.cols) * layout.rowH + layout.rowH / 2;
     ctx.fillStyle = o.hex;
-    ctx.fillRect(x, y - 6, 12, 12);
+    ctx.fillRect(x, y - 4, 8, 8);
     ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.strokeRect(x + 0.5, y - 5.5, 11, 11);
+    ctx.strokeRect(x + 0.5, y - 3.5, 7, 7);
     ctx.fillStyle = '#1f2a1d';
-    ctx.fillText(o.name + ' (' + o.code + ')', x + 18, y);
+    ctx.fillText(o.name + ' (' + o.code + ')', x + 12, y);
   });
 }
 function gifStatus(msg, isErr) {
@@ -2463,22 +2475,19 @@ async function gifRecord() {
   document.getElementById('gifFrames').disabled = mode === 'understory';
   // time-lapse: one frame for every simulated year; orbit: the chosen number of frames
   var frames = mode === 'understory' ? timeline().length : +document.getElementById('gifFrames').value;
-  // the frame is rendered at exactly this size (the camera's aspect follows it)
-  var w = Math.round(Math.min(1600, Math.max(200, +document.getElementById('gifW').value || GIF_W)));
-  var h = Math.round(Math.min(1200, Math.max(150, +document.getElementById('gifH').value || 400)));
+  // the width is set; the height fits the frame: from just above the tallest tree of the last
+  // year (the late stage) down to the acre's ground edge, with the legend under the ground
+  var w = Math.round(Math.min(1600, Math.max(200, +document.getElementById('gifW').value || 390)));
+  // the camera sees a fixed nominal frame of GIF_FULL_H pixels; the recorded frame is a window onto it
   renderer.setPixelRatio(1);
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
+  camera.aspect = w / GIF_FULL_H;
   camera.updateProjectionMatrix();
-  // room for the legend: the legend is sized for every species in the run, and the stand is
-  // moved up by half of that space so it sits above the centre of the frame
-  var colsL = Math.max(1, Math.floor((w - 16) / 190)), legendRows = Math.ceil((SIM.base ? SIM.base.spCodes.length : S.trees.spCodes.length) / colsL);
-  var legendPx = legendRows * 18 + 10 + 8;
-  var shiftFrac = (legendPx / 2) / h;
-  camera.setViewOffset(w, h, 0, h * shiftFrac, w, h);
   var cv = document.createElement('canvas');
-  cv.width = w; cv.height = h;
+  cv.width = w; cv.height = 1;
   var ctx = cv.getContext('2d');
+  // the legend lists every species in the run, so its room is the same in every frame
+  var allCodes = SIM.base ? SIM.base.spCodes : S.trees.spCodes;
+  var layout = gifLegendLayout(ctx, w, allCodes.map(function (cd) { return spMeta(cd).name + ' (' + cd + ')'; }));
   var c = S.cam;
   var saved = { theta: c.theta, phi: c.phi, dist: c.dist, target: c.target.clone(), playing: S.playing, scrub: SIM.userScrub, t: S.t };
   S.playing = false; SIM.userScrub = true;  // hold the year and the view while recording
@@ -2486,14 +2495,36 @@ async function gifRecord() {
   var years = null;
   if (mode === 'understory') {
     var elev = Math.min(89, Math.max(0, +document.getElementById('gifElev').value || 8));
-    var dist = Math.max(20, +document.getElementById('gifDist').value || 250);
     var b = S.bounds;
+    // the distance is for a one-acre stand; a larger stand is framed from proportionally farther away
+    var extent = Math.max(b.maxx - b.minx, b.maxy - b.miny);
+    var dist = Math.max(20, +document.getElementById('gifDist').value || 340) * Math.max(1, extent / SIDE);
     c.target.set((b.minx + b.maxx) / 2, 10, (b.miny + b.maxy) / 2);  // near the ground: the understory
     c.phi = Math.PI / 2 - elev * Math.PI / 180;
     c.dist = dist;
     // every simulated year, first to last
     years = timeline();
+    S.t = years[years.length - 1];
+    draw();  // load the late-stage trees
   }
+  var b = S.bounds, T = S.trees;
+  applyCamera(); camera.updateMatrixWorld();
+  var pv = new THREE.Vector3();
+  var screenY = function (x, y, z) { return (1 - pv.set(x, y, z).project(camera).y) / 2 * GIF_FULL_H; };
+  var groundY = 0;
+  [[b.minx, b.miny], [b.maxx, b.miny], [b.minx, b.maxy], [b.maxx, b.maxy]].forEach(function (q) {
+    groundY = Math.max(groundY, screenY(q[0], 0, q[1]));
+  });
+  // the highest tree apex on screen (a nearer, taller crown can project above the tallest tree)
+  var treeY = groundY;
+  for (var i = 0; i < T.n; i++) treeY = Math.min(treeY, screenY(T.x[i], T.ht[i], T.y[i]));
+  var top = Math.max(0, Math.floor(treeY - 14));             // a little sky above the highest apex
+  // keep the frame to the nominal frame's height: a crown projected very close to the camera
+  // must not stretch the recording
+  var h = Math.round(Math.min(GIF_FULL_H - top, Math.max(150, groundY - top + layout.boxH + 8)));
+  renderer.setSize(w, h, false);
+  cv.height = h;
+  camera.setViewOffset(w, GIF_FULL_H, 0, top, w, h);
   // species colours are reserved in the palette, so every species in the run keeps an exact colour
   var colsAll = el.colorBy.value === 'species' ? S.trees.spColor : S.trees.realColor;
   var reserved = S.trees.spCodes.map(function (cd, k) {
@@ -2501,21 +2532,32 @@ async function gifRecord() {
     return [v >> 16, (v >> 8) & 255, v & 255];
   });
   var pal = null, cache = new Map(), indices = [];
+  // draws frame i (the scene, the title and the legend) and returns its pixels
+  var renderAt = function (i) {
+    if (years) S.t = years[i];
+    else c.theta = saved.theta + 2 * Math.PI * i / frames;
+    draw();
+    var row = SIM.frames.length ? SIM.rows[SIM.shown] : null;
+    var title = row ? 'Year ' + row.yr + '  ·  ' + Math.round(row.tpa) + ' trees/ac  ·  ' + row.ba.toFixed(1) + ' ft²/ac'
+                    : 'Year ' + Math.round(S.t);
+    ctx.fillStyle = '#f4f6f2';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(renderer.domElement, 0, 0, w, h);
+    gifOverlay(ctx, w, h, title, gifLegend(S.trees), layout);
+    return ctx.getImageData(0, 0, w, h).data;
+  };
   try {
+    // the palette comes from frames spread over the whole run, so colours that appear only in later
+    // years (trees that are not in the first frame, such as a pasture start) are in it
+    var sampleN = Math.min(frames, 16), len = w * h * 4, all = new Uint8ClampedArray(sampleN * len);
+    for (var k = 0; k < sampleN; k++) {
+      gifStatus('Sampling colours ' + (k + 1) + ' of ' + sampleN + ' …');
+      all.set(renderAt(Math.round(k * (frames - 1) / Math.max(1, sampleN - 1))), k * len);
+      await yieldToPaint();
+    }
+    pal = gifPalette(all, w, h * sampleN, reserved);
     for (var i = 0; i < frames; i++) {
-      if (years) S.t = years[i];
-      else c.theta = saved.theta + 2 * Math.PI * i / frames;
-      draw();
-      var row = SIM.frames.length ? SIM.rows[SIM.shown] : null;
-      var title = row ? 'Year ' + row.yr + '  ·  ' + Math.round(row.tpa) + ' trees/ac  ·  ' + row.ba.toFixed(1) + ' ft²/ac'
-                      : 'Year ' + Math.round(S.t);
-      ctx.fillStyle = '#f4f6f2';
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(renderer.domElement, 0, 0, w, h);
-      gifOverlay(ctx, w, h, title, gifLegend(S.trees));
-      var data = ctx.getImageData(0, 0, w, h).data;
-      if (!pal) pal = gifPalette(data, w, h, reserved);
-      indices.push(gifIndex(data, w * h, pal, cache));
+      indices.push(gifIndex(renderAt(i), w * h, pal, cache));
       gifStatus('Recording frame ' + (i + 1) + ' of ' + frames + ' …');
       await yieldToPaint();
     }

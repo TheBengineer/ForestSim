@@ -56,10 +56,10 @@ fn py_round(x: f64) -> f64 {
 
 /// Whole-tree allocation per (species, class), largest-remainder rounding over the block.
 /// Returns (species index, class index, count). Mirrors `allocate()` in the Python generator.
-pub fn allocate(ba_target: f64, mix: &[f64; 8]) -> Vec<(usize, usize, u64)> {
+pub fn allocate(ba_target: f64, mix: &[f64; N_SPECIES]) -> Vec<(usize, usize, u64)> {
     let shares = class_ba_shares();
     let mut cells: Vec<(usize, usize, f64)> = Vec::with_capacity(64);
-    for s in 0..8 {
+    for s in 0..N_SPECIES {
         for k in 0..10 {
             let raw = ba_target * ACRES * mix[s] * shares[k] / ba_per_tree(CLASS_MIDPOINTS[k]);
             cells.push((s, k, raw));
@@ -116,7 +116,7 @@ pub fn block_side_ft() -> f64 {
 /// Generate the initial stand: one `Tree` per stem in the block, with positions drawn from `seed`
 /// and offset by `origin` (ft). Positions use a different RNG stream from the Python generator,
 /// so they do not match its positions; counts, DBH and heights do match.
-pub fn generate_seeded(ba_target: f64, mix: &[f64; 8], seed: u64, origin: (f64, f64)) -> Vec<Tree> {
+pub fn generate_seeded(ba_target: f64, mix: &[f64; N_SPECIES], seed: u64, origin: (f64, f64)) -> Vec<Tree> {
     let mut trees = Vec::new();
     // Order by (species code, class), as the Python generator does (sorted(counts.items())).
     // Tie-breaking in the top-40 RELHT selection depends on this order.
@@ -140,6 +140,6 @@ pub fn generate_seeded(ba_target: f64, mix: &[f64; 8], seed: u64, origin: (f64, 
 }
 
 /// Generate the default stand (seed 0, origin 0,0). Growth results do not depend on positions.
-pub fn generate(ba_target: f64, mix: &[f64; 8]) -> Vec<Tree> {
+pub fn generate(ba_target: f64, mix: &[f64; N_SPECIES]) -> Vec<Tree> {
     generate_seeded(ba_target, mix, 0, (0.0, 0.0))
 }

@@ -101,13 +101,13 @@ pub fn germination_fraction(light: f64) -> f64 {
 /// Share of seed supply per species. Each species gets `SEED_LOCAL_WEIGHT` times its basal-area
 /// share in the stand, plus an even share of the surroundings, so every species in the stand
 /// or within dispersal reach seeds the stand. Sums to 1.
-pub fn seed_shares(trees: &[Tree]) -> [f64; 8] {
-    let mut local_ba = [0.0f64; 8];
+pub fn seed_shares(trees: &[Tree]) -> [f64; N_SPECIES] {
+    let mut local_ba = [0.0f64; N_SPECIES];
     for t in trees {
         local_ba[t.species] += ba_per_tree(t.dbh);
     }
     let total: f64 = local_ba.iter().sum();
-    let mut shares = [0.0f64; 8];
+    let mut shares = [0.0f64; N_SPECIES];
     for s in 0..SPECIES.len() {
         let local = if total > 0.0 { local_ba[s] / total } else { 0.0 };
         shares[s] = SEED_LOCAL_WEIGHT * local + (1.0 - SEED_LOCAL_WEIGHT) * SEED_NEIGHBOUR_SHARE;
@@ -118,12 +118,32 @@ pub fn seed_shares(trees: &[Tree]) -> [f64; 8] {
 /// Add seedlings for one cycle of `years`. Expected counts per species (seed rain * years *
 /// block acres * seed share * germination * survival), rounded to whole trees. New ids continue
 /// from the largest id in the stand, so ids stay unique within a stand (dead ids are not reused).
+/// Relative light at a point on the ground from the crowns above it: each crown whose disc covers
+/// the point attenuates by exp(-K * crown depth in metres). A flat-disc approximation, for seedlings.
+pub fn point_light(x: f64, y: f64, trees: &[Tree]) -> f64 {
+    let mut transmit = 1.0;
+    for t in trees {
+        let (Some(cr), Some(fcw)) = (t.cr, t.fcw) else { continue };
+        let r = fcw / 2.0;
+        let dx = x - t.x;
+        let dy = y - t.y;
+        if dx * dx + dy * dy > r * r {
+            continue;
+        }
+        let depth_m = t.height * 0.3048 * cr / 100.0;
+        let k = if EVERGREEN[t.species] { K_PER_M_EVERGREEN } else { K_PER_M_DECIDUOUS };
+        transmit *= (-k * depth_m).exp();
+    }
+    transmit
+}
+
 pub fn establish_cycle(trees: &mut Vec<Tree>, years: u32, origin: (f64, f64), rng: &mut Rng, year0: u32) {
     let g = germination_fraction(floor_light(trees));
     let shares = seed_shares(trees);
     let stand_ba = stand_ba_per_acre(trees);
     let side = block_side_ft();
     let mut next_id = trees.iter().map(|t| t.id + 1).max().unwrap_or(0);
+    let parents = trees.len();
     for s in 0..SPECIES.len() {
         let expected = SEED_RAIN_PER_ACRE_YR
             * years as f64
@@ -134,6 +154,10 @@ pub fn establish_cycle(trees: &mut Vec<Tree>, years: u32, origin: (f64, f64), rn
         for _ in 0..expected.round() as usize {
             let x = origin.0 + rng.unit() * side;
             let y = origin.1 + rng.unit() * side;
+            // germinated seedlings below the light floor die before they are saved
+            if point_light(x, y, &trees[..parents]) < ESTABLISH_MIN_LIGHT {
+                continue;
+            }
             let cr = crown_ratio_pct(s, SEEDLING_DBH_IN, stand_ba)
                 .map(|c| c.clamp(10.0, 100.0));
             let fcw = cr.and_then(|c| crown_width_ft(s, SEEDLING_DBH_IN, c, HOPKINS_INDEX));
@@ -257,7 +281,8 @@ pub fn cycle_growth(trees: &mut Vec<Tree>, si: f64, years: u32, mult: Option<&[f
     let yrs = years as f64;
     for (i, t) in trees.iter_mut().enumerate() {
         let s = t.species;
-        let g = gmod(s, bals[i]) * mult.map_or(1.0, |m| m[i]);
+        // diameter growth follows the sun the crown gets (the light multiplier), not BAL
+        let g = mult.map_or(1.0, |m| m[i]);
         // height: potential 10-year change in the curve, scaled by PHMOD
         let age0 = age_from_height(s, t.height, si);
         let pot_h = carmean_ht(s, age0 + yrs, si) - carmean_ht(s, age0, si);
@@ -380,6 +405,15 @@ pub struct Snag {
 /// VIGOR_CROWN_LIMIT loses crown ratio, and crown width follows. Below VIGOR_DECLINE, disease
 /// kills at a rate that rises as vigor falls; any tree can die outright. Dead trees leave the
 /// live list and stand as snags for one cycle, then fall. Nothing is removed in one step.
+/// Annual mortality chance from shade, by species' shade class, interpolated over relative light.
+pub fn shade_mortality_per_year(species: usize, light: f64) -> f64 {
+    let row = &SHADE_MORT_PCT[SHADE_CLASS[species]];
+    let x = light.clamp(0.0, 1.0) * 10.0;
+    let i = (x.floor() as usize).min(9);
+    let f = x - i as f64;
+    (row[i] * (1.0 - f) + row[i + 1] * f) / 100.0
+}
+
 pub fn vigor_cycle(
     trees: &mut Vec<Tree>,
     snags: &mut Vec<Snag>,
@@ -401,12 +435,28 @@ pub fn vigor_cycle(
                 t.fcw = crown_width_ft(t.species, t.dbh, new, HOPKINS_INDEX);
             }
         }
+        // crown width follows the light: spreads in sun, shrinks in shade
+        if let Some(cr) = t.cr {
+            if let Some(base) = crown_width_ft(t.species, t.dbh, cr, HOPKINS_INDEX) {
+                let f = (1.0 + CW_LIGHT_GAIN * (light - 0.5)).clamp(CW_MULT_MIN, CW_MULT_MAX);
+                t.fcw = Some(base * f);
+            }
+        }
         let disease = if t.vigor < VIGOR_DECLINE {
             DISEASE_RATE_PER_YEAR * (VIGOR_DECLINE - t.vigor) / VIGOR_DECLINE
         } else {
             0.0
         };
-        let p_yr = (disease + BACKGROUND_OUTRIGHT_PER_YEAR).clamp(0.0, 1.0);
+        let foliage = match t.cr {
+            Some(cr) if cr < FOLIAGE_CR_CRIT => {
+                FOLIAGE_MORT_PER_YEAR * (FOLIAGE_CR_CRIT - cr) / FOLIAGE_CR_CRIT * (t.dbh / FOLIAGE_DBH_REF_IN).min(2.0)
+            }
+            _ => 0.0,
+        };
+        // light requirement rises with crown width; below it, the tree dies at a rate set by the shortfall
+        let req = SHADE_REQ_BASE[SHADE_CLASS[t.species]] + LIGHT_REQ_PER_CROWN_FT * t.fcw.unwrap_or(0.0);
+        let light_death = if light < req { LIGHT_DEATH_PER_YEAR * (req - light) / req } else { 0.0 };
+        let p_yr = (disease + foliage + light_death + BACKGROUND_OUTRIGHT_PER_YEAR + shade_mortality_per_year(t.species, light)).clamp(0.0, 1.0);
         let p_cycle = 1.0 - (1.0 - p_yr).powi(years as i32);
         dead[i] = t.vigor <= 0.0 || rng.unit() < p_cycle;
     }

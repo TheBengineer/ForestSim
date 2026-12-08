@@ -3,20 +3,27 @@
   "files": {
     "stands.csv": {
       "file": "stands.csv.gz",
-      "raw_bytes": 5024,
-      "bytes": 1859,
-      "sha256_raw": "13fd38dbb973967bdb635c8f980fbdfa5b8fc978373e86d784920843eb9cd55d",
-      "source_commit": "21273735530589f2427792fa88227e3aab68c50f"
+      "raw_bytes": 582,
+      "bytes": 312,
+      "sha256_raw": "501ce0b5b4f93826a1d4e8cf533a71fa7592aaa3f0039fba4299f35990ccaf0f",
+      "source_commit": "uncommitted"
+    },
+    "species.csv": {
+      "file": "species.csv",
+      "raw_bytes": 448,
+      "bytes": 448,
+      "sha256_raw": "074614da5a892ed37c3d9414862b4a83eade0b46c326de475fa592f39d951196",
+      "source_commit": "uncommitted"
     },
     "trees.csv": {
       "file": "trees.fst.gz",
       "format": "FST2 (see tools/viewer/pack_data.py)",
-      "raw_bytes": 22889479,
-      "fst_bytes": 3123436,
-      "bytes": 1312845,
-      "sha256_raw": "3d8976a99e439127249f4a4c060995948e7fa43ab9cd3f86d4eb513713ddb0b4",
-      "source_commit": "21273735530589f2427792fa88227e3aab68c50f"
+      "raw_bytes": 34871309,
+      "fst_bytes": 10636397,
+      "bytes": 4407042,
+      "sha256_raw": "58572b26fe130403675947cd231d1b07b19faaccaf4ba6939740b167673b0b13",
+      "source_commit": "uncommitted"
     }
   },
-  "source_commit": "21273735530589f2427792fa88227e3aab68c50f"
+  "source_commit": "27a459f0c51f8e665a4c3a2771f1856fd4b4a1d5"
 }

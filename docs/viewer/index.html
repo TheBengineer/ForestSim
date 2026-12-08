@@ -38,6 +38,10 @@
   #sceneWrap { position:relative; }
   #scene { width:100%; height:560px; display:block; border-radius:6px; background:#f4f6f2; cursor:grab; touch-action:none; }
   #sceneMsg { position:absolute; left:0; right:0; top:44%; text-align:center; color:var(--muted); pointer-events:none; }
+  .hexNudge { position:relative; width:260px; height:240px; flex:0 0 auto; }
+  .hexNudge .nudge { position:absolute; width:86px; height:50px; transform:translate(-50%,-50%); border:1px solid #333; border-radius:6px; font-size:12px; line-height:1.15; padding:2px; }
+  .hexNudge .nudge:disabled { opacity:.55; }
+  .hexCentre { position:absolute; left:130px; top:120px; width:64px; height:64px; transform:translate(-50%,-50%); border-radius:50%; border:2px solid #333; }
   .legend { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin-top:8px; font-size:13px; }
   .sw { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:4px; vertical-align:-1px; border:1px solid rgba(0,0,0,.2); }
   .ramp { display:inline-block; width:160px; height:12px; border-radius:2px; background:linear-gradient(90deg,#440154,#31688e,#35b779,#fde725); border:1px solid rgba(0,0,0,.2); }
@@ -99,18 +103,45 @@
         <option value="rel_light" disabled>rel_light (placeholder)</option>
       </select></label>
       <label>Look <select id="look">
-        <option value="flat" selected>flat</option>
-        <option value="real">realistic (experimental shaders)</option>
+        <option value="flat">flat</option>
+        <option value="real" selected>realistic (experimental shaders)</option>
         <option value="potato">potato (realistic, no shadows, plain sky, no backlight)</option>
         <option value="sprite">fast sprites (a circle at each crown width)</option>
       </select></label>
       <button id="overview" type="button" disabled>Overview</button>
+      <button id="paletteView" type="button" disabled>Colour palette view</button>
+      <button id="savePng" type="button">Save canvas PNG</button>
       <span class="muted">Drag to orbit, wheel to zoom, click a stand to select it, double-click to zoom to it.</span>
     </div>
     <div id="sceneWrap">
       <canvas id="scene" aria-label="3D view of stands and trees"></canvas>
       <div id="sceneMsg"></div>
       <div id="hoverTip" class="hoverTip" hidden></div>
+    </div>
+    <div class="toolbar" aria-label="Species colours">
+      <span class="muted">Species colours (realistic look, colour by species):</span>
+      <span id="pickerList" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center"></span>
+      <button id="resetColours" type="button">Reset colours</button>
+    </div>
+    <div class="toolbar" aria-label="Tree selection">
+      <button id="copyColours" type="button">Copy colour code</button>
+      <span id="copyStatus" class="muted"></span>
+      <button id="selectMode" type="button" aria-pressed="false">Select trees: off</button>
+      <span id="selCount" class="muted">0 selected</span>
+      <button id="clearSel" type="button" disabled>Clear selection</button>
+    </div>
+    <div class="toolbar" aria-label="Nudge selected trees in RGB">
+      <div class="hexNudge" id="hexNudge">
+        <div id="hexCentre" class="hexCentre" title="current colour of the selected trees"></div>
+        <button class="nudge" type="button" data-axis="0" data-dir="1" disabled style="left:130px;top:32px">More red</button>
+        <button class="nudge" type="button" data-axis="1" data-dir="1" disabled style="left:54px;top:164px">More green</button>
+        <button class="nudge" type="button" data-axis="2" data-dir="1" disabled style="left:206px;top:164px">More blue</button>
+        <button class="nudge" type="button" data-axis="0" data-dir="-1" disabled style="left:130px;top:208px">Less red</button>
+        <button class="nudge" type="button" data-axis="1" data-dir="-1" disabled style="left:206px;top:76px">Less green</button>
+        <button class="nudge" type="button" data-axis="2" data-dir="-1" disabled style="left:54px;top:76px">Less blue</button>
+      </div>
+      <div class="muted" style="max-width:340px">Each button shows the selected trees' colour 20% further along that axis. A click moves them 5%. Opposite buttons are opposite directions.</div>
+      <button id="clearNudge" type="button" disabled>Clear nudges</button>
     </div>
     <div class="legend" id="legend"></div>
     <p class="note"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species (sugar maple, yellow birch, beech, red maple, white ash) are drawn as oblate spheroids; evergreens (hemlock, white pine, red spruce) as cones. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
@@ -168,16 +199,17 @@ var DECIDUOUS = { SM: 1, YB: 1, AB: 1, RM: 1, WA: 1 };
 // yellow-green, conifers blue-green; see the northern hardwood reference photo)
 // Step 1: two summer swatches. Step 2: each species is either light or dark.
 var REAL_SWATCH = {
-  light: '#8dbb4e',  // light green: sunlit, paler foliage
-  dark:  '#3c6e44'   // dark green: shaded hardwood and conifer foliage
+  light: '#96b073',  // light green: sunlit deciduous, raised ~25% in brightness to match the reference crop (images/5.png)
+  dark:  '#657850'   // dark green: white pine and conifer, raised ~25% in brightness, still bluer than the light swatch
 };
 var REAL_SPECIES_SWATCH = { SM: 'dark', YB: 'light', AB: 'light', RM: 'dark', WA: 'light', EH: 'dark', WP: 'dark', RS: 'dark' };
 var REAL_SUMMER = {};
 Object.keys(REAL_SPECIES_SWATCH).forEach(function (c) { REAL_SUMMER[c] = REAL_SWATCH[REAL_SPECIES_SWATCH[c]]; });
+var REAL_DEFAULT = Object.assign({}, REAL_SUMMER);
 var REAL_JITTER = 0.18;  // per-tree brightness variation, +/- this fraction
 var RAMP = ['#440154', '#31688e', '#35b779', '#fde725'].map(function (c) { return new THREE.Color(c); });
 var GROUND_BASE = 0xdde8d3, GROUND_SEL = 0xf2e3a0;
-var GROUND_REAL = 0x3f5630;  // realistic look: green understory and litter, not pale sand
+var GROUND_REAL = 0x2c4226;  // realistic look: dark understory and litter in the gaps (the golden sample is shadowed between crowns), not pale sand
 var STOCK_LINES = [
   { name: 'A-line', a: 125, b: 90, x1: 1000, color: '#7a4fb3' },
   { name: 'B-line', a: 65, b: 55, x1: 600, color: '#1f7a8c' },
@@ -193,7 +225,7 @@ var el = {
   hoverTip: document.getElementById('hoverTip'),
   mortNote: $('mortNote'), siNote: $('siNote'),
   play: $('play'), year: $('year'), yearLabel: $('yearLabel'), snap: $('snap'), speed: $('speed'),
-  colorBy: $('colorBy'), look: $('look'), overview: $('overview'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
+  colorBy: $('colorBy'), look: $('look'), overview: $('overview'), paletteView: $('paletteView'), savePng: $('savePng'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
   stand: $('stand'), standInfo: $('standInfo'),
   capBA: $('capBA'), capTPA: $('capTPA'), capQMD: $('capQMD'), capSAW: $('capSAW'),
   cBA: $('cBA'), cTPA: $('cTPA'), cQMD: $('cQMD'), cSAW: $('cSAW'), cStock: $('cStock')
@@ -222,18 +254,19 @@ var S = {
   mesh: null, sphere: null,   // cones (evergreen) and oblate spheroids (deciduous)
   ground: null, planes: [], bounds: null, framed: false,
   cam: { theta: 0.6, phi: 0.95, dist: 3000, target: null },
-  t: 0, playing: false, lastTs: 0, dirty: true, selected: null
+  t: 75, playing: false, lastTs: 0, dirty: true, selected: null  // opens at year 75 (between logged years; interpolated)
 };
 
 // ---- three.js setup --------------------------------------------------------
 var renderer = null, scene = null, camera = null, raycaster = null;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: el.scene, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas: el.scene, antialias: true, preserveDrawingBuffer: true });  // preserve so the canvas can be saved as a PNG
   renderer.setClearColor(0xf4f6f2, 1);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(40, 1, 5, 500000);
+  camera = new THREE.PerspectiveCamera(60, 1, 5, 500000);  // wide lens so the perspective shows (not a flat, orthographic-looking view)
   raycaster = new THREE.Raycaster();
-  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  S.amb = new THREE.AmbientLight(0xffffff, 0.6);
+  scene.add(S.amb);
   var sun = new THREE.DirectionalLight(0xffffff, 0.75);
   sun.position.set(0.6, 1, 0.4);
   sun.castShadow = true;
@@ -241,7 +274,7 @@ try {
   scene.add(sun);
   scene.add(sun.target);
   S.sun = sun;
-  S.hemi = new THREE.HemisphereLight(0xcfe6ff, 0x5a4a35, 0);
+  S.hemi = new THREE.HemisphereLight(0xdce6dc, 0x5a4a35, 0);
   scene.add(S.hemi);
   S.fill = new THREE.DirectionalLight(0xdfe9ff, 0);
   S.fill.position.set(-1, 0.6, -0.5);
@@ -268,19 +301,65 @@ if (renderer) {
 // direction from the scene toward the sun; set when the sun is placed (translucency uses it)
 var SUN_DIR_U = { value: new THREE.Vector3(0.5, 0.7, 0.3).normalize() };
 var BACKLIGHT_U = { value: 0.6 };  // leaf backlight strength (0 in potato mode)
+// RTS-style look (game-engine tricks, not physical lighting):
+// wrapped diffuse: sunlight wraps past the terminator, so the shaded side of a crown is never black
+var WRAP = 0.5;
+function wrapLights(fs, chunk) {
+  var src = THREE.ShaderChunk[chunk];
+  var a = 'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );';
+  var b = 'float dotNL = saturate( ( dot( geometryNormal, directLight.direction ) + ' + WRAP.toFixed(2) + ' ) / ' + (1 + WRAP).toFixed(2) + ' );';
+  if (src.indexOf(a) < 0) return fs;
+  return fs.replace('#include <' + chunk + '>', src.replace(a, b));
+}
+// colour grade after tone mapping: more saturation, cool shadows, warm highlights, lifted blacks
+var GRADE_U = { value: 1.0 };  // 1 = graded, 0 = off (potato)
+var GRADE_GLSL = 'uniform float uGrade;\nvec3 rtsGrade(vec3 c) {\n  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));\n  vec3 g = mix(vec3(l), c, 1.12);\n  g *= mix(vec3(0.96, 1.0, 1.04), vec3(1.01, 1.0, 1.0), smoothstep(0.0, 0.35, l));\n  g = g * 0.94 + vec3(0.006, 0.008, 0.006);\n  return mix(c, max(g, 0.0), uGrade);\n}';
+// branch clumps: the crown surface is split into world-space cells (3D Voronoi); each cell is a
+// branch-tip cluster lit as its own small ball (normal points out from the cell centre), seams
+// between cells are dark gaps, and each cluster gets its own brightness (blocky, not smooth)
+var CLUMP_GLSL = 'vec3 hash33c(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }\n' +
+  'vec3 clumpCell(vec3 p, out float edge, out float tone) {\n' +
+  '  vec3 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0; vec3 o1 = vec3(0.0); vec3 id = vec3(0.0);\n' +
+  '  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {\n' +
+  '    vec3 g = vec3(float(x), float(y), float(z)); vec3 r = g + 0.15 + 0.7 * hash33c(i + g) - f; float d = dot(r, r);\n' +
+  '    if (d < d1) { d2 = d1; d1 = d; o1 = r; id = i + g; } else if (d < d2) { d2 = d; }\n' +
+  '  }\n' +
+  '  edge = sqrt(d2) - sqrt(d1); tone = hash33c(id + 17.0).x; return -o1;\n' +
+  '}\n';
+// branch-cluster size by species, in feet: broadleaf crowns in fine leaf clusters,
+// hemlock and spruce a little coarser, white pine in mid-sized tufts
+var CLUMP_FT = { SM: 2.0, AB: 1.9, WA: 1.8, RM: 1.8, YB: 1.6, WP: 4.5, EH: 2.6, RS: 2.2 };  // broadleaf finest (smaller than hemlock and spruce)
+var CLUMP_DEFAULT = 4.5;
+function clumpFrag(cell, bend, seam) {
+  return '\nfloat cEdge, cTone; vec3 cOff = clumpCell(vWorldP / ' + (typeof cell === 'string' ? cell : cell.toFixed(1)) + ', cEdge, cTone);\n' +
+    'vec3 cN = normalize((viewMatrix * vec4(normalize(cOff), 0.0)).xyz);\n' +
+    'normal = normalize(normal + ' + bend.toFixed(2) + ' * cN);\n' +
+    'diffuseColor.rgb *= mix(' + seam.toFixed(2) + ', 1.0, smoothstep(0.0, 0.35, cEdge)) * (0.82 + 0.36 * cTone);';
+}
+function addGrade(sh) {
+  sh.uniforms.uGrade = GRADE_U;
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', '#include <common>\n' + GRADE_GLSL)
+    .replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\ngl_FragColor.rgb = rtsGrade(gl_FragColor.rgb);')
+    // no specular: leaves and litter seen from this far do not shine (it lit crown edges white)
+    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.directSpecular = vec3(0.0);\nreflectedLight.indirectSpecular = vec3(0.0);');
+}
 function makeFoliageMat(real) {
   if (!real) return new THREE.MeshLambertMaterial();
   var m = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
   m.onBeforeCompile = function (sh) {
     sh.uniforms.uSunDir = SUN_DIR_U; sh.uniforms.uBacklight = BACKLIGHT_U;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n// lumpy silhouette: push each vertex along its normal by a per-cell amount (leaf clusters, not smooth balls)\nfloat fl = fract(sin(dot(floor(position * 7.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\ntransformed += normal * (fl - 0.5) * 0.22;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nattribute float aOcc;\nvarying float vOcc;\nattribute float aClump;\nvarying float vClump;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n// lumpy silhouette: push each vertex along its normal by a per-cell amount (leaf clusters, not smooth balls)\nfloat fl = fract(sin(dot(floor(position * 4.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\ntransformed += normal * (fl - 0.5) * 0.3;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;\nvOcc = aOcc;\nvClump = aClump;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.62 + 0.6 * lv;\n// patch variation: broader clusters of slightly warmer or cooler, brighter or darker canopy\nfloat pt = hash21(floor(vWorldP.xz * 0.12) + 11.0);\ndiffuseColor.rgb *= vec3(0.92 + 0.16 * pt, 0.94 + 0.12 * (1.0 - pt), 0.9 + 0.1 * pt);\ndiffuseColor.rgb *= mix(0.28, 1.12, smoothstep(-0.4, 0.45, vLocalY));  // deeper shade low in the crown, sunlit tops\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n// leaf-cluster bumps: jitter the normal per cell so the sphere reads as foliage, not plastic\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 1.7)), hash21(floor(vWorldP.yz * 1.7) + 7.0), hash21(floor(vWorldP.zx * 1.7) + 3.0)) - 0.5;\nnormal = normalize(normal + 1.2 * bump);');
+      .replace('#include <common>', '#include <common>\n' + CLUMP_GLSL + 'varying vec3 vWorldP;\nvarying float vLocalY;\nvarying float vOcc;\nvarying float vClump;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lv = hash21(floor(vWorldP.xz * 0.6) + vec2(floor(vWorldP.y * 0.6), 0.0));\ndiffuseColor.rgb *= 0.85 + 0.25 * lv;\n// patch variation: broader clusters of slightly warmer or cooler, brighter or darker canopy\nfloat pt = hash21(floor(vWorldP.xz * 0.12) + 11.0);\ndiffuseColor.rgb *= vec3(0.92 + 0.16 * pt, 0.94 + 0.12 * (1.0 - pt), 0.9 + 0.1 * pt);\ndiffuseColor.rgb *= mix(0.65, 0.95, smoothstep(-0.4, 0.45, vLocalY));  // deeper shade low in the crown, sunlit tops\n// a slight pull toward grey; the haze in the golden sample is not copied\nfloat fl2 = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));\ndiffuseColor.rgb = mix(vec3(fl2), diffuseColor.rgb, 0.92);\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n// leaf-cluster bumps: jitter the normal per cell so the sphere reads as foliage, not plastic\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 1.7)), hash21(floor(vWorldP.yz * 1.7) + 7.0), hash21(floor(vWorldP.zx * 1.7) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.15 * bump);' + clumpFrag('vClump', 0.9, 0.62));
+    sh.fragmentShader = wrapLights(sh.fragmentShader, 'lights_physical_pars_fragment');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vOcc;\nreflectedLight.indirectSpecular *= vOcc;');
+    addGrade(sh);
   };
   return m;
 }
@@ -301,19 +380,24 @@ function makeWhitePineMat() {
   m.onBeforeCompile = function (sh) {
     sh.uniforms.uSunDir = SUN_DIR_U; sh.uniforms.uBacklight = BACKLIGHT_U;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n// clumps: push each vertex out or in by a per-cell amount (ragged branch tufts, as in the reference photos)\nfloat cl = hash3(floor(position * vec3(16.0, 9.0, 16.0)));\ntransformed += normal * (cl - 0.5) * 0.16 * step(0.0, position.y + 0.5);')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nattribute float aOcc;\nvarying float vOcc;\nfloat hash3(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n// clumps: push each vertex out or in by a per-cell amount (ragged branch tufts, as in the reference photos)\nfloat cl = hash3(floor(position * vec3(6.0, 5.0, 6.0)));\ntransformed += normal * (cl - 0.5) * 0.3 * step(0.0, position.y + 0.5);')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvWorldP = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvLocalY = position.y;\nvOcc = aOcc;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldP;\nvarying float vLocalY;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n// needle colour, not the species swatch: deep blue-green, lighter toward the crown top\nfloat lv = hash21(floor(vWorldP.xz * 0.9) + vec2(floor(vWorldP.y * 0.9), 0.0));\nvec3 needle = mix(vec3(0.03, 0.09, 0.08), vec3(0.09, 0.17, 0.13), smoothstep(-0.3, 0.5, vLocalY));\ndiffuseColor.rgb = needle * (0.8 + 0.4 * lv);\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 2.2)), hash21(floor(vWorldP.yz * 2.2) + 7.0), hash21(floor(vWorldP.zx * 2.2) + 3.0)) - 0.5;\nnormal = normalize(normal + 1.4 * bump);');
+      .replace('#include <common>', '#include <common>\n' + CLUMP_GLSL + 'varying vec3 vWorldP;\nvarying float vLocalY;\nvarying float vOcc;\nfloat hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nuniform vec3 uSunDir;\nuniform float uBacklight;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n// needle colour, not the species swatch: deep blue-green, lighter toward the crown top\nfloat lv = hash21(floor(vWorldP.xz * 0.9) + vec2(floor(vWorldP.y * 0.9), 0.0));\n// needle colour comes from the species colour (instance colour, set by the picker); the crown top is lighter, its base 25% darker\ndiffuseColor.rgb *= mix(0.75, 1.0, smoothstep(-0.3, 0.5, vLocalY)) * (0.8 + 0.4 * lv);\nvec3 viewDir = normalize(cameraPosition - vWorldP);\nfloat backlit = pow(max(dot(viewDir, -uSunDir), 0.0), 4.0);\ndiffuseColor.rgb *= 1.0 + uBacklight * backlit;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nvec3 bump = vec3(hash21(floor(vWorldP.xy * 2.2)), hash21(floor(vWorldP.yz * 2.2) + 7.0), hash21(floor(vWorldP.zx * 2.2) + 3.0)) - 0.5;\nnormal = normalize(normal + 0.2 * bump);' + clumpFrag(CLUMP_FT.WP, 0.9, 0.58));
+    sh.fragmentShader = wrapLights(sh.fragmentShader, 'lights_lambert_pars_fragment');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= vOcc;\nreflectedLight.indirectSpecular *= vOcc;');
+    addGrade(sh);
   };
   return m;
 }
 function makeGroundMat() {
   if (!S.real) return new THREE.MeshLambertMaterial({ color: GROUND_BASE });
-  return new THREE.MeshStandardMaterial({ color: GROUND_REAL, map: S.groundTex, roughness: 1, metalness: 0 });
+  var m = new THREE.MeshStandardMaterial({ color: GROUND_REAL, map: S.groundTex, roughness: 1, metalness: 0 });
+  m.onBeforeCompile = addGrade;
+  return m;
 }
 function makeGroundTex() {
   var cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
@@ -353,16 +437,22 @@ function setLook(real) {
   if (!renderer) return;
   renderer.shadowMap.enabled = S.real && !S.potato;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = S.real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-  renderer.toneMappingExposure = S.real ? 1.2 : 1.0;
+  // linear tone mapping: ACES washed bright greens toward pale yellow-white; the grade does the styling
+  renderer.toneMapping = S.real ? THREE.LinearToneMapping : THREE.NoToneMapping;
+  renderer.toneMappingExposure = S.real ? 1.6 : 1.0;
+  // RTS lighting: warm key sun, blue sky fill, little flat ambient (shaded sides go blue-green, lit sides golden-green)
+  S.hemi.color.set(0xb8d2e8); S.hemi.groundColor.set(0x4a4030);
   S.hemi.intensity = S.real ? 0.9 : 0;
-  S.sun.intensity = S.real ? 1.0 : 0.75;
-  S.sun.color.set(S.real ? 0xfff1d6 : 0xffffff);
-  S.fill.intensity = S.real ? 0.35 : 0;
+  S.sun.intensity = S.real ? 1.5 : 0.75;
+  S.sun.color.set(S.real ? 0xfff6ea : 0xffffff);
+  S.amb.intensity = S.real ? 0.15 : 0.6;
+  GRADE_U.value = S.potato ? 0 : 1;
+  S.fill.intensity = S.real ? 0.2 : 0;
   scene.background = S.real ? (S.potato ? S.skyPlain : S.sky) : null;
-  if (S.bigGround) S.bigGround.visible = S.real && !S.potato;
+  // the green surround is off: the stands sit on plain background (you found it distracting)
+  if (S.bigGround) S.bigGround.visible = false;
   BACKLIGHT_U.value = S.potato ? 0 : 0.6;
-  scene.fog = S.real ? S.fog : null;
+  scene.fog = null;  // fog off for this test (no haze on the canopy)
   renderer.setClearColor(0xf4f6f2, 1);
   [S.mesh, S.sphere, S.stick].forEach(function (m) {
     if (!m) return;
@@ -395,9 +485,9 @@ function rng(seed) {
 }
 // fast sprites hide the cones and spheroids and draw every crown as a point sprite
 function applyLookVisibility() {
+  // every crown and bole mesh is shown except in the sprite look (which draws one disc per tree)
   var sp = !!S.sprite;
-  if (S.mesh) S.mesh.visible = !sp;
-  if (S.sphere) S.sphere.visible = !sp;
+  [S.mesh, S.sphere, S.stick, S.wp, S.wpTrunk].forEach(function (m) { if (m) m.visible = !sp; });
   if (S.points) S.points.visible = sp;
 }
 function applyVisibility() {
@@ -425,7 +515,73 @@ function applyCamera() {
   if (S.real && scene.fog) { scene.fog.near = c.dist * 0.9; scene.fog.far = c.dist * 2.2; }
 }
 
+// Render testing: ?tiles=4 copies the loaded stands into 4 offset blocks (4 stands x 4 = 16 stands).
+// Copy k gets stand ids id + k * TILE_ID_STEP and sits one block away from copy 0 in a 2 x 2 grid.
+var TILE_COPIES = Math.max(1, parseInt(new URLSearchParams(location.search).get('tiles') || '1', 10) || 1);
+var TILE_ID_STEP = 1000;
+var TILE_ORIGIN = {};  // tiled stand id -> [x, y] origin
+
+function batchOrigin(id) { return [(id % 10) * SIDE, Math.floor(id / 10) * SIDE]; }
+
+// offsets [dx, dy] for each copy, from the block that the base stand ids cover
+function tileOffsets(baseIds) {
+  var xs = baseIds.map(function (id) { return batchOrigin(id)[0]; });
+  var ys = baseIds.map(function (id) { return batchOrigin(id)[1]; });
+  var bw = Math.max.apply(null, xs) + SIDE - Math.min.apply(null, xs);
+  var bh = Math.max.apply(null, ys) + SIDE - Math.min.apply(null, ys);
+  // copies stack upward, so the block of stands grows into a square (4 stands wide x 4 copies tall = 4 x 4)
+  var out = [];
+  for (var k = 0; k < TILE_COPIES; k++) out.push([0, k * bh]);
+  return out;
+}
+
+// trees: replicate every row once per copy, with x/y moved and stand ids made unique
+function tileTrees(T) {
+  if (TILE_COPIES <= 1) return T;
+  var baseIds = Array.from(new Set(T.sid));
+  var off = tileOffsets(baseIds), n = T.n, N = n * TILE_COPIES;
+  var out = {
+    sid: new Int32Array(N), yr: new Float32Array(N), tid: new Int32Array(N), sp: new Uint16Array(N),
+    x: new Float32Array(N), y: new Float32Array(N), dbh: new Float32Array(N), ht: new Float32Array(N),
+    cr: new Float32Array(N), cw: new Float32Array(N), rl: new Float32Array(N),
+    snag: new Uint8Array(N), born: new Float32Array(N)
+  };
+  for (var k = 0; k < TILE_COPIES; k++) {
+    var dx = off[k][0], dy = off[k][1], o = k * n;
+    for (var i = 0; i < n; i++) {
+      var j = o + i;
+      out.sid[j] = T.sid[i] + k * TILE_ID_STEP; out.yr[j] = T.yr[i]; out.tid[j] = T.tid[i]; out.sp[j] = T.sp[i];
+      out.x[j] = T.x[i] + dx; out.y[j] = T.y[i] + dy; out.dbh[j] = T.dbh[i]; out.ht[j] = T.ht[i];
+      out.cr[j] = T.cr[i]; out.cw[j] = T.cw[i]; out.rl[j] = T.rl[i]; out.snag[j] = T.snag[i]; out.born[j] = T.born[i];
+    }
+    baseIds.forEach(function (id) {
+      var b = batchOrigin(id);
+      TILE_ORIGIN[id + k * TILE_ID_STEP] = [b[0] + dx, b[1] + dy];
+    });
+  }
+  var T2 = Object.assign({}, T, out);
+  T2.n = N;
+  return T2;
+}
+
+// stands: the same copies, as a Map keyed by the tiled ids
+function tileStands(map) {
+  if (TILE_COPIES <= 1) return map;
+  var baseIds = Array.from(map.keys());
+  var off = tileOffsets(baseIds), out = new Map();
+  for (var k = 0; k < TILE_COPIES; k++) {
+    var dx = off[k][0], dy = off[k][1];
+    map.forEach(function (rows, id) {
+      var nid = id + k * TILE_ID_STEP;
+      out.set(nid, rows.map(function (r) { return Object.assign({}, r, { id: nid, ox: r.ox + dx, oy: r.oy + dy }); }));
+      TILE_ORIGIN[nid] = [rows[0].ox + dx, rows[0].oy + dy];
+    });
+  }
+  return out;
+}
+
 function standOrigin(id) {
+  if (TILE_ORIGIN[id]) return TILE_ORIGIN[id];
   var rows = S.stands && S.stands.get(id);
   if (rows) return [rows[0].ox, rows[0].oy];
   // batch layout: stand id at ((id % 10) x side, (id / 10) x side); used when stands.csv is not loaded
@@ -437,19 +593,6 @@ function allStandIds() {
   if (S.stands) S.stands.forEach(function (_v, k) { set.add(k); });
   if (S.idx) S.idx.sidList.forEach(function (k) { set.add(k); });
   return Array.from(set).sort(function (a, b) { return a - b; });
-}
-
-function makeLabel(text) {
-  var cv = document.createElement('canvas');
-  cv.width = 256; cv.height = 64;
-  var ctx = cv.getContext('2d');
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fillRect(0, 0, 256, 64);
-  ctx.fillStyle = '#1f2a1d';
-  ctx.font = 'bold 34px system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(text, 128, 34);
-  return new THREE.CanvasTexture(cv);
 }
 
 function buildGround() {
@@ -478,10 +621,6 @@ function buildGround() {
     edges.rotation.x = -Math.PI / 2;
     edges.position.set(o[0] + SIDE / 2, 0.6, o[1] + SIDE / 2);
     S.ground.add(edges);
-    var sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeLabel('stand ' + id), depthTest: false }));
-    sprite.position.set(o[0] + SIDE / 2, 70, o[1] + SIDE / 2);
-    sprite.scale.set(280, 70, 1);
-    S.ground.add(sprite);
     minx = Math.min(minx, o[0]); miny = Math.min(miny, o[1]);
     maxx = Math.max(maxx, o[0] + SIDE); maxy = Math.max(maxy, o[1] + SIDE);
   });
@@ -509,9 +648,13 @@ function refreshHighlight() {
 function overview() {
   if (!S.bounds) return;
   var b = S.bounds;
-  S.cam.target.set((b.minx + b.maxx) / 2, 0, (b.miny + b.maxy) / 2);
-  S.cam.dist = 1.25 * Math.max(b.maxx - b.minx, b.maxy - b.miny);
-  S.cam.theta = 0.6; S.cam.phi = 0.95;
+  // side view, edge on: nearly level (phi near 90 degrees), framed on the trees so only the forest fills the view
+  var ext = Math.max(b.maxx - b.minx, b.maxy - b.miny);
+  S.cam.target.set((b.minx + b.maxx) / 2, 40, (b.miny + b.maxy) / 2);
+  // about 20 degrees above level, close enough that the canopy fills the frame (as in the golden sample)
+  // 30 degrees off the ground, looking due north (camera to the south); perspective lens, close enough that the trees fill the view
+  S.cam.dist = 0.38 * ext;
+  S.cam.theta = Math.PI; S.cam.phi = Math.PI / 2 - Math.PI / 6;
   S.dirty = true;
 }
 
@@ -641,7 +784,7 @@ async function loadText(name, text) {
   if (/\btree_id\b/.test(head)) {
     setStatus('Parsing ' + name + ' (trees) …');
     await yieldToPaint();
-    S.trees = parseTrees(text);
+    S.trees = tileTrees(parseTrees(text));
     S.idx = indexTrees(S.trees);
     buildTreeMesh();
     buildGround();
@@ -651,7 +794,7 @@ async function loadText(name, text) {
   } else if (/\bba_target\b/.test(head)) {
     setStatus('Parsing ' + name + ' (stands) …');
     await yieldToPaint();
-    S.stands = parseStands(text);
+    S.stands = tileStands(parseStands(text));
     var years = [];
     S.stands.forEach(function (rows) { rows.forEach(function (r) { years.push(r.yr); }); });
     S.standYears = Array.from(new Set(years)).sort(function (a, b) { return a - b; });
@@ -775,6 +918,9 @@ function buildTreeMesh() {
   if (S.points) { scene.remove(S.points); S.points.geometry.dispose(); S.points = null; }
   S.mesh = null; S.sphere = null; S.stick = null; S.wp = null; S.wpTrunk = null;
   if (!S.idx || S.idx.slots === 0) return;
+  // per-tree state, indexed by slot: selected flags and RGB nudges (linear colour)
+  S.sel = new Uint8Array(S.idx.slots); S.selCount = 0; S.nudge = new Float32Array(3 * S.idx.slots); S.slotSp = new Uint8Array(S.idx.slots);
+  if (typeof updateSelUI === 'function') updateSelUI();
   // unit cone: apex at +0.5, base at -0.5; unit sphere: radius 1
   var mat = S.real ? S.foliage.real : S.foliage.flat;
   var cone = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 9, 1), mat, S.idx.slots);
@@ -790,11 +936,24 @@ function buildTreeMesh() {
   if (!S.wpBarkMat) S.wpBarkMat = new THREE.MeshStandardMaterial({ color: 0x5e5346, roughness: 1, metalness: 0 });
   var wpTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1), S.real ? S.wpBarkMat : S.stickMat, S.idx.slots);
   [cone, sph, stick, wp, wpTrunk].forEach(function (m) {
-    m.count = 0; m.frustumCulled = false; m.visible = !S.real;
+    m.count = 0; m.frustumCulled = false; m.visible = true;
     m.castShadow = !!S.real; m.receiveShadow = !!S.real;
     scene.add(m);
   });
   S.mesh = cone; S.sphere = sph; S.stick = stick; S.wp = wp; S.wpTrunk = wpTrunk;
+  // sky view per crown (1 = open sky, lower = taller neighbours block the sky); the realistic
+  // shaders dim only the sky and ambient light by it (the sun's shadows handle direct light)
+  [cone, sph].forEach(function (m) {
+    var a = new Float32Array(S.idx.slots); a.fill(CLUMP_DEFAULT);
+    m.geometry.setAttribute('aClump', new THREE.InstancedBufferAttribute(a, 1).setUsage(THREE.DynamicDrawUsage));
+  });
+  [cone, sph, wp].forEach(function (m) {
+    var a = new Float32Array(S.idx.slots); a.fill(1);
+    m.geometry.setAttribute('aOcc', new THREE.InstancedBufferAttribute(a, 1).setUsage(THREE.DynamicDrawUsage));
+  });
+  S.occ = { x: new Float32Array(S.idx.slots), y: new Float32Array(S.idx.slots), top: new Float32Array(S.idx.slots),
+            r: new Float32Array(S.idx.slots), kind: new Uint8Array(S.idx.slots), n: new Int32Array(S.idx.slots),
+            slot: new Int32Array(S.idx.slots), bySlot: new Float32Array(S.idx.slots).fill(1), t: NaN };
   // fast sprites: one point per tree, drawn as a disc of its crown width
   if (!S.spriteMat) {
     S.spriteMat = new THREE.ShaderMaterial({
@@ -840,15 +999,64 @@ function rampColor(v, out) {
   return out.copy(RAMP[i]).lerp(RAMP[i + 1], x - i);
 }
 
+// Sky view per crown (a stand-in for ambient occlusion, as games bake it). All crown tops are
+// splatted into a canopy height map; from the top of each crown we look along 8 directions,
+// find the highest horizon the neighbouring canopy makes, and keep the fraction of sky left.
+var OCC_CELL = 4, OCC_DIST = [6, 12, 20, 30, 45], OCC_MIN = 0.3, OCC_POW = 1.5;
+var OCC_DIRS = [];
+for (var _k = 0; _k < 8; _k++) OCC_DIRS.push([Math.cos(_k * Math.PI / 4), Math.sin(_k * Math.PI / 4)]);
+function computeSkyView(n, meshes) {
+  var O = S.occ, X = O.x, Y = O.y, TOP = O.top, RR = O.r, cs = OCC_CELL, pad = 50;
+  var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+  for (var i = 0; i < n; i++) { if (X[i] < minx) minx = X[i]; if (X[i] > maxx) maxx = X[i]; if (Y[i] < miny) miny = Y[i]; if (Y[i] > maxy) maxy = Y[i]; }
+  minx -= pad; miny -= pad;
+  var gw = Math.floor((maxx + pad - minx) / cs) + 1, gh = Math.floor((maxy + pad - miny) / cs) + 1;
+  if (!S.occH || S.occH.length < gw * gh) S.occH = new Float32Array(gw * gh);
+  var H = S.occH; H.fill(0, 0, gw * gh);
+  // splat each crown as a flat disc at its top height (max over overlapping crowns)
+  for (var i = 0; i < n; i++) {
+    var r = RR[i], t = TOP[i], gx0 = Math.max(0, Math.floor((X[i] - r - minx) / cs)), gx1 = Math.min(gw - 1, Math.floor((X[i] + r - minx) / cs));
+    var gy0 = Math.max(0, Math.floor((Y[i] - r - miny) / cs)), gy1 = Math.min(gh - 1, Math.floor((Y[i] + r - miny) / cs)), r2 = r * r;
+    for (var gy = gy0; gy <= gy1; gy++) {
+      var dy = miny + (gy + 0.5) * cs - Y[i], row = gy * gw;
+      for (var gx = gx0; gx <= gx1; gx++) {
+        var dx = minx + (gx + 0.5) * cs - X[i];
+        if (dx * dx + dy * dy <= r2 && H[row + gx] < t) H[row + gx] = t;
+      }
+    }
+  }
+  var arrs = meshes.map(function (m) { return m.geometry.attributes.aOcc.array; });
+  var sum = 0, ND = OCC_DIST.length;
+  for (var i = 0; i < n; i++) {
+    var xi = X[i], yi = Y[i], ti = TOP[i], sky = 0;
+    for (var k = 0; k < 8; k++) {
+      var ux = OCC_DIRS[k][0], uy = OCC_DIRS[k][1], best = 0;
+      for (var q = 0; q < ND; q++) {
+        var d = OCC_DIST[q], gx = Math.floor((xi + ux * d - minx) / cs), gy = Math.floor((yi + uy * d - miny) / cs);
+        if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) continue;
+        var tn = (H[gy * gw + gx] - ti) / d; if (tn > best) best = tn;
+      }
+      sky += 1 - best / Math.sqrt(1 + best * best);  // 1 - sin(horizon elevation)
+    }
+    var v = Math.max(OCC_MIN, Math.pow(sky / 8, OCC_POW));
+    arrs[O.kind[i]][O.n[i]] = v; O.bySlot[O.slot[i]] = v; sum += v;
+  }
+  meshes.forEach(function (m) { m.geometry.attributes.aOcc.needsUpdate = true; });
+  S.occMean = n ? sum / n : 1;
+}
 function renderTrees(t, snap) {
   var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick, wp = S.wp, wpT = S.wpTrunk, pts = S.points;
   if (!mesh || !sph || !stick || !wp || !wpT || !T || !I) return 0;
   var nCone = 0, nSph = 0, nStk = 0, nWp = 0, nPt = 0;
+  var O = S.occ, nOcc = 0, doOcc = !!(S.real && O);
+  var clumpOf = T.spCodes.map(function (c) { return CLUMP_FT[c] || CLUMP_DEFAULT; });
+  var clA = mesh.geometry.attributes.aClump ? mesh.geometry.attributes.aClump.array : null, clB = sph.geometry.attributes.aClump ? sph.geometry.attributes.aClump.array : null;
+  function rec(kind, n, x, y, top, r) { if (!doOcc) return; O.slot[nOcc] = s; O.x[nOcc] = x; O.y[nOcc] = y; O.top[nOcc] = top; O.r[nOcc] = r; O.kind[nOcc] = kind; O.n[nOcc] = n; nOcc++; }
   var wpSp = [];
   var WPI = T.spCodes.indexOf('WP');
   if (renderer && camera) S.spriteMat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
   // species of each drawn instance, for the hover label
-  var coneSp = [], sphSp = [];
+  var coneSp = [], sphSp = [], coneSl = [], sphSl = [], wpSl = [];
   var br = bracket(I.years, t), k0 = br[0], k1 = br[1], f = br[2];
   var slots = I.slots, rowOf = I.rowOf;
   var n0 = k0 * slots, n1 = k1 * slots;
@@ -868,6 +1076,13 @@ function renderTrees(t, snap) {
       if (isNaN(rl)) _c.copy(GREY_COL); else rampColor(rl, _c);
     } else {
       if (realLook) jitterCol(slot, sp, _c); else _c.copy(colArr[sp]);
+    }
+    // per-tree edits: an RGB nudge (linear) and a lift for selected trees so they stand out
+    if (S.sel) {
+      S.slotSp[slot] = sp;
+      var q = 3 * slot, nu = S.nudge;
+      if (nu[q] || nu[q + 1] || nu[q + 2]) { _c.r = toL(clamp01(toS(_c.r) + nu[q])); _c.g = toL(clamp01(toS(_c.g) + nu[q + 1])); _c.b = toL(clamp01(toS(_c.b) + nu[q + 2])); }
+      if (S.sel[slot]) _c.multiplyScalar(1.35);
     }
     return _c;
   }
@@ -897,7 +1112,8 @@ function renderTrees(t, snap) {
     }
     if (isNaN(ht) || isNaN(x) || isNaN(y)) continue;
     // a snag: standing dead, no crown; drawn as a bare trunk (R = -1 tells the shader)
-    var radius = isNaN(cw) ? 0.15 * ht : cw / 2;
+    // real look: crowns are wider than the data's crown width, so the canopy closes as in the golden sample
+    var radius = (isNaN(cw) ? 0.15 * ht : cw / 2) * (S.real ? 1.3 : 1);
     var crown = snagNow ? 0 : (isNaN(cr) ? 0.4 : cr / 100);
     var base = ht * (1 - crown);
     var h = ht - base;
@@ -920,7 +1136,8 @@ function renderTrees(t, snap) {
       _p.set(x, base / 2, y); _s.set(tr, base, tr);
       _m.compose(_p, _q, _s);
       wpT.setMatrixAt(nWp, _m);
-      wpSp[nWp] = sp; nWp++;
+      rec(2, nWp, x, y, ht, radius);
+      wpSp[nWp] = sp; wpSl[nWp] = s; nWp++;
       continue;
     }
     if (S.sprite) {
@@ -936,19 +1153,25 @@ function renderTrees(t, snap) {
     if (T.deciduous[sp]) {
       // oblate spheroid: horizontal radius = crown radius, vertical semi-axis = half the crown depth
       _s.set(radius, h / 2, radius);
-      target = sph; n = nSph++; sphSp[n] = sp;
+      target = sph; n = nSph++; sphSp[n] = sp; sphSl[n] = s;
     } else {
       _s.set(radius, h, radius);
-      target = mesh; n = nCone++; coneSp[n] = sp;
+      target = mesh; n = nCone++; coneSp[n] = sp; coneSl[n] = s;
     }
     _m.compose(_p, _q, _s);
     target.setMatrixAt(n, _m);
-    if (colourByRL) {
-      if (isNaN(rl)) _c.copy(GREY_COL); else rampColor(rl, _c);
-    } else {
-      if (realLook) jitterCol(s, sp, _c); else _c.copy(colArr[sp]);
+    target.setColorAt(n, pickColour(s, sp, rl));
+    if (clA && clB) (target === sph ? clB : clA)[n] = clumpOf[sp];
+    rec(target === sph ? 1 : 0, n, x, y, ht, radius);
+  }
+  if (doOcc) {
+    // the sky view is costly (~0.1 s for 150k trees): recompute after the year moves 2 years, else reuse per tree
+    if (!(Math.abs(t - O.t) < 2) || snap) { computeSkyView(nOcc, [mesh, sph, wp]); O.t = t; }
+    else {
+      var oa = [mesh, sph, wp].map(function (m) { return m.geometry.attributes.aOcc.array; });
+      for (var q = 0; q < nOcc; q++) oa[O.kind[q]][O.n[q]] = O.bySlot[O.slot[q]];
+      [mesh, sph, wp].forEach(function (m) { m.geometry.attributes.aOcc.needsUpdate = true; });
     }
-    target.setColorAt(n, _c);
   }
   pts.geometry.setDrawRange(0, nPt);
   pts.geometry.attributes.position.needsUpdate = true;
@@ -959,13 +1182,162 @@ function renderTrees(t, snap) {
     var m = pair[0];
     m.count = pair[1];
     m.instanceMatrix.needsUpdate = true;
+    if (m.geometry.attributes.aClump) m.geometry.attributes.aClump.needsUpdate = true;
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
   });
   mesh.userData.sp = coneSp; sph.userData.sp = sphSp;
+  mesh.userData.slot = coneSl; sph.userData.slot = sphSl; wp.userData.slot = wpSl;
   return nCone + nSph + nStk + nWp + nPt;
 }
 
 // ---- legend, notes, timeline ----------------------------------------------
+// species colour pickers: each one sets the realistic colour for that species, live
+var PICK_KEY = '';
+function setSpeciesColour(code, k, hex) {
+  REAL_SUMMER[code] = hex;
+  if (S.trees && S.trees.realColor) S.trees.realColor[k].set(hex);
+  S.dirty = true;
+  buildLegend();
+  updateSelUI();
+}
+function buildPickers() {
+  var T = S.trees, box = document.getElementById('pickerList');
+  if (!box) return;
+  var key = T ? T.spCodes.join(',') : '';
+  if (key === PICK_KEY) return;
+  PICK_KEY = key;
+  box.innerHTML = '';
+  if (!T) return;
+  T.spCodes.forEach(function (code, k) {
+    var sp = SPECIES[code], name = sp ? sp[0] : code;
+    var lab = document.createElement('label');
+    var inp = document.createElement('input');
+    inp.type = 'color'; inp.value = REAL_SUMMER[code] || GREY; inp.setAttribute('aria-label', name + ' colour');
+    inp.addEventListener('input', function () { setSpeciesColour(code, k, inp.value); });
+    lab.appendChild(inp);
+    lab.appendChild(document.createTextNode(' ' + name + ' (' + code + ')'));
+    box.appendChild(lab);
+  });
+}
+// ---- tree selection, colour nudges, copy ----------------------------------------
+var NUDGE_STEP = 0.05;     // one click: 5% of full scale, per channel (sRGB)
+var NUDGE_PREVIEW = 0.20;  // the hexagon shows the colour 20% along each axis
+function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+function toS(v) { return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055; }
+function toL(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+function rgbHex(v) { return '#' + v.map(function (x) { var h = Math.round(clamp01(x) * 255).toString(16); return h.length < 2 ? '0' + h : h; }).join(''); }
+function treeAt(e) {
+  if (!renderer || !camera || !S.mesh) return null;
+  var rect = el.scene.getBoundingClientRect();
+  var ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  var objs = [];
+  [S.mesh, S.sphere, S.wp].forEach(function (m) { if (m && m.visible && m.count > 0) objs.push(m); });
+  var hits = raycaster.intersectObjects(objs, false);
+  for (var i = 0; i < hits.length; i++) {
+    var list = hits[i].object.userData.slot;
+    if (list && hits[i].instanceId !== undefined && list[hits[i].instanceId] !== undefined) return list[hits[i].instanceId];
+  }
+  return null;
+}
+function toggleTree(slot) {
+  if (!S.sel) return;
+  if (S.sel[slot]) { S.sel[slot] = 0; S.selCount--; } else { S.sel[slot] = 1; S.selCount++; }
+  updateSelUI(); S.dirty = true;
+}
+function nudgeSelected(axis, dir) {
+  if (!S.sel || !S.selCount) return;
+  for (var i = 0; i < S.sel.length; i++) {
+    if (!S.sel[i]) continue;
+    var k = 3 * i + axis;
+    S.nudge[k] = Math.max(-1, Math.min(1, S.nudge[k] + dir * NUDGE_STEP));
+  }
+  S.dirty = true;
+  updateSelUI();
+}
+function clearSelection() {
+  if (!S.sel) return;
+  S.sel.fill(0); S.selCount = 0;
+  updateSelUI(); S.dirty = true;
+}
+function clearNudges() {
+  if (!S.sel) return;
+  for (var i = 0; i < S.sel.length; i++) if (S.sel[i]) { S.nudge[3 * i] = 0; S.nudge[3 * i + 1] = 0; S.nudge[3 * i + 2] = 0; }
+  S.dirty = true;
+  updateSelUI();
+}
+function updateSelUI() {
+  var on = !!S.selMode, n = S.selCount || 0;
+  var b = document.getElementById('selectMode');
+  b.textContent = 'Select trees: ' + (on ? 'on' : 'off');
+  b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  document.getElementById('selCount').textContent = n + ' selected';
+  document.getElementById('clearSel').disabled = !n;
+  document.getElementById('clearNudge').disabled = !n;
+  document.querySelectorAll('.nudge').forEach(function (x) { x.disabled = !n; });
+  refreshHex();
+}
+function selectionCentre() {
+  var T = S.trees;
+  if (!S.sel || !S.selCount || !T || !T.realColor) return null;
+  var sum = [0, 0, 0], k = 0;
+  for (var i = 0; i < S.sel.length; i++) {
+    if (!S.sel[i]) continue;
+    var base = T.realColor[S.slotSp[i]];
+    if (!base) continue;
+    sum[0] += toS(base.r) + S.nudge[3 * i]; sum[1] += toS(base.g) + S.nudge[3 * i + 1]; sum[2] += toS(base.b) + S.nudge[3 * i + 2]; k++;
+  }
+  return k ? sum.map(function (x) { return clamp01(x / k); }) : null;
+}
+function refreshHex() {
+  var c = selectionCentre(), cen = document.getElementById('hexCentre');
+  if (!cen) return;
+  cen.style.background = c ? rgbHex(c) : '#888888';
+  document.querySelectorAll('.nudge').forEach(function (b) {
+    var ax = +b.getAttribute('data-axis'), d = +b.getAttribute('data-dir');
+    var v = (c || [0.53, 0.53, 0.53]).slice();
+    v[ax] = clamp01(v[ax] + d * NUDGE_PREVIEW);
+    b.style.background = rgbHex(v);
+    b.style.color = (0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2]) > 0.55 ? '#000' : '#fff';
+  });
+}
+function copyColourCode() {
+  var T = S.trees, status = document.getElementById('copyStatus');
+  if (!T) { status.textContent = 'Load trees first'; return; }
+  var lines = T.spCodes.map(function (c) { return "  " + c + ": '" + (REAL_SUMMER[c] || GREY) + "'"; });
+  var nudged = 0;
+  if (S.nudge) for (var i = 0; i < S.nudge.length / 3; i++) if (S.nudge[3 * i] || S.nudge[3 * i + 1] || S.nudge[3 * i + 2]) nudged++;
+  var text = '// species colours, realistic look (copied from the viewer)\nvar REAL_SPECIES_COLOUR = {\n' + lines.join(',\n') + '\n};\n';
+  if (nudged) text += '// ' + nudged + ' individual trees were also nudged in the viewer (per-tree, not included)\n';
+  function ok() { status.textContent = 'Copied ' + lines.length + ' colours'; setTimeout(function () { status.textContent = ''; }, 2500); }
+  function fallback() {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var good = false;
+    try { good = document.execCommand('copy'); } catch (err) { good = false; }
+    document.body.removeChild(ta);
+    status.textContent = good ? 'Copied ' + lines.length + ' colours' : 'Copy blocked by the browser';
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fallback); else fallback();
+}
+document.getElementById('copyColours').addEventListener('click', copyColourCode);
+document.getElementById('selectMode').addEventListener('click', function () { S.selMode = !S.selMode; updateSelUI(); });
+document.getElementById('clearSel').addEventListener('click', clearSelection);
+document.getElementById('clearNudge').addEventListener('click', clearNudges);
+document.querySelectorAll('.nudge').forEach(function (b) {
+  b.addEventListener('click', function () { nudgeSelected(+b.getAttribute('data-axis'), +b.getAttribute('data-dir')); });
+});
+
+document.getElementById('resetColours').addEventListener('click', function () {
+  Object.keys(REAL_DEFAULT).forEach(function (c) { REAL_SUMMER[c] = REAL_DEFAULT[c]; });
+  if (S.trees && S.trees.realColor) S.trees.spCodes.forEach(function (code, k) { S.trees.realColor[k].set(REAL_SUMMER[code] || GREY); });
+  PICK_KEY = '';
+  S.dirty = true;
+  buildLegend();
+  updateSelUI();
+});
+
 function buildLegend() {
   var T = S.trees;
   el.colorBy.querySelector('option[value="rel_light"]').disabled = !(T && T.hasRL);
@@ -987,6 +1359,7 @@ function buildLegend() {
   if (!T.hasRL) parts.push('<span class="muted">rel_light is empty in this file, so colour-by rel_light is off.</span>');
   if (!T.hasCW) parts.push('<span class="muted">crown_width_ft is empty: fallback radius used.</span>');
   el.legend.innerHTML = parts.join(' ');
+  buildPickers();
 }
 
 function updateNotes() {
@@ -1031,6 +1404,7 @@ function updateTimeline() {
     el.year.value = S.t;
   }
   el.overview.disabled = !S.bounds;
+  el.paletteView.disabled = !S.bounds;
 }
 
 function updateYearLabel(t) {
@@ -1303,6 +1677,27 @@ el.play.addEventListener('click', function () {
 el.snap.addEventListener('change', function () { S.dirty = true; });
 el.colorBy.addEventListener('change', function () { buildLegend(); S.dirty = true; });
 el.overview.addEventListener('click', overview);
+// saved camera: 40 degrees above the ground, looking due north, close enough that the canopy fills the view
+function paletteView() {
+  if (!S.bounds) return;
+  var b = S.bounds, ext = Math.max(b.maxx - b.minx, b.maxy - b.miny);
+  S.cam.target.set((b.minx + b.maxx) / 2, 40, (b.miny + b.maxy) / 2);
+  S.cam.dist = 0.25 * ext;
+  S.cam.theta = Math.PI; S.cam.phi = Math.PI / 2 - 40 * Math.PI / 180;
+  S.dirty = true;
+}
+el.paletteView.addEventListener('click', paletteView);
+// save just the 3D canvas (no page chrome) as a PNG
+el.savePng.addEventListener('click', function () {
+  if (!renderer) return;
+  renderer.render(scene, camera);
+  el.scene.toBlob(function (blob) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'forest-canvas.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  }, 'image/png');
+});
 el.stand.addEventListener('change', function () { S.selected = +el.stand.value; refreshHighlight(); S.dirty = true; });
 el.pick.addEventListener('click', function () { el.files.click(); });
 el.files.addEventListener('change', function () { handleFiles(el.files.files); el.files.value = ''; });
@@ -1386,10 +1781,15 @@ function pickStand(e) {
 }
 el.scene.addEventListener('pointerup', function (e) {
   if (drag && drag.moved < 5) {
-    var id = pickStand(e);
-    if (id !== null && S.stands && S.stands.has(id)) {
-      el.stand.value = String(id);
-      S.selected = id; refreshHighlight(); S.dirty = true;
+    if (S.selMode) {
+      var slot = treeAt(e);
+      if (slot !== null && slot !== undefined) toggleTree(slot);
+    } else {
+      var id = pickStand(e);
+      if (id !== null && S.stands && S.stands.has(id)) {
+        el.stand.value = String(id);
+        S.selected = id; refreshHighlight(); S.dirty = true;
+      }
     }
   }
   drag = null;
@@ -1417,7 +1817,7 @@ if (renderer) {
   S.skyPlain = makeSky(false);
   S.fog = new THREE.Fog(0xdde9f0, 1, 1);
 // a large forest-floor plane under and beyond the stands, so the stand edges do not end in air
-S.bigGround = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshStandardMaterial({ color: 0x46622f, roughness: 1, metalness: 0 }));
+S.bigGround = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshStandardMaterial({ color: 0x2f4424, roughness: 1, metalness: 0 }));
 S.bigGround.rotation.x = -Math.PI / 2; S.bigGround.position.y = -0.6; S.bigGround.receiveShadow = true;
 scene.add(S.bigGround);
 }
@@ -1432,6 +1832,8 @@ resizeScene();
 updateNotes();
 updateTimeline();
 buildLegend();
+el.look.dispatchEvent(new Event('change'));
+updateSelUI();
 requestAnimationFrame(frame);
 // Standalone: show the built-in run on open. Picking or dropping files replaces it.
 loadSample();

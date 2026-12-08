@@ -140,6 +140,12 @@
       <button id="overview" type="button" disabled>Overview</button>
       <button id="paletteView" type="button" disabled>Colour palette view</button>
       <button id="savePng" type="button">Save canvas PNG</button>
+      <button id="gifRecord" type="button">Record orbit GIF</button>
+      <select id="gifMode" aria-label="GIF mode"><option value="understory" selected>time-lapse, understory view</option><option value="orbit">orbit at this year</option></select>
+      <label class="muted">elev. <input id="gifElev" type="number" min="0" max="89" value="8" style="width:4em"> °</label>
+      <label class="muted">distance <input id="gifDist" type="number" min="20" max="600" value="250" style="width:5em"> ft</label>
+      <select id="gifFrames" aria-label="GIF frames (orbit)"><option value="24">24 frames</option><option value="48" selected>48 frames</option><option value="96">96 frames</option></select>
+      <span id="gifStatus" class="muted"></span>
       <span class="muted">Drag to orbit, wheel to zoom, click a stand to select it, double-click to zoom to it.</span>
     </div>
     <div id="sceneWrap">
@@ -2289,6 +2295,236 @@ el.savePng.addEventListener('click', function () {
     document.body.appendChild(a); a.click(); a.remove();
   }, 'image/png');
 });
+// ---- GIF recording: one turn of the 3D view at the current year, with a species legend ----
+// The frames are rendered by the same renderer; each one is drawn into a 2D canvas with the
+// title and the legend, then quantised to one 256-colour palette and written as an animated GIF.
+var GIF_W = 640;
+// median cut over sampled pixels (flat r,g,b triplets), k boxes; returns [r,g,b] means
+function gifMedianCut(px, n, k) {
+  var order = new Uint32Array(n);
+  for (var i = 0; i < n; i++) order[i] = i;
+  var boxes = [[0, n]];
+  while (boxes.length < k) {
+    var bi = -1, best = 1;
+    for (var b = 0; b < boxes.length; b++) {
+      var sz = boxes[b][1] - boxes[b][0];
+      if (sz > best) { best = sz; bi = b; }
+    }
+    if (bi < 0) break;
+    var lo = boxes[bi][0], hi = boxes[bi][1];
+    var mn = [255, 255, 255], mx = [0, 0, 0];
+    for (var j = lo; j < hi; j++) {
+      var p = order[j] * 3;
+      for (var c = 0; c < 3; c++) { var v = px[p + c]; if (v < mn[c]) mn[c] = v; if (v > mx[c]) mx[c] = v; }
+    }
+    var ch = 0;
+    for (c = 1; c < 3; c++) if (mx[c] - mn[c] > mx[ch] - mn[ch]) ch = c;
+    var sub = Array.from(order.subarray(lo, hi)).sort(function (a, b2) { return px[a * 3 + ch] - px[b2 * 3 + ch]; });
+    order.set(sub, lo);
+    var mid = (lo + hi) >> 1;
+    boxes[bi] = [lo, mid];
+    boxes.push([mid, hi]);
+  }
+  return boxes.map(function (bx) {
+    var r = 0, g = 0, bl = 0, cnt = 0;
+    for (var j = bx[0]; j < bx[1]; j++) { var p = order[j] * 3; r += px[p]; g += px[p + 1]; bl += px[p + 2]; cnt++; }
+    return cnt ? [Math.round(r / cnt), Math.round(g / cnt), Math.round(bl / cnt)] : [0, 0, 0];
+  });
+}
+// palette: the legend's exact colours first, then median-cut colours for the rest of the 256
+function gifPalette(data, w, h, reserved) {
+  var stride = 4, samples = [];
+  for (var i = 0; i < w * h; i += stride) samples.push(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
+  var n = samples.length / 3;
+  var pal = [], seen = new Set();
+  reserved.forEach(function (rgb) {
+    var key = rgb.join(',');
+    if (!seen.has(key) && pal.length < 128) { seen.add(key); pal.push(rgb); }
+  });
+  gifMedianCut(Uint8Array.from(samples), n, 256 - pal.length).forEach(function (rgb) { pal.push(rgb); });
+  return pal.slice(0, 256);
+}
+// index every pixel of a frame to the palette (nearest colour; exact matches cached)
+function gifIndex(data, n, pal, cache) {
+  var out = new Uint8Array(n);
+  for (var i = 0; i < n; i++) {
+    var p = i * 4, key = (data[p] << 16) | (data[p + 1] << 8) | data[p + 2];
+    var v = cache.get(key);
+    if (v === undefined) {
+      var best = 0, bd = Infinity;
+      for (var k = 0; k < pal.length; k++) {
+        var dr = pal[k][0] - data[p], dg = pal[k][1] - data[p + 1], db = pal[k][2] - data[p + 2];
+        var d = dr * dr + dg * dg + db * db;
+        if (d < bd) { bd = d; best = k; }
+      }
+      v = best;
+      cache.set(key, v);
+    }
+    out[i] = v;
+  }
+  return out;
+}
+// LZW, as GIF needs it: 8-bit minimum code size, codes LSB first, clear before the table fills
+function gifLZW(idx) {
+  var out = [], cur = 0, nb = 0, size = 9, next = 258, dict = new Map();
+  var put = function (code) {
+    cur |= code << nb; nb += size;
+    while (nb >= 8) { out.push(cur & 255); cur >>>= 8; nb -= 8; }
+  };
+  put(256);
+  var prefix = idx[0];
+  for (var i = 1; i < idx.length; i++) {
+    var c = idx[i], key = prefix * 256 + c;
+    var got = dict.get(key);
+    if (got !== undefined) { prefix = got; continue; }
+    put(prefix);
+    dict.set(key, next++);
+    if (next > (1 << size) && size < 12) size++;
+    if (next >= 4000) { put(256); dict.clear(); next = 258; size = 9; }
+    prefix = c;
+  }
+  put(prefix);
+  put(257);
+  if (nb > 0) out.push(cur & 255);
+  return out;
+}
+function gifEncode(indices, w, h, pal, delayCs) {
+  var b = [];
+  var str = function (s) { for (var i = 0; i < s.length; i++) b.push(s.charCodeAt(i)); };
+  var u16 = function (v) { b.push(v & 255, (v >> 8) & 255); };
+  str('GIF89a'); u16(w); u16(h); b.push(0xF7, 0, 0);
+  for (var i = 0; i < 256; i++) { var c = pal[i] || [0, 0, 0]; b.push(c[0], c[1], c[2]); }
+  b.push(0x21, 0xFF, 0x0B); str('NETSCAPE2.0'); b.push(3, 1, 0, 0, 0);  // loop forever
+  indices.forEach(function (idx) {
+    b.push(0x21, 0xF9, 4, 0); u16(delayCs); b.push(0, 0);  // graphic control: delay, no transparency
+    b.push(0x2C); u16(0); u16(0); u16(w); u16(h); b.push(0);
+    b.push(8);  // minimum LZW code size
+    var data = gifLZW(idx);
+    for (var p = 0; p < data.length; p += 255) {
+      var len = Math.min(255, data.length - p);
+      b.push(len);
+      for (var q = 0; q < len; q++) b.push(data[p + q]);
+    }
+    b.push(0);
+  });
+  b.push(0x3B);
+  return new Blob([new Uint8Array(b)], { type: 'image/gif' });
+}
+// the species in the current frame: the legend colours are the ones the scene is drawn with
+function gifLegend(T) {
+  var counts = new Array(T.spCodes.length).fill(0);
+  for (var i = 0; i < T.n; i++) if (!T.snag[i]) counts[T.sp[i]]++;
+  var cols = el.colorBy.value === 'species' ? T.spColor : T.realColor;
+  return T.spCodes.map(function (c, k) {
+    return { code: c, name: spMeta(c).name, hex: '#' + cols[k].getHexString(), n: counts[k] };
+  }).filter(function (o) { return o.n > 0; });
+}
+function gifOverlay(ctx, w, h, title, legend) {
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 15px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  var tw = ctx.measureText(title).width;
+  ctx.fillRect(8, 8, tw + 16, 26);
+  ctx.fillStyle = '#1f2a1d';
+  ctx.fillText(title, 16, 21);
+  // legend: swatch and full name, in columns along the bottom
+  ctx.font = '12px system-ui, -apple-system, Segoe UI, sans-serif';
+  var colW = 190, cols = Math.max(1, Math.floor((w - 16) / colW)), rows = Math.ceil(legend.length / cols);
+  var boxH = rows * 18 + 10, y0 = h - boxH - 8;
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.fillRect(8, y0, w - 16, boxH);
+  legend.forEach(function (o, i) {
+    var x = 16 + (i % cols) * colW, y = y0 + 9 + Math.floor(i / cols) * 18 + 7;
+    ctx.fillStyle = o.hex;
+    ctx.fillRect(x, y - 6, 12, 12);
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.strokeRect(x + 0.5, y - 5.5, 11, 11);
+    ctx.fillStyle = '#1f2a1d';
+    ctx.fillText(o.name + ' (' + o.code + ')', x + 18, y);
+  });
+}
+function gifStatus(msg, isErr) {
+  var st = document.getElementById('gifStatus');
+  st.textContent = msg;
+  st.className = isErr ? 'err' : 'muted';
+}
+// record a GIF. Two modes:
+//  - understory: a time-lapse. The camera is fixed, low, and pulled back, and the years advance
+//    across the run, so the seedlings can be watched growing up into the canopy.
+//  - orbit: one turn of the view at the current year.
+// Each frame is indexed to the palette as it is drawn, so the frames are not all held in memory.
+async function gifRecord() {
+  if (!renderer || !S.trees) { gifStatus('Load or grow a stand first.', true); return; }
+  var btn = document.getElementById('gifRecord');
+  btn.disabled = true;
+  var mode = document.getElementById('gifMode').value;
+  document.getElementById('gifFrames').disabled = mode === 'understory';
+  // time-lapse: one frame for every simulated year; orbit: the chosen number of frames
+  var frames = mode === 'understory' ? timeline().length : +document.getElementById('gifFrames').value;
+  var w = GIF_W, h = Math.round(w * el.scene.height / el.scene.width);
+  var cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  var ctx = cv.getContext('2d');
+  var c = S.cam;
+  var saved = { theta: c.theta, phi: c.phi, dist: c.dist, target: c.target.clone(), playing: S.playing, scrub: SIM.userScrub, t: S.t };
+  S.playing = false; SIM.userScrub = true;  // hold the year and the view while recording
+  simSetButtons();
+  var years = null;
+  if (mode === 'understory') {
+    var elev = Math.min(89, Math.max(0, +document.getElementById('gifElev').value || 8));
+    var dist = Math.max(20, +document.getElementById('gifDist').value || 250);
+    var b = S.bounds;
+    c.target.set((b.minx + b.maxx) / 2, 10, (b.miny + b.maxy) / 2);  // near the ground: the understory
+    c.phi = Math.PI / 2 - elev * Math.PI / 180;
+    c.dist = dist;
+    // every simulated year, first to last
+    years = timeline();
+  }
+  // species colours are reserved in the palette, so every species in the run keeps an exact colour
+  var colsAll = el.colorBy.value === 'species' ? S.trees.spColor : S.trees.realColor;
+  var reserved = S.trees.spCodes.map(function (cd, k) {
+    var v = parseInt(colsAll[k].getHexString(), 16);
+    return [v >> 16, (v >> 8) & 255, v & 255];
+  });
+  var pal = null, cache = new Map(), indices = [];
+  try {
+    for (var i = 0; i < frames; i++) {
+      if (years) S.t = years[i];
+      else c.theta = saved.theta + 2 * Math.PI * i / frames;
+      draw();
+      var row = SIM.frames.length ? SIM.rows[SIM.shown] : null;
+      var title = row ? 'Year ' + row.yr + '  ·  ' + Math.round(row.tpa) + ' trees/ac  ·  ' + row.ba.toFixed(1) + ' ft²/ac'
+                      : 'Year ' + Math.round(S.t);
+      ctx.fillStyle = '#f4f6f2';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(el.scene, 0, 0, w, h);
+      gifOverlay(ctx, w, h, title, gifLegend(S.trees));
+      var data = ctx.getImageData(0, 0, w, h).data;
+      if (!pal) pal = gifPalette(data, w, h, reserved);
+      indices.push(gifIndex(data, w * h, pal, cache));
+      gifStatus('Recording frame ' + (i + 1) + ' of ' + frames + ' …');
+      await yieldToPaint();
+    }
+    gifStatus('Encoding the GIF …');
+    await yieldToPaint();
+    var blob = gifEncode(indices, w, h, pal, 10);  // 10 frames a second
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = mode === 'understory' ? 'forest-understory.gif' : 'forest-orbit.gif';
+    document.body.appendChild(a); a.click(); a.remove();
+    gifStatus('Saved ' + a.download + ' (' + frames + ' frames, ' + Math.round(blob.size / 1024) + ' KB).');
+  } catch (err) {
+    gifStatus('Recording failed: ' + (err && err.message ? err.message : err), true);
+  } finally {
+    c.theta = saved.theta; c.phi = saved.phi; c.dist = saved.dist; c.target.copy(saved.target);
+    S.t = saved.t; S.dirty = true;
+    S.playing = saved.playing; SIM.userScrub = saved.scrub;
+    simSetButtons();
+    btn.disabled = false;
+  }
+}
+document.getElementById('gifRecord').addEventListener('click', gifRecord);
+
 el.stand.addEventListener('change', function () { S.selected = +el.stand.value; refreshHighlight(); S.dirty = true; });
 el.pick.addEventListener('click', function () { el.files.click(); });
 el.files.addEventListener('change', function () { handleFiles(el.files.files); el.files.value = ''; });

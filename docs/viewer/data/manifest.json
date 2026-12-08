@@ -3,18 +3,18 @@
   "files": {
     "stands.csv": {
       "file": "stands.csv.gz",
-      "raw_bytes": 4950,
-      "bytes": 1734,
-      "sha256_raw": "daf210c9108a5e14d895d55422cb9c268e20823dc0b52c81ac38888220ef062f",
+      "raw_bytes": 5024,
+      "bytes": 1859,
+      "sha256_raw": "13fd38dbb973967bdb635c8f980fbdfa5b8fc978373e86d784920843eb9cd55d",
       "source_commit": "21273735530589f2427792fa88227e3aab68c50f"
     },
     "trees.csv": {
       "file": "trees.fst.gz",
-      "format": "FST1 (see tools/viewer/pack_data.py)",
-      "raw_bytes": 9408631,
-      "fst_bytes": 1983182,
-      "bytes": 374548,
-      "sha256_raw": "67220b94732b20c87d5a562f682d386c25596adef8b68b13e8d40c839ba49775",
+      "format": "FST2 (see tools/viewer/pack_data.py)",
+      "raw_bytes": 22889479,
+      "fst_bytes": 3123436,
+      "bytes": 1312845,
+      "sha256_raw": "3d8976a99e439127249f4a4c060995948e7fa43ab9cd3f86d4eb513713ddb0b4",
       "source_commit": "21273735530589f2427792fa88227e3aab68c50f"
     }
   },

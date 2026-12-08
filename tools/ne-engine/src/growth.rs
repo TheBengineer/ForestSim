@@ -1,4 +1,4 @@
-//! Growth cycle: port of `ne_stand_sim.py` (diameter, height, crown ratio), plus optional flat
+//! Growth cycle: port of the retired Python reference (diameter, height, crown ratio), plus optional flat
 //! and density-dependent mortality and seedling establishment (placeholders). Each tree depends
 //! only on stand-level reductions (BA, BAL, RELHT top-40 mean), computed once per cycle, so trees
 //! update independently.

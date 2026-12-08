@@ -1,4 +1,4 @@
-//! Constants, copied from `tools/ne_constants.py` and `tools/ne_stand_generator.py`.
+//! Constants, copied from `docs/notes/python-simulator-retired.md` and `docs/notes/python-simulator-retired.md`.
 //! Keep in step with those files; a change there is a change here.
 
 pub const ACRES: f64 = 1.0; // generator block, choice (1 acre: the simulation page; was 10)
@@ -339,7 +339,7 @@ pub const K_PER_M_DECIDUOUS: f64 = 0.55 / 6.0;
 pub const K_PER_M_EVERGREEN: f64 = 0.75 / 6.0;
 
 // ---------------------------------------------------- density, mortality and establishment
-// All PLACEHOLDERS unless stated. Mirrored in tools/ne_constants.py (MORTALITY, ESTABLISHMENT).
+// All PLACEHOLDERS unless stated. Mirrored in docs/notes/python-simulator-retired.md (MORTALITY, ESTABLISHMENT).
 /// Reineke stand density index: SDI = TPA * (QMD / 10 in)^exponent.
 /// SOURCED: Solomon & Zhang (2000), GTR NC-212, eq. [4] for mixed hardwoods in New England:
 /// ln(QMD) = 6.08 - 0.66 ln(TPA). Its slope gives the exponent 1/0.66 = 1.515.

@@ -193,6 +193,7 @@
     <div class="toolbar">
       <label>Stand <select id="stand" disabled></select></label>
       <span id="standInfo" class="muted">Load stands.csv.</span>
+      <button id="saveCharts" type="button">Save charts as PNG</button>
     </div>
     <div class="grid">
       <figure><figcaption id="capBA">Basal area, ft²/ac</figcaption><canvas id="cBA" class="chart"></canvas></figure>
@@ -2532,6 +2533,46 @@ async function gifRecord() {
   }
 }
 document.getElementById('gifRecord').addEventListener('click', gifRecord);
+
+// save the stand charts (the four series and the stocking plot) as one PNG, with their captions
+function saveChartsPng() {
+  var panels = [['capBA', 'cBA'], ['capTPA', 'cTPA'], ['capQMD', 'cQMD'], ['capSAW', 'cSAW']].map(function (p) {
+    return { cap: document.getElementById(p[0]).textContent, cv: document.getElementById(p[1]) };
+  });
+  var stock = { cap: 'Stocking: basal area against trees per acre', cv: el.cStock };
+  var pw = 0, ph = 0;
+  panels.forEach(function (p) { pw = Math.max(pw, p.cv.width); ph = Math.max(ph, p.cv.height); });
+  var dpr = window.devicePixelRatio || 1;
+  var capH = Math.round(40 * dpr), pad = Math.round(24 * dpr), gap = Math.round(24 * dpr), cols = 2;
+  var out = document.createElement('canvas');
+  var rowsN = Math.ceil(panels.length / cols);
+  out.width = pad * 2 + cols * pw + (cols - 1) * gap;
+  out.height = pad + rowsN * (capH + ph + gap) + (capH + stock.cv.height) + pad;
+  var ctx = out.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.textBaseline = 'top';
+  var draw = function (p, x, y, w) {
+    ctx.fillStyle = '#1f2a1d';
+    ctx.font = '600 ' + Math.round(14 * dpr) + 'px system-ui, sans-serif';
+    ctx.fillText(p.cap.replace(/\s+/g, ' ').trim(), x, y);
+    ctx.drawImage(p.cv, x, y + capH - Math.round(16 * dpr), w, p.cv.height);
+  };
+  panels.forEach(function (p, i) {
+    var x = pad + (i % cols) * (pw + gap), y = pad + Math.floor(i / cols) * (capH + ph + gap);
+    draw(p, x, y, p.cv.width);
+  });
+  var ys = pad + rowsN * (capH + ph + gap);
+  draw(stock, pad, ys, stock.cv.width);
+  out.toBlob(function (blob) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'forest-charts.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  }, 'image/png');
+}
+document.getElementById('saveCharts').addEventListener('click', saveChartsPng);
+
 
 el.stand.addEventListener('change', function () { S.selected = +el.stand.value; refreshHighlight(); S.dirty = true; });
 el.pick.addEventListener('click', function () { el.files.click(); });

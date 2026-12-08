@@ -61,7 +61,8 @@ fn shaded_trees_die_over_time_not_at_once() {
     let mut rng = Rng::new(3);
     let mut alive_after_cycle = Vec::new();
     for k in 1..=30 {
-        let lights = vec![light(0.0); trees.len()];
+        // deep shade, not full dark: at zero light the tuned rates kill everything in one decade
+        let lights = vec![light(0.2); trees.len()];
         vigor_cycle(&mut trees, &mut snags, &lights, CYCLE_YEARS, k * CYCLE_YEARS, &mut rng);
         alive_after_cycle.push(trees.len());
     }

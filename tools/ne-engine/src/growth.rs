@@ -326,7 +326,7 @@ pub fn summary(trees: &[Tree], year: u32) -> Summary {
     Summary { year, tpa: n, ba, saw_ba: saw, qmd, mean_ht }
 }
 
-/// Run `years` in cycles of `CYCLE_YEARS`, returning a summary at year 0 and each cycle end.
+/// Run `years` in steps of `SIM_STEP_YEARS`, returning a summary at year 0 and each CYCLE_YEARS mark.
 pub fn run(trees: &mut Vec<Tree>, si: f64, years: u32) -> Vec<Summary> {
     run_with_callback(trees, si, years, |_, _, _, _| {})
 }
@@ -345,6 +345,67 @@ pub fn run_with_callback<F: FnMut(u32, &[Tree], &[CrownLight], &[Snag])>(
 /// Full run: each cycle, light (if on) at cycle start scales diameter growth; growth; then
 /// mortality (if on). Calls `on_cycle(year, trees, light)` at year 0 and each cycle end, with light
 /// recomputed at that state (empty when the light layer is off).
+/// A stand being grown one step at a time. `run_full` is a loop over it; the browser build calls
+/// `step` a few years at a time so it can show each logging point as it is reached.
+pub struct Sim {
+    pub trees: Vec<Tree>,
+    pub snags: Vec<Snag>,
+    /// Years simulated so far.
+    pub year: u32,
+    si: f64,
+    opts: Options,
+    wrap_len: Option<f64>,
+    rng: Rng,
+}
+
+impl Sim {
+    pub fn new(trees: Vec<Tree>, si: f64, opts: Options) -> Self {
+        let wrap_len = if opts.wrap { Some(block_side_ft() * 0.3048) } else { None };
+        let rng = Rng::new(opts.seed ^ 0x5DEE_CE66_D1CE_4E5B);
+        Sim { trees, snags: Vec::new(), year: 0, si, opts, wrap_len, rng }
+    }
+
+    /// Relative light for the current trees (the light layer the growth and shade rules use).
+    pub fn light(&self) -> Vec<CrownLight> {
+        relative_light(&self.trees, self.opts.light, self.wrap_len)
+    }
+
+    /// Advance one simulation step (SIM_STEP_YEARS, or less at the end) toward `total` years.
+    /// Returns false once the stand is at `total`.
+    pub fn step(&mut self, total: u32) -> bool {
+        if self.year >= total {
+            return false;
+        }
+        let step = SIM_STEP_YEARS.min(total - self.year);
+        let lights = self.light();
+        let mult: Option<Vec<f64>> = if lights.is_empty() {
+            None
+        } else {
+            Some(
+                lights
+                    .iter()
+                    .zip(self.trees.iter())
+                    .map(|(l, t)| growth_multiplier(t.species, l.growth))
+                    .collect(),
+            )
+        };
+        cycle_growth(&mut self.trees, self.si, step, mult.as_deref());
+        let year_end = self.year + step;
+        if self.opts.vigor {
+            vigor_cycle(&mut self.trees, &mut self.snags, &lights, step, year_end, &mut self.rng);
+        } else if self.opts.densdep {
+            density_mortality_cycle(&mut self.trees, step, &mut self.rng);
+        } else if self.opts.mortality {
+            mortality_cycle(&mut self.trees, step, &mut self.rng);
+        }
+        if self.opts.establish {
+            establish_cycle(&mut self.trees, step, self.opts.origin, &mut self.rng, self.year);
+        }
+        self.year = year_end;
+        true
+    }
+}
+
 pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight], &[Snag])>(
     trees: &mut Vec<Tree>,
     si: f64,
@@ -353,41 +414,16 @@ pub fn run_full<F: FnMut(u32, &[Tree], &[CrownLight], &[Snag])>(
     mut on_cycle: F,
 ) -> Vec<Summary> {
     let mut rows = vec![summary(trees, 0)];
-    let wrap_len = if opts.wrap { Some(block_side_ft() * 0.3048) } else { None };
-    let light_now = |t: &[Tree]| relative_light(t, opts.light, wrap_len);
-    let mut snags: Vec<Snag> = Vec::new();
-    on_cycle(0, trees, &light_now(trees), &snags);
-    let mut rng = Rng::new(opts.seed ^ 0x5DEE_CE66_D1CE_4E5B);
-    let mut y = 0;
-    while y < years {
-        let step = CYCLE_YEARS.min(years - y);
-        let lights = relative_light(trees, opts.light, wrap_len);
-        let mult: Option<Vec<f64>> = if lights.is_empty() {
-            None
-        } else {
-            Some(
-                lights
-                    .iter()
-                    .zip(trees.iter())
-                    .map(|(l, t)| growth_multiplier(t.species, l.growth))
-                    .collect(),
-            )
-        };
-        cycle_growth(trees, si, step, mult.as_deref());
-        if opts.vigor {
-            vigor_cycle(trees, &mut snags, &lights, step, y + step, &mut rng);
-        } else if opts.densdep {
-            density_mortality_cycle(trees, step, &mut rng);
-        } else if opts.mortality {
-            mortality_cycle(trees, step, &mut rng);
+    let mut sim = Sim::new(std::mem::take(trees), si, opts);
+    on_cycle(0, &sim.trees, &sim.light(), &sim.snags);
+    while sim.step(years) {
+        // output at each logging interval (CYCLE_YEARS) and at the end of the run
+        if sim.year % CYCLE_YEARS == 0 || sim.year == years {
+            rows.push(summary(&sim.trees, sim.year));
+            on_cycle(sim.year, &sim.trees, &sim.light(), &sim.snags);
         }
-        if opts.establish {
-            establish_cycle(trees, step, opts.origin, &mut rng, y);
-        }
-        y += step;
-        rows.push(summary(trees, y));
-        on_cycle(y, trees, &light_now(trees), &snags);
     }
+    *trees = sim.trees;
     rows
 }
 
@@ -406,12 +442,18 @@ pub struct Snag {
 /// kills at a rate that rises as vigor falls; any tree can die outright. Dead trees leave the
 /// live list and stand as snags for one cycle, then fall. Nothing is removed in one step.
 /// Annual mortality chance from shade, by species' shade class, interpolated over relative light.
-pub fn shade_mortality_per_year(species: usize, light: f64) -> f64 {
+pub fn shade_mortality_per_year(species: usize, light: f64, age: f64) -> f64 {
     let row = &SHADE_MORT_PCT[SHADE_CLASS[species]];
     let x = light.clamp(0.0, 1.0) * 10.0;
     let i = (x.floor() as usize).min(9);
     let f = x - i as f64;
-    (row[i] * (1.0 - f) + row[i + 1] * f) / 100.0
+    (row[i] * (1.0 - f) + row[i + 1] * f) / 100.0 * age_tolerance_factor(age)
+}
+
+/// Multiplier on shade and disease mortality for a tree's age: 1 up to AGE_TOL_START_YR, then
+/// rising by AGE_TOL_PER_YEAR a year. Older trees tolerate shade less and weaken faster.
+pub fn age_tolerance_factor(age: f64) -> f64 {
+    1.0 + AGE_TOL_PER_YEAR * (age - AGE_TOL_START_YR).max(0.0)
 }
 
 pub fn vigor_cycle(
@@ -442,8 +484,9 @@ pub fn vigor_cycle(
                 t.fcw = Some(base * f);
             }
         }
+        let age = (year as f64 - t.born as f64).max(0.0);
         let disease = if t.vigor < VIGOR_DECLINE {
-            DISEASE_RATE_PER_YEAR * (VIGOR_DECLINE - t.vigor) / VIGOR_DECLINE
+            DISEASE_RATE_PER_YEAR * (VIGOR_DECLINE - t.vigor) / VIGOR_DECLINE * age_tolerance_factor(age)
         } else {
             0.0
         };
@@ -456,7 +499,7 @@ pub fn vigor_cycle(
         // light requirement rises with crown width; below it, the tree dies at a rate set by the shortfall
         let req = SHADE_REQ_BASE[SHADE_CLASS[t.species]] + LIGHT_REQ_PER_CROWN_FT * t.fcw.unwrap_or(0.0);
         let light_death = if light < req { LIGHT_DEATH_PER_YEAR * (req - light) / req } else { 0.0 };
-        let p_yr = (disease + foliage + light_death + BACKGROUND_OUTRIGHT_PER_YEAR + shade_mortality_per_year(t.species, light)).clamp(0.0, 1.0);
+        let p_yr = (disease + foliage + light_death + BACKGROUND_OUTRIGHT_PER_YEAR + shade_mortality_per_year(t.species, light, age)).clamp(0.0, 1.0);
         let p_cycle = 1.0 - (1.0 - p_yr).powi(years as i32);
         dead[i] = t.vigor <= 0.0 || rng.unit() < p_cycle;
     }
@@ -472,6 +515,6 @@ pub fn vigor_cycle(
         }
     }
     *trees = keep;
-    // a snag stands for the cycle after it died, then falls (the log is at cycle ends)
+    // a snag stands for CYCLE_YEARS after it died, then falls (the log is at logging marks)
     snags.retain(|s| year.saturating_sub(s.died) < CYCLE_YEARS);
 }

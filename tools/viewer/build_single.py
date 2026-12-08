@@ -42,7 +42,9 @@ def main():
     builtin = {"run": data_url(DATA / "run.fsr.gz", "application/gzip")}
     # Escape "<" so the JSON can never end the script element.
     payload = json.dumps(builtin).replace("<", "\\u003c")
-    inline = "<script>window.FS_BUILTIN = %s;</script>\n<script>\n%s\n</script>" % (payload, three)
+    # the simulation engine (WebAssembly), as base64 text, for the Simulation section
+    wasm_b64 = base64.b64encode((VIEWER / "vendor" / "ne_engine.wasm").read_bytes()).decode("ascii")
+    inline = "<script>window.FS_BUILTIN = %s;\nwindow.FS_WASM = \"%s\";</script>\n<script>\n%s\n</script>" % (payload, wasm_b64, three)
     out = html.replace(THREE_TAG, inline)
     OUT.write_text(out, encoding="utf-8")
     print("wrote", OUT, "%d bytes" % len(out.encode("utf-8")))

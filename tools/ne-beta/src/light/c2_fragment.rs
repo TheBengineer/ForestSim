@@ -16,10 +16,21 @@
 //! Torus: a crown is imaged at every block shift whose shadow reaches the block,
 //! so low-sun shadows that wrap past the edge are counted (SPEC §12 item 9).
 //!
-//! Units follow [`crate::light`]. A ray carries `weight × cell_area` of the
-//! direction's light. Absorbed and entering light are in mol PAR·m² per block cell
-//! (the same units as `transmitted`), so energy closes exactly:
-//! Σ absorbed + Σ floor × cell_area = incident × area.
+//! Ray grid and floor grid are separate (WAVE3 W3). Rays start at the centres of a
+//! grid of spacing `cfg.ray_m`; each carries `weight × ray_area` of the direction's
+//! light. Each floor cell (`cfg.floor_cell_m`) collects the rays whose centres lie in
+//! it, so `cfg.floor_cell_m` must be an integer multiple of `cfg.ray_m`.
+//!
+//! Units are absolute mol PAR per pass (WAVE3 Q11, Settled first). `absorbed` and
+//! `entering` are per tree cell; `transmitted` is per block. Energy closes exactly:
+//! Σ absorbed + Σ transmitted = incident × area, all in mol.
+//!
+//! Entering (WAVE3 Q28): for each ray, the light at each point where it enters a
+//! cell is added, summed over separate crossings. This matches R0.
+//!
+//! Spring transparency (WAVE3 W2): in the spring (leaf-off) pass a crown of a
+//! deciduous species has extinction zero, so it does not shade the floor.
+//! Conifers keep their extinction in every pass.
 
 use super::{cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass};
 use crate::geom::{cone_segments, crown_geometry, ellipsoid_segments, Cone, Crown, Ellipsoid, Ray, Segment};
@@ -32,7 +43,7 @@ pub struct C2Fragment;
 /// One crown-cell segment on one ray.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fragment {
-    /// Floor cell index of the ray, row-major.
+    /// Ray index, row-major over the ray grid (`iy * n_rays + ix`).
     pixel: u32,
     /// Segment start along the ray, m (`t0 < t1`).
     t0: f64,
@@ -121,6 +132,19 @@ fn cell_range(a0: f64, a1: f64, cell: f64, n: usize) -> Option<(usize, usize)> {
     Some((lo as usize, hi as usize))
 }
 
+/// Ray grid for a floor grid: `(rays per floor cell along one side, rays per block side)`.
+/// Panics unless the floor cell is an integer multiple (at least 1) of the ray spacing.
+fn ray_grid(side_m: f64, cell_m: f64, ray_m: f64) -> (usize, usize) {
+    assert!(ray_m.is_finite() && ray_m > 0.0, "ray spacing must be finite and > 0");
+    let ratio = cell_m / ray_m;
+    assert!(
+        (ratio - ratio.round()).abs() < 1e-9 && ratio.round() >= 1.0,
+        "floor cell {cell_m} m must be an integer multiple of ray spacing {ray_m} m"
+    );
+    let n_rays = (side_m / ray_m).round() as usize;
+    (ratio.round() as usize, n_rays)
+}
+
 /// Block shifts `n` (integers) such that `[a0, a1] + n·side` meets `[0, side)`.
 fn wrap_range(a0: f64, a1: f64, side: f64) -> std::ops::RangeInclusive<i64> {
     let lo = (-a1 / side).ceil() as i64;
@@ -172,7 +196,18 @@ impl LightModel for C2Fragment {
         let n = floor.n;
         let cell = cfg.floor_cell_m;
         let cell_area = cell * cell;
-        let npix = n * n;
+        let (ratio, nr) = ray_grid(side, cell, cfg.ray_m);
+        let ray = cfg.ray_m;
+        let ray_area = ray * ray;
+        let npix = nr * nr;
+        for t in &stand.trees {
+            // Crowns must not wrap onto themselves on the torus (SPEC §12 item 9).
+            assert!(
+                t.crown_radius_m < side / 2.0,
+                "crown radius {} m must be below half the block side {side} m",
+                t.crown_radius_m
+            );
+        }
 
         let offsets = cell_offsets(&stand.trees);
         let len = *offsets.last().unwrap_or(&0);
@@ -209,12 +244,14 @@ impl LightModel for C2Fragment {
             let u = [d.dir[0] / norm, d.dir[1] / norm, d.dir[2] / norm];
             let s = [u[0] / u[2], u[1] / u[2]];
 
-            // Fragments of every crown image that any floor ray can reach.
+            // Fragments of every crown image that any ray can reach.
             let mut frags: Vec<Fragment> = Vec::new();
             for (ti, tree) in stand.trees.iter().enumerate() {
                 let Some((crown, ns, nsl)) = &crowns[ti] else {
                     continue;
                 };
+                // Spring is leaf-off: deciduous crowns are transparent (WAVE3 W2).
+                let leaf_off = d.pass == Pass::Spring && !tree.species.is_conifer();
                 let base = crown_box(crown);
                 let (bx, by) = shadow_box(&base, s);
                 let (xs, ys) = if cfg.torus {
@@ -226,33 +263,34 @@ impl LightModel for C2Fragment {
                     for ny in ys.clone() {
                         let sx = nx as f64 * side;
                         let sy = ny as f64 * side;
-                        let Some((ix0, ix1)) = cell_range(bx[0] + sx, bx[1] + sx, cell, n) else {
+                        let Some((ix0, ix1)) = cell_range(bx[0] + sx, bx[1] + sx, ray, nr) else {
                             continue;
                         };
-                        let Some((iy0, iy1)) = cell_range(by[0] + sy, by[1] + sy, cell, n) else {
+                        let Some((iy0, iy1)) = cell_range(by[0] + sy, by[1] + sy, ray, nr) else {
                             continue;
                         };
                         let img = shifted(crown, sx, sy);
                         for iy in iy0..=iy1 {
                             for ix in ix0..=ix1 {
-                                let o = [(ix as f64 + 0.5) * cell, (iy as f64 + 0.5) * cell, 0.0];
-                                let ray = Ray::new(o, u);
+                                let o = [(ix as f64 + 0.5) * ray, (iy as f64 + 0.5) * ray, 0.0];
+                                let r = Ray::new(o, u);
                                 let segs: Vec<Segment> = match &img {
-                                    Crown::Ellipsoid(e) => ellipsoid_segments(e, &ray, *ns, *nsl),
-                                    Crown::Cone(c) => cone_segments(c, &ray, *nsl),
+                                    Crown::Ellipsoid(e) => ellipsoid_segments(e, &r, *ns, *nsl),
+                                    Crown::Cone(c) => cone_segments(c, &r, *nsl),
                                 };
-                                let pixel = (iy * n + ix) as u32;
+                                let pixel = (iy * nr + ix) as u32;
                                 for seg in segs {
                                     if seg.t1 <= 0.0 {
                                         continue;
                                     }
-                                    let g = offsets[ti] + seg.cell(*nsl);
+                                    let local = seg.cell(*nsl);
+                                    let g = offsets[ti] + local;
                                     frags.push(Fragment {
                                         pixel,
                                         t0: seg.t0.max(0.0),
                                         t1: seg.t1,
                                         cell: g as u32,
-                                        k: tree.cells.k_per_m[seg.cell(*nsl)],
+                                        k: if leaf_off { 0.0 } else { tree.cells.k_per_m[local] },
                                     });
                                 }
                             }
@@ -262,8 +300,10 @@ impl LightModel for C2Fragment {
             }
             frags.sort_by_key(|f| f.pixel);
 
-            // Attribute each pixel's depth-ordered fragments.
-            let scale = w * cell_area;
+            // Attribute each ray's depth-ordered fragments. Each ray carries
+            // `w × ray_area` of absorbable flux, and its floor share goes to the
+            // floor cell that contains it, as a per-m² value.
+            let scale = w * ray_area;
             let pass_abs = absorbed.get_mut_pass(d.pass);
             let pass_ent = entering.get_mut_pass(d.pass);
             let mut start = 0;
@@ -273,7 +313,9 @@ impl LightModel for C2Fragment {
                     end += 1;
                 }
                 let t_floor = mix_pixel(&frags[start..end], scale, pass_abs, pass_ent);
-                pass_floor[pix] += w * t_floor;
+                let (iy, ix) = (pix / nr, pix % nr);
+                let floor_idx = (iy / ratio) * n + ix / ratio;
+                pass_floor[floor_idx] += w * t_floor * ray_area / cell_area;
                 start = end;
             }
         }
@@ -353,7 +395,7 @@ mod tests {
         [Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Sky }]
     }
 
-    /// Exact absorbed light (mol PAR·m²) of an ellipsoid with uniform extinction `k`
+    /// Exact absorbed light (mol PAR) of an ellipsoid with uniform extinction `k`
     /// under an overhead sun with unit weight:
     /// `∫∫ (1 − e^{−k·L(ρ)}) dA`, where `L(ρ) = 2 v sqrt(1 − ρ²/a²)`.
     /// Substituting `u = ρ/a` and `s = sqrt(1 − u²)` gives `2π a² (1/2 − (1 − e^{−β}(1 + β))/β²)`
@@ -369,7 +411,8 @@ mod tests {
         // Centre z = (12 + 4)/2 = 8, vertical semi-axis 4, horizontal 2.5.
         let (a, v, k) = (2.5, 4.0, 0.6);
         let stand = stand_with(vec![one_cell_tree(1, 32.0, 32.0, k, Species::SugarMaple)]);
-        let cfg = LightConfig::with_defaults(0.0625, true);
+        // Rays at the floor cell spacing, so this checks the attribution alone.
+        let cfg = LightConfig { ray_m: 0.0625, ..LightConfig::with_defaults(0.0625, true) };
         let res = C2Fragment.compute(&stand, &overhead(), &cfg);
         let got: f64 = res.absorbed.sky.iter().sum();
         let want = analytic_overhead_absorbed(a, v, k);
@@ -506,6 +549,94 @@ mod tests {
         assert!(open.floor.values.summer[shaded] == 1.0, "no shadow without the torus");
         assert!(torus.floor.values.summer[shaded] < 1.0 - 1e-6, "torus shadow missing");
         assert!(torus.energy_residual().summer.abs() < 1e-9);
+    }
+
+    /// A tree with `for_species` cells, uniform extinction `k` and unit leaf area per cell.
+    fn full_tree(id: u32, x: f64, y: f64, k: f64, species: Species) -> Tree {
+        let mut t = one_cell_tree(id, x, y, k, species);
+        t.cells = CrownCells::for_species(species);
+        let n = t.cells.n_cells();
+        t.cells.leaf_area_m2 = vec![1.0; n];
+        t.cells.k_per_m = vec![k; n];
+        t.lagged_light = PerPass { spring: vec![0.0; n], summer: vec![0.0; n], sky: vec![0.0; n] };
+        t
+    }
+
+    fn spring_dirs() -> [Direction; 3] {
+        [
+            Direction { dir: [0.0, 0.7, 0.7], weight: 0.25, pass: Pass::Spring },
+            Direction { dir: [0.0, -0.7, 0.7], weight: 0.25, pass: Pass::Spring },
+            Direction { dir: [0.9, -0.2, 0.25], weight: 0.5, pass: Pass::Spring },
+        ]
+    }
+
+    #[test]
+    fn deciduous_only_spring_floor_equals_incident() {
+        // Leaf-off: deciduous crowns are transparent in spring (WAVE3 W2), so the
+        // floor receives every spring ray and no cell absorbs anything.
+        let stand = stand_with(vec![
+            full_tree(1, 20.0, 20.0, 0.8, Species::SugarMaple),
+            full_tree(2, 40.0, 30.0, 0.8, Species::RedOak),
+            full_tree(3, 30.0, 50.0, 0.8, Species::YellowBirch),
+        ]);
+        let dirs = spring_dirs();
+        let cfg = LightConfig::with_defaults(1.0, true);
+        let res = C2Fragment.compute(&stand, &dirs, &cfg);
+        let incident = res.incident.spring;
+        assert!((incident - 1.0).abs() < 1e-12);
+        for (i, &v) in res.floor.values.spring.iter().enumerate() {
+            assert!((v - incident).abs() < 1e-12, "floor cell {i}: {v} vs incident {incident}");
+        }
+        assert!(res.absorbed.spring.iter().all(|&a| a == 0.0), "deciduous crowns absorb in spring");
+        let r = res.energy_residual();
+        assert!(r.spring.abs() < 1e-9, "spring residual {}", r.spring);
+        assert_eq!(res.check_cells(), Ok(()));
+    }
+
+    #[test]
+    fn spring_conifer_still_shades_and_summer_deciduous_still_shades() {
+        // Only deciduous crowns are transparent in spring. A hemlock keeps its
+        // extinction, and every crown shades in the leaf-on passes.
+        let hemlock = stand_with(vec![full_tree(1, 32.0, 32.0, 0.8, Species::EasternHemlock)]);
+        let maple = stand_with(vec![full_tree(1, 32.0, 32.0, 0.8, Species::SugarMaple)]);
+        let cfg = LightConfig::with_defaults(1.0, true);
+        let h = C2Fragment.compute(&hemlock, &spring_dirs(), &cfg);
+        let m = C2Fragment.compute(&maple, &spring_dirs(), &cfg);
+        assert!(h.absorbed.spring.iter().sum::<f64>() > 0.0, "hemlock must shade in spring");
+        assert!(m.absorbed.spring.iter().sum::<f64>() == 0.0);
+        assert!(h.energy_residual().spring.abs() < 1e-9);
+        let summer = [Direction { dir: [0.9, -0.2, 0.25], weight: 1.0, pass: Pass::Summer }];
+        let s = C2Fragment.compute(&maple, &summer, &cfg);
+        assert!(s.absorbed.summer.iter().sum::<f64>() > 0.0, "deciduous crown must shade in summer");
+        assert!(s.energy_residual().summer.abs() < 1e-9);
+    }
+
+    #[test]
+    fn ray_spacing_is_separate_from_floor_cell() {
+        // The floor grid keeps its 1 m cell whatever the ray spacing. The identity
+        // closes for both ray spacings, and the two answers agree closely.
+        let stand = twenty_crown_stand();
+        let dirs = scene_dirs();
+        let coarse = C2Fragment.compute(&stand, &dirs, &LightConfig { ray_m: 0.5, ..LightConfig::with_defaults(1.0, true) });
+        let fine = C2Fragment.compute(&stand, &dirs, &LightConfig::with_defaults(1.0, true));
+        assert_eq!(coarse.floor.n, 64);
+        assert_eq!(fine.floor.n, 64);
+        assert_eq!(coarse.floor.cell_m, 1.0);
+        for res in [&coarse, &fine] {
+            let r = res.energy_residual();
+            assert!(r.spring.abs() < 1e-9 && r.summer.abs() < 1e-9 && r.sky.abs() < 1e-9);
+        }
+        let a: f64 = coarse.absorbed.summer.iter().sum();
+        let b: f64 = fine.absorbed.summer.iter().sum();
+        assert!((a - b).abs() / b < 0.05, "coarse {a} vs fine {b}");
+    }
+
+    #[test]
+    #[should_panic(expected = "integer multiple of ray spacing")]
+    fn floor_cell_must_be_a_multiple_of_ray_spacing() {
+        let stand = stand_with(vec![one_cell_tree(1, 32.0, 32.0, 0.5, Species::SugarMaple)]);
+        let cfg = LightConfig { ray_m: 0.3, ..LightConfig::with_defaults(1.0, true) };
+        let _ = C2Fragment.compute(&stand, &overhead(), &cfg);
     }
 
     #[test]

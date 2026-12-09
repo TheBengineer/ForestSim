@@ -20,7 +20,8 @@ The engine is SI. Only `output` converts to imperial units.
 | Dry mass | g | (not written) |
 | Carbon | g C | lb C (`_lbc`) |
 | Carbon flux | g C m⁻² yr⁻¹ | lb C ac⁻¹ yr⁻¹ (`_lbc_ac_yr`) |
-| Light | mol PAR per m² of ground over the pass period (irradiance and absorbed light; WAVE2 Q32) | (not written) |
+| Light: irradiance, direction and floor weights, `Cohort.light_history` | mol PAR per m² of ground over the pass period (WAVE2 Q32) | (not written) |
+| Absorbed and entering light (per tree cell); transmitted (per block) | absolute mol PAR per pass, not per m² (WAVE3 Settled first) | `absorbed_*_mol`, unconverted |
 | Extinction | m⁻¹ | (not written) |
 | Mol PAR | mol | (not written) |
 
@@ -186,11 +187,23 @@ Pure function. Adding an entity leaves other entities' draws unchanged. Tests: �
 | Date | Change | Approved by |
 |---|---|---|
 | 2026-12-08 | Initial wave-1 freeze (T01–T06) | pending PM review |
+| 2026-12-09 | Stage A of the pre-wave-2 list, item 1: `LightResult.n_cells` replaced by `offsets: Vec<usize>` (CSR start per tree, length `n_trees + 1`; absorbed and entering are indexed `offsets[t] + cell`) | Opus review (WAVE1_DECISIONS.md Part 2, item 1) |
+| 2026-12-09 | `LightResult.entering: PerPass<Vec<f64>>` added: absolute mol PAR per pass, per tree cell; the inward boundary flux, summed over separate crossings (same indexing as `absorbed`) | Opus review (WAVE2_DECISIONS.md M2 and Q41; WAVE3_DECISIONS.md "Settled first") |
+| 2026-12-09 | Stage A, items 2–3: `Tree.lagged_light` is `PerPass<Vec<f64>>` (kept per pass, not summed; per cell, from year t−1); `Tree.npp_history_g_c` added, capped at `HISTORY_YEARS = 5`. `dbh_increment_history_cm` and `growth_history_years` were not added | Opus review (WAVE1_DECISIONS.md Part 2, items 2–3) |
+| 2026-12-09 | Stage A, item 4: default block side 64 m (was 60 m); `FloorGrid::new` panics unless the side is an exact multiple of the cell size | Opus review (WAVE1_DECISIONS.md Part 2, item 4) |
+| 2026-12-09 | Stage A, item 5: `StandAnnual` gains `stand_id`, `seed`, `tpa_all_per_ha`, `seedlings_per_ha`, `ba_all_m2_ha`, `qmd_all_cm`; `STAND_COLUMNS` has 18 columns. Sawtimber threshold per species (`Species::saw_dbh_min_cm`: hardwoods 11.0 in, softwoods 9.0 in); the global `SAW_DBH_MIN_CM` is removed | Opus review (WAVE1_DECISIONS.md Part 2, item 5) |
+| 2026-12-09 | Seedling contract (state.rs): new `Seedling { id, pos_m, height_m }`. `Cohort` fields `positions_m`, `count`, `mean_height_m` replaced by `id`, `species`, `born_year`, `seedlings: Vec<Seedling>`, `light_history` (cohort mean, capped at `HISTORY_YEARS`); `count()` and `mean_height_m()` are now methods. `Stand` gains `next_seedling_id` and `next_tree_id` (monotone, never reused). Seedling ids are unique across cohorts; heights are in `[0, 1.37)` m | Opus review (WAVE2_DECISIONS.md Q21; WAVE3_DECISIONS.md, seedling contract change) |
+| 2026-12-09 | `LightConfig` gains `ray_m` (registry `light_ray_m`, default 0.25 m; ray spacing, separate from `floor_cell_m`) and `voxel_m: Option<f64>` (registry `voxel_m`, default 0.5 m; read by C1 only). Both are recorded in the manifest resolution field | Opus review (WAVE3_DECISIONS.md, Settled first) |
+| 2026-12-09 | Units: `absorbed` and `entering` are absolute mol PAR per pass (per tree cell); `transmitted` is absolute mol PAR per pass (per block). They were previously carried as per m² of ground. Direction weights and floor values stay mol PAR per m² of ground over the pass period. The Units table is corrected to match | Opus review (WAVE3_DECISIONS.md, Settled first; Q11, Q18, Q25) |
+| 2026-12-09 | Output: `absorbed_{spring,summer,sky}_ft2` in `trees_annual.csv` and `TreeAnnual.absorbed_*_m2` are renamed `absorbed_*_mol` and written unconverted (light has no imperial unit) | Opus review (WAVE3_DECISIONS.md Q37, W5) |
+| 2026-12-09 | `RngStream` (`rng::Stream`): `SeedlingSurvival = 7` (per seedling, entity = seedling id) and `Handover = 8` (per seedling; no draws yet) added. Tags are fixed | Opus review (WAVE1_DECISIONS.md should-change 8; WAVE2_DECISIONS.md Q24; WAVE3_DECISIONS.md, seedling contract change) |
+| 2026-12-09 | C1 (`light/c1_voxel.rs`): DDA voxel propagation with voxel size from `LightConfig.voxel_m`; ray spacing from `ray_m` (integer-multiple rule); `SUBSAMPLES = 4`. `torus = false` is rejected by a panic, not silently ignored (the WAVE3 review asked for an error; not yet changed) | Opus review (WAVE3_DECISIONS.md Q19, Q21–Q23) |
+| 2026-12-09 | C3 (`light/c3_cv.rs`): optional wrapper, not used in production. `compute` clips negative absorbed and entering values to 0 (energy taken out is recorded as an energy note via `clip_negative`), then runs `check_cells` | Opus review (WAVE3_DECISIONS.md Q48, Part 2) |
 
 ## Changelog
 
 ### 2026-12-09 — light and leaf units (WAVE2 Q32, Q38; M1, M2, M4)
-- Light unit is mol PAR per m² of ground over the pass period, everywhere light is carried: `Direction.weight`, `LightResult.absorbed` and `entering`, `incident`, `transmitted`, `FloorGrid`, `Tree.lagged_light`, `Cohort.light_history`. This replaces FSE. The scale from `∫ sin α dt` to mol PAR is applied once, in `light::directions`; carbon and leaf use the light as given and divide by leaf area where needed. `Tree.lagged_light` type corrected to `PerPass<Vec<f64>>` (matches the entry above).
+- Light unit is mol PAR per m² of ground over the pass period, everywhere light is carried: `Direction.weight`, `incident`, `FloorGrid`, `Tree.lagged_light`, `Cohort.light_history`. `LightResult.absorbed`, `entering` and `transmitted` are absolute mol PAR per pass, not per m² (corrected in the changelog table, same date). This replaces FSE. The scale from `∫ sin α dt` to mol PAR is applied once, in `light::directions`; carbon and leaf use the light as given and divide by leaf area where needed. `Tree.lagged_light` type corrected to `PerPass<Vec<f64>>` (matches the entry above).
 - `leaf::payback_g_c`: spring is its own carbon substep. The leaf-on light (summer plus sky) is one saturating response through `Pass::Summer` (Q38). `Pass::Sky` is never passed to carbon.
 - `leaf::update_foliage`: empty cells are valued at their entering light (M2). When the crown base rises, cells re-bin and leaf area is conserved (M4).
 

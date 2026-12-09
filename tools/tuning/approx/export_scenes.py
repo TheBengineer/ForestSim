@@ -18,7 +18,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "reference"))
-from scenes import PLOT, scene_S1, scene_S3, _ellipsoid_stand, _pack  # noqa: E402
+from scenes import PLOT, scene_S1, scene_S3, scene_S4, _ellipsoid_stand, _pack  # noqa: E402
 
 OUT = os.path.join(HERE, "scenes")
 
@@ -49,6 +49,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     write_scene(scene_S1(), os.path.join(OUT, "S1.txt"))
     write_scene(scene_S3(), os.path.join(OUT, "S3.txt"))
+    write_scene(scene_S4(), os.path.join(OUT, "S4.txt"))
     write_scene(scene_T230(), os.path.join(OUT, "T230.txt"))
     # Two identical-footprint ellipsoids stacked vertically (overlap-order check, run_t18.py)
     stack = {"x": np.array([30.0, 30.0]), "y": np.array([30.0, 30.0]),

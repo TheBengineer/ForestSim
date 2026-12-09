@@ -38,7 +38,7 @@ NE = os.path.abspath(os.path.join(HERE, "..", "..", "ne-beta"))
 EXE = os.path.join(NE, "target", "release", "examples", "dump_light")
 OUT = os.path.join(HERE, "out")
 REPORT = os.path.join(HERE, "report.md")
-SCENE_FILES = {k: os.path.join(HERE, "scenes", f"{k}.txt") for k in ("S1", "S3", "T230", "STACK")}
+SCENE_FILES = {k: os.path.join(HERE, "scenes", f"{k}.txt") for k in ("S1", "S3", "S4", "T230", "STACK")}
 THREADS = os.cpu_count() or 1
 SCENE_LIST = os.environ.get("T18_SCENES", "S1,S3").split(",")
 YEARS = list(range(2030, 2030 + int(os.environ.get("T18_NYEARS", "10"))))
@@ -202,9 +202,9 @@ def run_all():
     defect = defect_checks(THREADS)
 
     print("references", flush=True)
-    s1, s3 = scn.scene_S1(), scn.scene_S3()
-    radius = {"S1": s1["R"], "S3": s3["R"]}
-    nc = {"S1": s1["x"].size, "S3": s3["x"].size}
+    s1, s3, s4 = scn.scene_S1(), scn.scene_S3(), scn.scene_S4()
+    radius = {"S1": s1["R"], "S3": s3["R"], "S4": s4["R"]}
+    nc = {"S1": s1["x"].size, "S3": s3["x"].size, "S4": s4["x"].size}
     w_full = sun_wsum(3, 10)
     excl = {"full": excluded_fractions(3, 10, 512), "reduced": excluded_fractions(6, 30, 128)}
 
@@ -222,11 +222,30 @@ def run_all():
 
     info_refF_s3 = {}
     refs = {"literal": {"S1": (rc_s1, rf_s1)}, "corrected": {"S1": (c2c_s1, c2f_s1)}}
-    if "S3" in SCENE_LIST:
-        d, info_refF_s3 = dump("S3", "r0", "r0_refF", REF_FULL, THREADS)
-        refs["literal"]["S3"] = load_fields(d, nc["S3"])[:2]
-        d, _ = dump("S3", "c2", "c2_refF", REF_FULL, THREADS)
-        refs["corrected"]["S3"] = load_fields(d, nc["S3"])[:2]
+    crown_t15 = {"S1": (rc_s1, c2c_s1)}
+    for scene in ("S3", "S4"):
+        if scene not in SCENE_LIST:
+            continue
+        d, info = dump(scene, "r0", "r0_refF", REF_FULL, THREADS)
+        if scene == "S3":
+            info_refF_s3 = info
+        r0_c, r0_f, _ = load_fields(d, nc[scene])
+        refs["literal"][scene] = (r0_c, r0_f)
+        d, _ = dump(scene, "c2", "c2_refF", REF_FULL, THREADS)
+        c2_c, c2_f, _ = load_fields(d, nc[scene])
+        refs["corrected"][scene] = (c2_c, c2_f)
+        crown_t15[scene] = (r0_c, c2_c)
+
+    # T15 acceptance: C2 against fixed R0, per crown, at the reference directions
+    t15 = {}
+    for scene, (r0_c, c2_c) in crown_t15.items():
+        diff = np.abs(c2_c - r0_c)
+        t15[scene] = {"max_abs": float(diff.max()), "max_rel_to_max_crown": float(diff.max() / r0_c.max()),
+                      "n_crowns": int(r0_c.size), "pass_1e4": bool(diff.max() <= 1e-4)}
+        print(f"T15 {scene}: max |C2-R0| per crown = {diff.max():.3e} (pass <= 1e-4: {diff.max() <= 1e-4})",
+              flush=True)
+    with open(os.path.join(OUT, "t15_percrown.json"), "w", encoding="utf-8") as fh:
+        json.dump(t15, fh, indent=2)
 
     print("engine-only at reference directions, S1", flush=True)
     results = {"literal": {}, "corrected": {}}
@@ -331,7 +350,7 @@ def write_report(ctx):
     A("")
     A("| Item | Value |")
     A("|---|---|")
-    A("| Scenes | S1 (160 crowns, 1 cell each), S3 (2000 crowns, 3 × 4 cells); 60 m block, torus |")
+    A("| Scenes | S1 (160 crowns, 1 cell each), S3 (2000 crowns, 3 × 4 cells), S4 (160 crowns, 60% hemlock cones at 1 × 4 cells, 40% ellipsoids at 3 × 4 cells); 60 m block, torus |")
     A(f"| Reference directions (S1 and S3) | spring pass, sun every 3rd day May to Sep at 10 min, 512 sky: "
       f"{ctx['info_refF_s1'].get('n_dirs')} directions in total |")
     A(f"| Engines | C1 (voxel 0.5 m), C2 (exact fragments), R0 (reference only). Production directions "
@@ -422,6 +441,8 @@ def write_report(ctx):
         A(row("S1 C2 at production dirs", v.get((("S1", "c2_prod")))))
         A(row("S3 C1 at production dirs", v.get((("S3", "c1_prod")))))
         A(row("S3 C2 at production dirs", v.get((("S3", "c2_prod")))))
+        A(row("S4 C1 at production dirs", v.get((("S4", "c1_prod")))))
+        A(row("S4 C2 at production dirs", v.get((("S4", "c2_prod")))))
         A("")
         if view == "literal":
             A("S1 R0 at production dirs (direction-only, against R0 full) is in the table below. It has no per-crown "
@@ -433,7 +454,7 @@ def write_report(ctx):
         A("")
         A("| Scene | Engine | Radius bin (m) | n | median error |")
         A("|---|---|---|---|---|")
-        for scene in ("S1", "S3"):
+        for scene in ("S1", "S3", "S4"):
             for eng in ("c1", "c2"):
                 for line in radius_lines(view, scene, eng):
                     A(line)
@@ -494,6 +515,11 @@ def write_report(ctx):
       f"{ratio_many:.2f} × | **{choice_lit}** |")
     A(f"| Corrected (C2 reference) | {passed('corrected', 'S1', 'c1')} | {passed('corrected', 'S3', 'c1')} | "
       f"{ratio_many:.2f} × | **{choice_cor}** |")
+    A("")
+    A("| View | C1 passes S4 | C2 passes S4 |")
+    A("|---|---|---|")
+    A(f"| Literal (R0 reference) | {passed('literal', 'S4', 'c1')} | {passed('literal', 'S4', 'c2')} |")
+    A(f"| Corrected (C2 reference) | {passed('corrected', 'S4', 'c1')} | {passed('corrected', 'S4', 'c2')} |")
     A("")
     A(f"Both views give **{choice_cor}**. C1 fails in both: against R0 and against C2 it misses sparse-cell RMSE "
       "(S1 7.6%, S3 7.1% against C2), stand total (+1.2% S1, +2.9% S3, against C2), and the 10-year bias (1.15% and 2.85%). "

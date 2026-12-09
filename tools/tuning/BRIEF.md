@@ -153,3 +153,11 @@
 - Diffuse: 46 Fibonacci sky directions, about 3% error overall, 4% on sparse-light cells.
 - Caveat: one synthetic stand, one season, and a reference of 1,246 directions, so error is measured against that reference, not truth. The scene is ellipsoids only.
 - Tricks: stratify on the path; use a Fibonacci set for sky; keep the sparse-light cells as the accuracy target; precompute transmission matrices once per geometry, so any subset costs one matrix product; reuse matrices across years only when crowns do not move.
+
+## Spring method locked (user)
+- The two-pass SE + SW approximation at solar-noon altitude is the spring germination method. The user accepts the closed-canopy bias and the untested hemlock case for the speed gain. A third pass at solar noon is the fallback if this later proves to matter.
+
+## Blocker decisions accepted (user)
+- All twelve Opus proposals accepted (SPEC_BETA §12, BLOCKERS_OPUS.md). Root uptake term dropped; fertility sets leaf nitrogen.
+- Diffuse share 0.3 kept as an assumption and added to the tuned variables (range 0.1–0.5 [ph]). This makes eleven tuned unknowns, one above the cap of ten. Reported, not hidden.
+- Placeholders still open: branch:leaf ratio; lateral growth φ, e_min, θ_max; fertility range; per-species Canham values; the leaf-area allometry; the NSRDB diffuse share.

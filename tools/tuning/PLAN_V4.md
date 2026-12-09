@@ -44,7 +44,7 @@ Passing one level does not establish the next.
 
 ## 5. Unknowns and sourced values
 
-**Fitted unknowns (ten maximum):**
+**Fitted unknowns (ten maximum; now eleven, see note):** (note [R7]: the diffuse share below is added as an eleventh tuned variable at the user's request, range 0.1–0.5 [ph]. This exceeds the cap of ten and is reported as such.)
 
 | Unknown | Range | Source of range |
 |---|---|---|
@@ -78,7 +78,7 @@ Passing one level does not establish the next.
 
 **Sun passes**
 - **Spring leaf-off pass (decided):** one sun position, solar noon (12:00 local solar time) on a representative leaf-off date. Default mid-April [open: confirm date]. Deciduous crowns transparent, conifers opaque. Overhead is rejected: it is not physically reachable at 44° N, and it misplaces shadows.
-- **[R5] Spring germination pass uses the two-pass SE + SW approximation at solar-noon altitude** (user). Acceptable because deciduous crowns are absent and small placement errors are corrected by the summer pass. Must be tested on hemlock stems, where conifer crowns stay opaque in spring. [open: this replaces the single-noon spring decision; confirm]
+- **[R5] Spring germination pass uses the two-pass SE + SW approximation at solar-noon altitude** (user). Acceptable because deciduous crowns are absent and small placement errors are corrected by the summer pass. Must be tested on hemlock stems, where conifer crowns stay opaque in spring. [LOCKED by user: two-pass SE+SW at solar-noon altitude is the spring method. Accepted risks: closed-canopy floor-light bias and no hemlock-stem test. If testing later shows this matters, add a third pass at solar noon.]
 - **Leaf-on passes, production approximation (decided):** two passes from SE and SW (±45° from south), each at solar-noon altitude, each carrying half the day's weight. Single solar-noon pass is the fallback. Pushing the altitude up or down from noon is worse (tested on a five-tree clump, equinox and solstice).
 - **[R5] Summer pass is the full jittered sweep, not the approximation** (user). Jitter in both time of day and month (e.g. 2:17 pm in March, 2:47 pm in August). Strata = month × hour block; one sample per stratum per year; [R6] Direction count is set by convergence, not fixed: light through small canopy holes needs direction spacing finer than the hole's acceptance angle (estimate 3–5°, so about 100–300 directions a year, to be tested). Rotation across years remains. The two-pass approximation is for spring germination only. [R6] The 24–48 figure is withdrawn; it is too few to resolve holes. Weight by sin(altitude) × dt.
 - **Diffuse light [open]:** overcast sky with 16–46 directions, with a convergence test. First estimate the total diffuse volume to decide whether a per-cell calculation is worth it.

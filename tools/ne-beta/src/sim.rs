@@ -1312,7 +1312,7 @@ mod tests {
         // make R0 and C1 too slow for a unit test on the 64 m block, and the stand grows
         // heavy after its first year.
         let mut s = settings(1, 1);
-        s.light_ray_m = 2.0;
+        s.light_ray_m = 1.0; // must divide the 1 m floor cell (R0 asserts this)
         s.voxel_m = 2.0;
         for k in LightKind::ALL {
             s.options.light = k;

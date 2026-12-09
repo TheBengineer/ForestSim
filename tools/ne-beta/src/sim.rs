@@ -57,7 +57,7 @@ use crate::output::{
     self, Manifest, MortalityCause, StandAnnual, TreeAnnual, DBH_MIN_STAND_CM, STAND_COLUMNS,
     TREE_COLUMNS,
 };
-use crate::params::Params;
+use crate::params::{ParamError, Params};
 use crate::recruit::{self, RecruitParams};
 use crate::rng::{u01, Stream};
 use crate::species::Species;
@@ -248,14 +248,22 @@ pub struct Settings {
 impl Settings {
     /// Build settings from resolved parameters. Missing names take the defaults above.
     pub fn new(params: &Params, options: RunOptions) -> Result<Settings, String> {
-        let get = |name: &str, default: f64| params.get(name).unwrap_or(default);
+        // A name absent from the registry takes its default. A pending registry
+        // row is an error: it has no value to use.
+        let get = |name: &str, default: f64| -> Result<f64, String> {
+            match params.get(name) {
+                Ok(v) => Ok(v),
+                Err(ParamError::UnknownKey(..)) => Ok(default),
+                Err(e) => Err(e.to_string()),
+            }
+        };
         let mut site = Site::default_ne();
-        site.fertility = get(PARAM_FERTILITY, site.fertility);
-        site.diffuse_share = get(PARAM_DIFFUSE, site.diffuse_share);
-        let par_scale = get(PARAM_PAR_SCALE, PAR_SCALE_DEFAULT);
-        let background_prob = get(PARAM_BACKGROUND, BACKGROUND_DEFAULT);
-        let light_ray_m = get(PARAM_LIGHT_RAY, RAY_M_DEFAULT);
-        let voxel_m = get(PARAM_VOXEL, VOXEL_M_DEFAULT);
+        site.fertility = get(PARAM_FERTILITY, site.fertility)?;
+        site.diffuse_share = get(PARAM_DIFFUSE, site.diffuse_share)?;
+        let par_scale = get(PARAM_PAR_SCALE, PAR_SCALE_DEFAULT)?;
+        let background_prob = get(PARAM_BACKGROUND, BACKGROUND_DEFAULT)?;
+        let light_ray_m = get(PARAM_LIGHT_RAY, RAY_M_DEFAULT)?;
+        let voxel_m = get(PARAM_VOXEL, VOXEL_M_DEFAULT)?;
 
         if !(site.fertility.is_finite() && site.fertility >= 0.0) {
             return Err("fertility must be finite and ≥ 0".into());
@@ -1263,6 +1271,18 @@ mod tests {
     fn settings(threads: usize, years: u32) -> Settings {
         let opts = RunOptions { seed: 7, years, threads, light: LightKind::Open, ..RunOptions::default() };
         Settings::new(&params(), opts).expect("settings build")
+    }
+
+    #[test]
+    fn settings_errors_on_unresolved_param() {
+        // A registry whose only row is a pending light ray spacing.
+        let text = "name,unit,category,kind,value,lo,hi,scale,species,source,page,status,note\n\
+                    light_ray_m,m,5,fixed,,,,linear,all,test source,n/a,ph,pending for the test\n";
+        let reg = Registry::parse(text).expect("registry with a pending row parses");
+        let params = Params::parse("", &reg).expect("empty parameter file parses");
+        let opts = RunOptions { light: LightKind::Open, ..RunOptions::default() };
+        let err = Settings::new(&params, opts).unwrap_err();
+        assert!(err.contains("light_ray_m"), "error names the pending row: {err}");
     }
 
     /// Test double: each crown cell absorbs a fixed share of the light that enters it,

@@ -10,18 +10,16 @@ silviculture guide, and its logs go by road to mills.
 
 Design and research stage. The simulation code is being written; no island scene runs yet.
 
-## Single-page stand viewer
+## Stand simulator page
 
-[docs/viewer/index.html](docs/viewer/index.html) is a single-page viewer for the stand generator's
-batch CSV output (`docs/viewer/sample/`). It draws the trees of each stand in 3D with the vendored
-Three.js in `docs/viewer/vendor/`.
+[docs/viewer/index.html](docs/viewer/index.html) is the one page: it grows a stand in the browser
+with the simulation engine (WebAssembly, `docs/viewer/vendor/ne_engine.wasm`) and shows each simulated
+year in the 3D view and the stand charts. Three.js and the engine are inlined, so the file needs no
+other files and can be opened from disk or from GitHub Pages.
 
 **Live:** https://thebengineer.github.io/ForestSim/viewer/
 
-The live page is one HTML file (`docs/viewer/index.html`, about 1.2 MB). It has Three.js and the
-200-year run built in, so it needs no other files and can also be opened directly from disk.
-It is generated: edit `tools/viewer/app.html`, then run `python3 tools/viewer/pack_data.py`
-(the data, from `docs/viewer/sample/`) and `python3 tools/viewer/build_single.py`.
+It is generated: edit `tools/viewer/app.html`, then run `python3 tools/viewer/build_single.py`.
 
 ## Documents
 

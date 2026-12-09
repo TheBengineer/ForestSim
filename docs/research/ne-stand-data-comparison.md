@@ -294,3 +294,104 @@ Holleran's point, as relayed: fast early-growing species fill the early crown an
 **Where this differs from the engine.** The engine has sugar maple in shade class 1 ("tolerant") and hemlock in class 0 ("very tolerant"). That matches Table 1. Holleran's view puts sugar maple close to hemlock. Taking that view would mean moving sugar maple to class 0, which is an engine change, not a research one, and it departs from Table 1.
 
 **What is not supported.** Nothing in the sources opened here addresses sugar bush composition, syrup production or the claim that sugar bushes are nearly pure sugar maple. The claim stays Holleran's, unverified.
+
+## Update: NRS-132 Figure 2A, northern hardwood stocking guide (management guide, not measured)
+
+Source: Leak, Yamasaki & Holleran 2014, NRS-132, Figure 2A (p.8 of the printed report; PDF page 12). A stocking guide for even-aged hardwood stands, drawn as basal area (ft²/ac) against trees per acre, with mean stand diameter lines. It is guidance, not a measured table. The vertices below are read by eye from the rendered figure and are approximate (about ±20 trees per acre and ±3 ft²/ac).
+
+| Point | Trees per acre (approx.) | Basal area, ft²/ac (approx.) | Meaning |
+|---|---|---|---|
+| A (upper limit) | 1,050 | 92 | Upper stocking line meets the QMD 4 in line |
+| B | ~625 | ~53 | B-line (minimum acceptable growing stock) |
+| C | ~400 | ~35 | C-line (minimal residual density) |
+| Top line, left end | ~100 | ~125 | Upper stocking line at QMD 16 in |
+
+The figure also has a quality line at about 82 ft²/ac, running from ~400 to ~930 trees per acre, and mean stand diameter lines (4–16 in) crossing the chart.
+
+**Comparison with the simulator.** The guide's upper line is about 123–125 ft²/ac at 100–160 trees per acre. The simulator at 157 trees per acre passes that line at about year 30 (131 ft²/ac, QMD 12.4 in). By year 50 it is at 195 ft²/ac, 65 ft²/ac above the guide's upper line at that density. The text of NRS-132 gives 130 ft²/ac as the maximum for hardwood stands, so the simulator is above the guide from about year 30. This is consistent with the BA comparisons above.
+
+The mixed-wood guide (Figure 2B) is not digitized, since the simulator has no softwood-mixture mode.
+
+## Update: NRS-132 appendix tables (captured to CSV)
+
+Captured to `nrs132-appendix-tables.csv` (long format, 758 rows). Source: NRS-132 appendix, printed pp. 37–44 (PDF pages 42–52). Values are from the U.S. Forest Service 2008 tables that NRS-132 reproduces. Spot checks against the printed text matched (A-3 at 20 in: 92 to 500 board feet; A-8 beech: 4900, 4500, 55, 44).
+
+| Table | Content | Rows | Status |
+|---|---|---|---|
+| A-1 | Plot radius factors by basal area factor | 5 | Complete |
+| A-2 | Basal area per tree and stems/acre by DBH for BAF 5–80 | 150 (basal area + 5 BAFs × 30 DBH) | Complete |
+| A-3 | Board feet by DBH and 16-ft log count | 190 | Complete |
+| A-4 | Percent of board feet in 8-ft bolts by tree log height | 38 | Transcribed from the layout; check against the printed table |
+| A-5 | Cubic feet inside bark by DBH and 8-ft bolt count | 93 | Complete (blank cells dropped) |
+| A-6 | Sweep scale deduction (16-ft and 8-ft logs) | 210 | Complete; C = cull not stored as a value |
+| A-7 | Stump d.i.b. vs DBH by species | 0 | Not captured. The text extract's blank cells are ambiguous; needs a visual read of the page |
+| A-8 | Weights by species (green per cord, per MBF, per ft³; air-dry per ft³) | 72 | Complete |
+| Fig. A-1 | Site index curves | see `ne-site-index-curves.csv` | Digitized earlier |
+| Fig. A-2 | White pine stocking guide | 0 | Not digitized |
+
+Relevance: Table A-2 supports the engine's basal-area constant (0.005454 × DBH²). Tables A-3, A-5 and A-6 are volume and product tables; the charts don't show volume, so they are for reference only. A-8 gives wood weights, which would be needed if the simulator ever reports biomass or weight.
+
+## Update: species mix, live stems and recent removals (FIA, measured)
+
+Source: USDA Forest Service FIA DataMart, eight northeastern state files, latest cycle per plot, trees 5 in and up. Output in `fia-species-dbh-northeast.csv` (72 rows: 18 species × 4 DBH classes, live TPA and cut TPA). Codes read as float (e.g. "318.0") and normalized.
+
+Live stems (trees 5 in and up, eight states pooled, 3.65 million TPA summed across plots):
+
+| Species | Share of live TPA | Share of cut TPA | Cut TPA as % of live TPA |
+|---|---|---|---|
+| Red maple | 17.4% | 14.6% | 1.6% |
+| Sugar maple | 8.7% | 10.7% | 2.3% |
+| Balsam fir | 7.8% | 1.7% | 0.4% |
+| Eastern hemlock | 6.9% | 4.3% | 1.2% |
+| American beech | 5.9% | 6.2% | 2.0% |
+| Red spruce | 5.7% | 3.6% | 1.2% |
+| Eastern white pine | 5.1% | 3.4% | 1.3% |
+| Yellow birch | 4.2% | 2.3% | 1.0% |
+| Northern red oak | 4.0% | 7.4% | 3.5% |
+| Black cherry | 3.3% | 7.3% | 4.2% |
+| Paper birch | 3.0% | 0.9% | 0.6% |
+| White ash | 3.0% | 4.8% | 3.0% |
+| White oak | 1.5% | 4.3% | 5.5% |
+| Bigtooth aspen | 1.0% | 2.5% | 4.8% |
+| Yellow-poplar | 0.4% | 1.1% | 4.9% |
+
+Caveats:
+- "Cut" is STATUSCD 3 (trees cut since the previous measurement, in the latest cycle). It is a removal share over one remeasurement interval, not an annual rate, and it is not a product-class split (sawlog, pulpwood or firewood). It also does not reflect whether a tree was sold.
+- The cut-to-live ratio is a removal rate per stock, not a stand-level harvest rate, and it is not weighted by condition proportion.
+- The species shares of cut trees are the closest measured evidence here to what gets harvested. They show black cherry, white oak and northern red oak removed well above their share of the standing stock, and balsam fir and paper birch removed well below it.
+
+## Leads with no values captured (web search only)
+
+- Timber Products Output Interactive Reporting Tool (Forest Service): residential fuelwood and removals by state, possibly by species. Not opened.
+- New Hampshire Resource Update FS-615 (2020) and New York FS-778: product output and use. Not opened.
+- Maine Legislature harvest and stumpage reports (lldc.mainelegislature.org, hd9757 series, 2008–2024): product and species mix from landowner reports. Not opened.
+- A 1996 USDA Forest Service national assessment: Northeast product output fell from 2.2 to 1.8 billion cubic feet, mostly from fuelwood. Regional, old.
+
+No firewood or product-class percentages by species were found in the sources opened, so none are used.
+
+## Update: product classes and firewood (Maine and New Hampshire)
+
+**Maine (Legislature harvest and stumpage reports, lldc.mainelegislature.org, hd9757 series):** the 2024 PDF (`hd9757_m2m348_2024.pdf`, 4.3 MB) is a scanned image with no text layer. It was not read. Nothing is used from it. OCR would be needed.
+
+**New Hampshire (USDA Forest Service Resource Update FS-615, 2020, Sept 2025; https://research.fs.usda.gov/download/treesearch/69922.pdf):** read as text and page images, values in `nh-fs615-2020-product-output.csv`.
+- Total roundwood production 76,161 MCF (p.1 text). About 40 primary wood-processing mills.
+- Top 10 species total 73,673 MCF (p.2). White pine is the largest single species by a wide margin; its bar is about 45,000 MCF, read by eye (no label). Other top species (select red oaks, spruce, soft maple, hard maple, hemlock, true firs, yellow birch, other birch, beech) are smaller, read by eye only.
+- Ownership of production: USDA Forest Service 12.8%, private 76.6%, other public 10.6% (p.2 labels).
+- Mill residues 2020: bark 11,190 MCF, coarse 17,973 MCF, fines 7,586 MCF. Residue use: fiber 24%, fuel 26%, misc 51% (p.2 labels).
+
+**Firewood is not separated.** The FS-615 charts code every roundwood product as "Miscellaneous", so this report gives no firewood or sawlog/pulpwood split for roundwood. The "fuel" share (26%) is of mill residue, not of roundwood, and it should not be read as firewood.
+
+**Use for the simulator.** The only measured species evidence from this report is the top-10 species ranking by production (white pine first, then select red oaks and spruce), which matches the FIA removal pattern only loosely. No product-class percentages are available from the sources opened, so none are used in the comparison.
+
+## Update: Maine 2024 stumpage (OCR, then read from page image)
+
+Source: Maine Forest Service, *Stumpage Prices Paid to Maine Forest Landowners in 2024* (published 23 Dec 2025), summary page (PDF p.6). The PDF is scanned; OCR gave jumbled columns, so the values were read from the page image. Values in `maine-stumpage-2024.csv` (37 rows).
+
+What it is: landowner stumpage prices by product and species (sawlogs per MBF, pulpwood per ton, firewood per cord, palletwood, veneer, studwood, boltwood, biomass), with the number of landowner reports behind each average. It is a price report, not a volume report.
+
+Headline 2024 averages: firewood $27 per cord (664 reports; range $5–68); pulpwood mixed hardwood $7 per ton (1,077 reports); sawlogs red oak $293, sugar maple $251 and white pine $208 per MBF (559, 378 and 949 reports).
+
+Limits for this comparison:
+- The report gives prices and sample counts, not product shares or harvest volumes, so it cannot show what fraction of harvested wood goes to firewood or pulpwood.
+- The number of reports is a sample count and does not weight species by volume.
+- The earlier snippet about "percentage of pulpwood and sawlogs" describes a form field, not a table of shares, and is not used.

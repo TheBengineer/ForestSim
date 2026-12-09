@@ -9,6 +9,7 @@ pub mod constants;
 pub mod generator;
 pub mod growth;
 pub mod light;
+pub mod params;
 pub mod placeholders;
 pub mod sphere;
 pub mod wasm;
@@ -45,4 +46,11 @@ pub struct Summary {
     pub saw_ba: f64,
     pub qmd: f64,
     pub mean_ht: f64,
+    /// Trees per acre with DBH of 5 in and up (the FIA tally basis).
+    pub tpa5: f64,
+    /// Mean height of trees with DBH of 5 in and up, ft (0 if none).
+    pub mean_ht5: f64,
+    /// Basal area per acre and quadratic mean diameter of trees 5 in and up (the FIA basis).
+    pub ba5: f64,
+    pub qmd5: f64,
 }

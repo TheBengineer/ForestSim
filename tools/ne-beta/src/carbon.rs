@@ -1,26 +1,39 @@
-//! Carbon budget per substep (T20; SPEC §3, §4, §12 items 5–6).
+//! Carbon budget per substep (T20; SPEC §3, §4, §12 items 5–6; WAVE2 M1, M5, M6).
 //!
-//! One substep is one light pass (spring, summer, sky). Within a substep:
+//! Two substeps per year. The **spring** substep is the leaf-off pass (conifers and
+//! seedlings). The **leaf-on** substep is the summer pass, which carries the sky
+//! light too (Q38: `I_leaf-on = summer + sky` per cell, one saturating response).
+//! Autumn is not modelled in v1. `Pass::Sky` is not a substep of its own, so
+//! [`run_substep`] refuses it.
+//!
+//! Within a substep:
 //!
 //! 1. Each crown cell turns its absorbed light into gross photosynthesis with a
 //!    non-rectangular hyperbola (branch rule R4, default form).
 //! 2. Maintenance respiration is paid on living tissue: sapwood plus fine roots.
 //!    The root share is folded into the leaf cost: roots scale with leaves
 //!    (`root_leaf_ratio`), so no separate uptake term exists (SPEC §4, §12 item 6).
-//! 3. A surplus fills the reserve up to `C_max(D)` first, then pays for growth
+//! 3. Annual tissue turnover is paid once a year, in the leaf-on substep: the
+//!    foliage replaced each year (`LA / leaf lifespan`) and the fine roots replaced
+//!    at `fine_root_turnover_yr`. Deciduous leaves are rebuilt every year, so they
+//!    are never free after year one (M5).
+//! 4. A surplus fills the reserve up to `C_max(D)` first, then pays for growth
 //!    and its construction respiration. A deficit draws on the reserve. Any
 //!    part the reserve cannot cover is reported as a catabolic debt drawn from
 //!    structural tissue (the starvation signal; SPEC §7).
 //!
 //! Closure, per substep (g C):
-//! `assimilation + reserve_in + debt = maintenance + construction + growth + reserve_out`.
+//! `assimilation + reserve_in + debt = maintenance + turnover + construction + growth + reserve_out`.
 //!
-//! Units: light in FSE m² per pass (absorbed) converted to mol PAR with
-//! `par_mol_per_fse_m2`; carbon in g C; dry mass in g; leaf area in m²; DBH in cm.
+//! Units: absorbed light is mol PAR per m² of ground over the pass period, taken as
+//! it comes from `light::directions` (the scale is applied there, once). It is
+//! divided by leaf area to give mol PAR per m² leaf. Carbon is in g C; dry mass in
+//! g; leaf area in m²; DBH in cm.
 //!
 //! Every numeric default in [`CarbonParams::default`] is a placeholder `[ph]`
 //! pending the registry (T30). They are fixtures, not sourced values.
 
+use crate::light::directions::{spring_daylight_share, DirConfig};
 use crate::light::{Pass, PerPass};
 use crate::state::Tree;
 
@@ -57,16 +70,20 @@ pub fn non_rectangular_hyperbola(i: f64, r: &LightResponse) -> f64 {
 pub struct CarbonParams {
     /// Quantum efficiency in carbon units, g C per mol PAR. `[ph]` (0.05 mol C per mol photon).
     pub alpha_g_c_per_mol: f64,
-    /// Light-saturated gross photosynthesis per m² leaf per leaf-on year at F = 1,
-    /// g C m⁻² yr⁻¹. Split over substeps by `duration_frac`. `[ph]`
+    /// Light-saturated gross photosynthesis per m² leaf over one leaf-on season at
+    /// F = 1, g C m⁻² yr⁻¹. The leaf-on substep gets all of it. `[ph]`
     pub amax_ref_g_c_m2_yr: f64,
+    /// Share of `amax_ref` that the spring substep gets: the spring pass's daylight
+    /// hours over the leaf-on daylight hours (from `light::directions`). Sets the
+    /// spring light-saturated rate for conifers and seedlings.
+    pub spring_amax_share: f64,
     /// Non-rectangular hyperbola curvature, dimensionless in `[0, 1]`. `[ph]`
     pub theta: f64,
     /// Exponent b in `Amax = Amax_ref · F^b` (SPEC §12 item 5). Default 1.
     pub fertility_exp: f64,
-    /// Full-sun PAR per FSE m² for each pass, mol PAR per FSE m². `[ph]`
-    pub par_mol_per_fse_m2: PerPass<f64>,
-    /// Share of the year in each substep. Sums to 1. `[ph]`
+    /// Share of the year's maintenance respiration charged in each substep. Sums to
+    /// 1 over the leaf-on and spring substeps. Sky is 0: its light is in the leaf-on
+    /// substep (Q38). `[ph]`
     pub duration_frac: PerPass<f64>,
     /// Maintenance respiration rate on living dry mass, g C per g dry per year. `[ph]`
     pub maint_g_c_per_g_dry_yr: f64,
@@ -84,6 +101,13 @@ pub struct CarbonParams {
     pub reserve_cap_coef: f64,
     /// Reserve capacity exponent on DBH in cm. `[ph]`
     pub reserve_cap_exp: f64,
+    /// Leaf lifespan, years. Foliage is replaced every `leaf_lifespan_yr` years, so
+    /// its turnover cost per year is `LA × build / lifespan`. Must equal the leaf
+    /// module's `LeafParams::lifespan_yr` (the registry `leaf_lifespan`); T26 sets
+    /// both from one value. `[ph]`, 1.0 for deciduous foliage.
+    pub leaf_lifespan_yr: f64,
+    /// Fine-root turnover rate, yr⁻¹. Registry `fine_root_turnover`. `[ph]`
+    pub fine_root_turnover_yr: f64,
 }
 
 impl Default for CarbonParams {
@@ -91,10 +115,10 @@ impl Default for CarbonParams {
         CarbonParams {
             alpha_g_c_per_mol: 0.6,
             amax_ref_g_c_m2_yr: 450.0,
+            spring_amax_share: spring_daylight_share(&DirConfig::new(44.0, 1.0, 0.3)),
             theta: 0.7,
             fertility_exp: 1.0,
-            par_mol_per_fse_m2: PerPass { spring: 600.0, summer: 2400.0, sky: 1200.0 },
-            duration_frac: PerPass { spring: 0.2, summer: 0.6, sky: 0.2 },
+            duration_frac: PerPass { spring: 0.2, summer: 0.8, sky: 0.0 },
             maint_g_c_per_g_dry_yr: 0.02,
             root_leaf_ratio: 1.0,
             lma_g_m2: 80.0,
@@ -103,6 +127,8 @@ impl Default for CarbonParams {
             branch_leaf_ratio: 0.5,
             reserve_cap_coef: 2.0,
             reserve_cap_exp: 2.0,
+            leaf_lifespan_yr: 1.0,
+            fine_root_turnover_yr: 1.0,
         }
     }
 }
@@ -122,32 +148,38 @@ impl Default for CarbonEnv {
     }
 }
 
-/// Light response for one substep: `Amax` is the leaf-on rate scaled by the
-/// substep's duration and by fertility.
+/// Light response for a pass. The spring pass gets its daylight share of the
+/// seasonal Amax. The leaf-on response (`Summer`, and `Sky` which joins it) gets the
+/// full seasonal Amax, once, for the summed leaf-on light (Q38).
 pub fn response_for(pass: Pass, p: &CarbonParams, env: &CarbonEnv) -> LightResponse {
+    let share = match pass {
+        Pass::Spring => p.spring_amax_share,
+        Pass::Summer | Pass::Sky => 1.0,
+    };
     LightResponse {
         alpha: p.alpha_g_c_per_mol,
-        amax: p.amax_ref_g_c_m2_yr * p.duration_frac.get(pass) * env.fertility.powf(p.fertility_exp),
+        amax: p.amax_ref_g_c_m2_yr * share * env.fertility.powf(p.fertility_exp),
         theta: p.theta,
     }
 }
 
 /// Gross photosynthesis of one crown cell in one substep, g C.
 ///
-/// `absorbed_fse_m2` is the cell's absorbed light for this pass, FSE m².
+/// `absorbed_mol_m2` is the cell's absorbed light for this pass, mol PAR per m²
+/// of ground over the pass period. It is used directly, with no further scaling.
 /// Returns 0 when the cell has no leaf area.
 pub fn cell_assimilation(
-    absorbed_fse_m2: f64,
+    absorbed_mol_m2: f64,
     leaf_area_m2: f64,
     pass: Pass,
     p: &CarbonParams,
     env: &CarbonEnv,
 ) -> f64 {
-    if !(leaf_area_m2 > 0.0) || !(absorbed_fse_m2 > 0.0) {
+    if !(leaf_area_m2 > 0.0) || !(absorbed_mol_m2 > 0.0) {
         return 0.0;
     }
-    let i_mol_per_m2 = absorbed_fse_m2 * p.par_mol_per_fse_m2.get(pass) / leaf_area_m2;
-    non_rectangular_hyperbola(i_mol_per_m2, &response_for(pass, p, env)) * leaf_area_m2
+    let i_mol_per_m2_leaf = absorbed_mol_m2 / leaf_area_m2;
+    non_rectangular_hyperbola(i_mol_per_m2_leaf, &response_for(pass, p, env)) * leaf_area_m2
 }
 
 /// Reserve capacity `C_max(D)`, g C, for a tree of DBH `dbh_cm`.
@@ -166,7 +198,7 @@ pub fn living_dry_g(tree: &Tree, p: &CarbonParams) -> f64 {
 }
 
 /// One-time construction carbon of new foliage and its fine roots, g C per m² leaf
-/// (including construction respiration).
+/// (including construction respiration). Used by the leaf payback (T21).
 pub fn foliage_build_g_c_per_m2(p: &CarbonParams) -> f64 {
     (1.0 + p.root_leaf_ratio) * p.lma_g_m2 * p.carbon_fraction * (1.0 + p.construction_cost)
 }
@@ -176,21 +208,42 @@ pub fn foliage_maint_g_c_per_m2_yr(p: &CarbonParams) -> f64 {
     p.maint_g_c_per_g_dry_yr * (1.0 + p.root_leaf_ratio) * p.lma_g_m2
 }
 
-/// Branch construction carbon per m² leaf, g C (Opus decision Q4:
-/// `c_br = branch_leaf_ratio × LMA × construction_cost`, taken literally).
+/// Annual tissue turnover, g C per m² leaf per year (M5).
+///
+/// Foliage: the leaves are rebuilt every `leaf_lifespan_yr`, at the leaf part of the
+/// build cost (`LMA · c_f · (1 + c)`). Fine roots: `ρ_R · LMA · c_f · (1 + c)` per
+/// year, times `fine_root_turnover_yr`. The root part is split out of
+/// [`foliage_build_g_c_per_m2`] so it is not charged twice. At a lifespan of 1 year
+/// and a root turnover of 1 yr⁻¹ the total equals the build cost.
+pub fn annual_turnover_g_c_per_m2(p: &CarbonParams) -> f64 {
+    let unit = p.lma_g_m2 * p.carbon_fraction * (1.0 + p.construction_cost);
+    unit / p.leaf_lifespan_yr + p.root_leaf_ratio * unit * p.fine_root_turnover_yr
+}
+
+/// Annual tissue turnover of `leaf_area_m2` of foliage and its fine roots, g C per year.
+pub fn annual_turnover_g_c(leaf_area_m2: f64, p: &CarbonParams) -> f64 {
+    leaf_area_m2.max(0.0) * annual_turnover_g_c_per_m2(p)
+}
+
+/// Branch construction carbon per m² leaf, g C (WAVE2 Q40, M6):
+/// `c_br = branch_leaf_ratio × LMA × carbon_fraction × (1 + construction_cost)`.
+/// Same carbon basis and construction term as the foliage build cost (carbon.rs
+/// foliage build).
 pub fn branch_cost_g_c_per_m2(p: &CarbonParams) -> f64 {
-    p.branch_leaf_ratio * p.lma_g_m2 * p.construction_cost
+    p.branch_leaf_ratio * p.lma_g_m2 * p.carbon_fraction * (1.0 + p.construction_cost)
 }
 
 /// Result of one carbon substep. All carbon in g C.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubstepBudget {
-    /// Pass that set this substep.
+    /// Pass that set this substep (`Spring` or `Summer`, the leaf-on substep).
     pub pass: Pass,
     /// Gross photosynthesis, summed over cells.
     pub assimilation_g_c: f64,
     /// Maintenance respiration on living tissue.
     pub maintenance_g_c: f64,
+    /// Annual tissue turnover (foliage and fine roots), paid in the leaf-on substep.
+    pub turnover_g_c: f64,
     /// Construction respiration on new growth.
     pub construction_g_c: f64,
     /// Carbon used for new tissue (before construction respiration).
@@ -199,9 +252,10 @@ pub struct SubstepBudget {
     pub reserve_in_g_c: f64,
     /// Reserve after the substep.
     pub reserve_out_g_c: f64,
-    /// Catabolic debt drawn from structural tissue when the reserve cannot cover maintenance.
+    /// Catabolic debt drawn from structural tissue when the reserve cannot cover costs.
     pub debt_g_c: f64,
-    /// Net primary production of this substep: assimilation − maintenance − construction.
+    /// Net primary production of this substep: assimilation − maintenance − turnover
+    /// − construction. Turnover is a cost, so it reduces NPP.
     pub npp_g_c: f64,
     /// Gross photosynthesis per crown cell, g C. Length `n_cells`.
     pub cell_assimilation_g_c: Vec<f64>,
@@ -211,11 +265,15 @@ pub struct SubstepBudget {
 
 /// Run one carbon substep for `tree` and update its reserve.
 ///
-/// `absorbed` is the tree's absorbed FSE m² per cell for this pass (length
+/// `pass` is `Pass::Spring` (leaf-off substep) or `Pass::Summer` (the leaf-on
+/// substep). For the leaf-on substep, `absorbed` must already contain the summed
+/// summer and sky light for each cell (Q38). `Pass::Sky` is not a substep and panics.
+///
+/// `absorbed` is the tree's absorbed mol PAR per cell for this substep (length
 /// `n_cells`). The tree's structure is not changed here; growth is returned for
 /// the allocation step (T22) to place.
 ///
-/// Panics if `absorbed.len() != tree.cells.n_cells()`.
+/// Panics if `absorbed.len() != tree.cells.n_cells()`, or if `pass` is `Sky`.
 pub fn run_substep(
     tree: &mut Tree,
     absorbed: &[f64],
@@ -223,6 +281,10 @@ pub fn run_substep(
     p: &CarbonParams,
     env: &CarbonEnv,
 ) -> SubstepBudget {
+    assert!(
+        pass != Pass::Sky,
+        "sky light joins the leaf-on substep (Q38): pass Summer with summed light"
+    );
     let n = tree.cells.n_cells();
     assert_eq!(absorbed.len(), n, "absorbed light must have one value per crown cell");
 
@@ -234,11 +296,16 @@ pub fn run_substep(
         * p.maint_g_c_per_g_dry_yr
         * p.duration_frac.get(pass)
         * env.temp_factor;
+    // Turnover is an annual cost, paid once in the leaf-on substep.
+    let turnover = match pass {
+        Pass::Summer => annual_turnover_g_c(tree.leaf_area_m2(), p),
+        _ => 0.0,
+    };
 
     let c = p.construction_cost;
     let r_in = tree.reserve_g_c;
     let cap = reserve_cap_g_c(tree.dbh_cm, p);
-    let n_bal = assim - maint;
+    let n_bal = assim - maint - turnover;
 
     let (r_out, growth, constr, debt) = if n_bal >= 0.0 {
         // Surplus: fill the reserve to its cap first, then pay for growth and construction.
@@ -253,19 +320,20 @@ pub fn run_substep(
     };
 
     let lhs = assim + r_in + debt;
-    let rhs = maint + constr + growth + r_out;
+    let rhs = maint + turnover + constr + growth + r_out;
     tree.reserve_g_c = r_out;
 
     SubstepBudget {
         pass,
         assimilation_g_c: assim,
         maintenance_g_c: maint,
+        turnover_g_c: turnover,
         construction_g_c: constr,
         growth_g_c: growth,
         reserve_in_g_c: r_in,
         reserve_out_g_c: r_out,
         debt_g_c: debt,
-        npp_g_c: assim - maint - constr,
+        npp_g_c: assim - maint - turnover - constr,
         cell_assimilation_g_c: cell_a,
         closure_residual_g_c: lhs - rhs,
     }
@@ -274,6 +342,8 @@ pub fn run_substep(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::leaf::LeafParams;
+    use crate::light::directions::summer_pass;
     use crate::species::Species;
     use crate::state::CrownCells;
 
@@ -304,9 +374,13 @@ mod tests {
         }
     }
 
-    /// Absorbed FSE m² per cell: a fraction `f` of each cell's leaf area.
+    /// Mol PAR absorbed over a season by one m² of leaf at full sun (order of magnitude
+    /// of summer PAR at 44° N, about 40 mol m⁻² d⁻¹ over the leaf-on season).
+    const SEASON_PAR_MOL_M2: f64 = 3000.0;
+
+    /// Absorbed mol PAR per cell: a fraction `f` of each cell's leaf area at full sun.
     fn absorbed_frac(t: &Tree, f: f64) -> Vec<f64> {
-        t.cells.leaf_area_m2.iter().map(|a| a * f).collect()
+        t.cells.leaf_area_m2.iter().map(|a| a * f * SEASON_PAR_MOL_M2).collect()
     }
 
     #[test]
@@ -350,7 +424,7 @@ mod tests {
         let p = CarbonParams::default();
         let mut tree = tree_with(2.0, 300.0, 15.0);
         let levels = [0.0, 0.001, 0.05, 0.3, 0.9, 1.0];
-        let passes = [Pass::Spring, Pass::Summer, Pass::Sky];
+        let passes = [Pass::Spring, Pass::Summer];
         let mut worst = 0.0_f64;
         for year in 0..40 {
             for (k, &pass) in passes.iter().enumerate() {
@@ -389,7 +463,7 @@ mod tests {
         let mut tree = tree_with(2.0, 400.0, 15.0);
         let zero = vec![0.0; tree.cells.n_cells()];
         let mut reserve_prev = tree.reserve_g_c;
-        for &pass in &Pass::ALL {
+        for &pass in &[Pass::Spring, Pass::Summer] {
             let b = run_substep(&mut tree, &zero, pass, &p, &env);
             assert_eq!(b.assimilation_g_c, 0.0);
             assert_eq!(b.growth_g_c, 0.0, "no growth without assimilation");
@@ -409,7 +483,9 @@ mod tests {
         let zero = vec![0.0; tree.cells.n_cells()];
         let b = run_substep(&mut tree, &zero, Pass::Summer, &p, &env);
         assert_eq!(b.growth_g_c, 0.0);
-        assert!((b.debt_g_c - b.maintenance_g_c).abs() < 1e-12);
+        // Debt covers maintenance and the annual turnover.
+        assert!((b.debt_g_c - (b.maintenance_g_c + b.turnover_g_c)).abs() < 1e-12);
+        assert!(b.turnover_g_c > 0.0);
         assert_eq!(tree.reserve_g_c, 0.0);
         assert!(b.closure_residual_g_c.abs() <= 1e-9);
     }
@@ -423,7 +499,10 @@ mod tests {
         let b = run_substep(&mut tree, &abs, Pass::Summer, &p, &env);
         assert!(b.assimilation_g_c > 0.0);
         assert!(b.growth_g_c > 0.0);
-        assert!((b.npp_g_c - (b.assimilation_g_c - b.maintenance_g_c - b.construction_g_c)).abs() < 1e-12);
+        assert!(
+            (b.npp_g_c - (b.assimilation_g_c - b.maintenance_g_c - b.turnover_g_c - b.construction_g_c)).abs()
+                < 1e-12
+        );
         assert!((b.construction_g_c - p.construction_cost * b.growth_g_c).abs() < 1e-12);
     }
 
@@ -467,6 +546,129 @@ mod tests {
         let r_lo = response_for(Pass::Summer, &p, &lo);
         let r_hi = response_for(Pass::Summer, &p, &hi);
         assert!((r_hi.amax / r_lo.amax - 1.25 / 0.75).abs() < 1e-12);
+    }
+
+    #[test]
+    fn leaf_on_light_is_one_saturating_response() {
+        // Q38: summer and sky light are summed per cell and saturate once.
+        // Sky has the leaf-on response, so it must not get a separate Amax.
+        let p = CarbonParams::default();
+        let env = CarbonEnv::default();
+        assert_eq!(response_for(Pass::Sky, &p, &env), response_for(Pass::Summer, &p, &env));
+        let (la, s, k) = (2.0, 0.6, 0.9);
+        let summed = cell_assimilation(s + k, la, Pass::Summer, &p, &env);
+        let separate = cell_assimilation(s, la, Pass::Summer, &p, &env)
+            + cell_assimilation(k, la, Pass::Summer, &p, &env);
+        assert!(summed < separate, "one saturating response is below two");
+    }
+
+    #[test]
+    #[should_panic]
+    fn sky_is_not_a_substep() {
+        let p = CarbonParams::default();
+        let env = CarbonEnv::default();
+        let mut tree = tree_with(1.0, 0.0, 15.0);
+        let abs = absorbed_frac(&tree, 0.5);
+        run_substep(&mut tree, &abs, Pass::Sky, &p, &env);
+    }
+
+    #[test]
+    fn carbon_is_invariant_to_scaling_the_weights_and_undoing_it() {
+        // Carbon uses absorbed light directly. Scale the pass weights by k, take
+        // the same fraction of them, divide by k again: the carbon is unchanged.
+        let p = CarbonParams::default();
+        let env = CarbonEnv::default();
+        let k = 3.7;
+        let base = DirConfig::new(44.0, 1.0, 0.3);
+        let scaled = DirConfig::new(44.0, k, 0.3);
+        let w: f64 = summer_pass(&base, 5, 2).iter().map(|d| d.weight).sum();
+        let wk: f64 = summer_pass(&scaled, 5, 2).iter().map(|d| d.weight).sum();
+        assert!((wk / w - k).abs() < 1e-12);
+
+        let mut t1 = tree_with(2.0, 50.0, 15.0);
+        let mut t2 = t1.clone();
+        let frac = 0.35;
+        let abs1: Vec<f64> = t1.cells.leaf_area_m2.iter().map(|a| a * frac * w).collect();
+        let abs2: Vec<f64> = t2.cells.leaf_area_m2.iter().map(|a| a * frac * wk / k).collect();
+        let b1 = run_substep(&mut t1, &abs1, Pass::Summer, &p, &env);
+        let b2 = run_substep(&mut t2, &abs2, Pass::Summer, &p, &env);
+        assert!((b1.assimilation_g_c - b2.assimilation_g_c).abs() <= 1e-12 * b1.assimilation_g_c);
+        assert!((b1.npp_g_c - b2.npp_g_c).abs() <= 1e-12 * b1.npp_g_c.abs().max(1.0));
+    }
+
+    #[test]
+    fn turnover_is_paid_each_year_in_the_leaf_on_substep_only() {
+        let p = CarbonParams::default();
+        let env = CarbonEnv::default();
+        let mut tree = tree_with(2.0, 0.0, 15.0);
+        let la = tree.leaf_area_m2();
+        let zero = vec![0.0; tree.cells.n_cells()];
+        let spring = run_substep(&mut tree, &zero, Pass::Spring, &p, &env);
+        assert_eq!(spring.turnover_g_c, 0.0);
+        let summer = run_substep(&mut tree, &zero, Pass::Summer, &p, &env);
+        assert!((summer.turnover_g_c - la * annual_turnover_g_c_per_m2(&p)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn deciduous_leaves_are_not_free_after_year_one() {
+        // With no turnover cost the leaves would be free after year one. The default
+        // charges a rebuild every year, and dropping that charge removes it.
+        let p = CarbonParams::default();
+        assert!(annual_turnover_g_c_per_m2(&p) > 0.0);
+        let mut no_cost = p.clone();
+        no_cost.leaf_lifespan_yr = f64::INFINITY;
+        no_cost.fine_root_turnover_yr = 0.0;
+        assert_eq!(annual_turnover_g_c_per_m2(&no_cost), 0.0);
+        assert!(annual_turnover_g_c_per_m2(&p) > annual_turnover_g_c_per_m2(&no_cost));
+    }
+
+    #[test]
+    fn turnover_equals_build_cost_at_unit_lifespan_and_turnover_rate() {
+        let p = CarbonParams::default();
+        assert!((annual_turnover_g_c_per_m2(&p) - foliage_build_g_c_per_m2(&p)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn turnover_scales_inversely_with_leaf_lifespan() {
+        let mut p = CarbonParams::default();
+        p.fine_root_turnover_yr = 0.0;
+        let one = annual_turnover_g_c_per_m2(&p);
+        p.leaf_lifespan_yr = 4.0;
+        assert!((annual_turnover_g_c_per_m2(&p) - one / 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn leaf_lifespan_default_matches_leaf_module() {
+        assert_eq!(CarbonParams::default().leaf_lifespan_yr, LeafParams::default().lifespan_yr);
+    }
+
+    #[test]
+    fn branch_cost_matches_decision_formula() {
+        // WAVE2 Q40: c_br = branch_leaf_ratio × LMA × carbon_fraction × (1 + construction_cost).
+        let p = CarbonParams::default();
+        let expect = p.branch_leaf_ratio * p.lma_g_m2 * p.carbon_fraction * (1.0 + p.construction_cost);
+        assert!((branch_cost_g_c_per_m2(&p) - expect).abs() < 1e-12);
+        // Defaults: 0.5 × 80 × 0.5 × 1.25 = 25 g C per m².
+        assert!((branch_cost_g_c_per_m2(&p) - 25.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn branch_cost_follows_its_inputs() {
+        let mut p = CarbonParams::default();
+        let base = branch_cost_g_c_per_m2(&p);
+        p.construction_cost = 0.0;
+        assert!((branch_cost_g_c_per_m2(&p) - base / 1.25).abs() < 1e-12);
+    }
+
+    #[test]
+    fn spring_amax_share_is_the_spring_daylight_fraction() {
+        let p = CarbonParams::default();
+        assert!(p.spring_amax_share > 0.0 && p.spring_amax_share < 1.0);
+        let env = CarbonEnv::default();
+        let spring = response_for(Pass::Spring, &p, &env).amax;
+        let leaf_on = response_for(Pass::Summer, &p, &env).amax;
+        assert!((leaf_on - p.amax_ref_g_c_m2_yr).abs() < 1e-12);
+        assert!((spring / leaf_on - p.spring_amax_share).abs() < 1e-12);
     }
 
     #[test]

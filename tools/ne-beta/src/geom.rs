@@ -1,1 +1,643 @@
-//! Stub for T10 (analytic chords). Wave 1 leaves this module empty.
+//! Analytic ray chords through crown volumes (SPEC §12 items 2 and 12).
+//!
+//! A [`Ray`] is `p(t) = o + t·d` with `d` a unit vector, so every `t` is a
+//! distance in metres. Deciduous crowns are ellipsoids split into equal-volume
+//! shells and height slices; hemlock crowns are finite cones split into slices.
+//! Chords are exact (quadratic roots, no marching). [`partition`] cuts a chord
+//! at the shell and slice planes, so each [`Segment`] lies in one cell, and the
+//! segment lengths sum to the chord length (closure to rounding).
+
+/// Ray `p(t) = o + t·d`, with `d` a unit vector (metres along the ray).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ray {
+    /// Origin, m.
+    pub o: [f64; 3],
+    /// Unit direction (east, north, up). Points from the crown toward the sky.
+    pub d: [f64; 3],
+}
+
+impl Ray {
+    /// A ray from `o` along `d`. `d` is normalised; panics if it is zero or not finite.
+    pub fn new(o: [f64; 3], d: [f64; 3]) -> Self {
+        let n = norm(d);
+        assert!(n.is_finite() && n > 0.0, "ray direction must be finite and non-zero");
+        Ray {
+            o,
+            d: [d[0] / n, d[1] / n, d[2] / n],
+        }
+    }
+
+    /// Point at parameter `t`, m.
+    pub fn at(&self, t: f64) -> [f64; 3] {
+        [
+            self.o[0] + t * self.d[0],
+            self.o[1] + t * self.d[1],
+            self.o[2] + t * self.d[2],
+        ]
+    }
+}
+
+/// Ellipsoid crown: centre, horizontal and vertical semi-axes, m.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ellipsoid {
+    /// Centre, m.
+    pub centre: [f64; 3],
+    /// Horizontal semi-axis, m (crown width / 2).
+    pub horiz_m: f64,
+    /// Vertical semi-axis, m ((crown top − crown base) / 2).
+    pub vert_m: f64,
+}
+
+impl Ellipsoid {
+    /// An ellipsoid. Panics unless both semi-axes are positive and finite.
+    pub fn new(centre: [f64; 3], horiz_m: f64, vert_m: f64) -> Self {
+        assert!(horiz_m > 0.0 && horiz_m.is_finite(), "horizontal semi-axis must be > 0");
+        assert!(vert_m > 0.0 && vert_m.is_finite(), "vertical semi-axis must be > 0");
+        Ellipsoid {
+            centre,
+            horiz_m,
+            vert_m,
+        }
+    }
+
+    /// The same ellipsoid scaled about its centre by `s` (a shell boundary when `s < 1`).
+    pub fn scaled(&self, s: f64) -> Self {
+        Ellipsoid::new(self.centre, self.horiz_m * s, self.vert_m * s)
+    }
+
+    /// Crown base and top, m: `(centre_z − vert, centre_z + vert)`.
+    pub fn z_range(&self) -> (f64, f64) {
+        (self.centre[2] - self.vert_m, self.centre[2] + self.vert_m)
+    }
+
+    /// Normalised quadric at `p`: below or equal to 1 inside the ellipsoid.
+    pub fn level(&self, p: [f64; 3]) -> f64 {
+        let dx = p[0] - self.centre[0];
+        let dy = p[1] - self.centre[1];
+        let dz = p[2] - self.centre[2];
+        (dx * dx + dy * dy) / (self.horiz_m * self.horiz_m) + dz * dz / (self.vert_m * self.vert_m)
+    }
+
+    /// Parameter interval `[t0, t1]` of the ray inside the ellipsoid. `t` may be
+    /// negative (the interval is not clipped to the forward ray). `None` if the
+    /// line misses the ellipsoid.
+    pub fn chord(&self, ray: &Ray) -> Option<(f64, f64)> {
+        let h2 = self.horiz_m * self.horiz_m;
+        let v2 = self.vert_m * self.vert_m;
+        let p = [
+            ray.o[0] - self.centre[0],
+            ray.o[1] - self.centre[1],
+            ray.o[2] - self.centre[2],
+        ];
+        let d = ray.d;
+        let a = (d[0] * d[0] + d[1] * d[1]) / h2 + d[2] * d[2] / v2;
+        let b = 2.0 * ((p[0] * d[0] + p[1] * d[1]) / h2 + p[2] * d[2] / v2);
+        let c = (p[0] * p[0] + p[1] * p[1]) / h2 + p[2] * p[2] / v2 - 1.0;
+        // a > 0 for a unit direction, so the solution set is one interval.
+        match le_zero(a, b, c).first() {
+            Some(&(t0, t1)) if t0.is_finite() && t1.is_finite() => Some((t0, t1)),
+            _ => None,
+        }
+    }
+}
+
+/// Finite cone crown, apex up: apex point, base height and base radius, m.
+/// Radius at height `z` is `base_r · (apex_z − z) / (apex_z − base_z)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cone {
+    /// Apex point, m. Its height is the crown top.
+    pub apex: [f64; 3],
+    /// Height of the base plane, m (crown base).
+    pub base_z_m: f64,
+    /// Radius of the base disc, m.
+    pub base_r_m: f64,
+}
+
+impl Cone {
+    /// A cone. Panics unless `apex_z > base_z > -inf`, `base_r > 0`, all finite.
+    pub fn new(apex: [f64; 3], base_z_m: f64, base_r_m: f64) -> Self {
+        assert!(base_z_m.is_finite() && apex.iter().all(|v| v.is_finite()), "cone must be finite");
+        assert!(apex[2] > base_z_m, "apex must be above the base plane");
+        assert!(base_r_m > 0.0 && base_r_m.is_finite(), "base radius must be > 0");
+        Cone {
+            apex,
+            base_z_m,
+            base_r_m,
+        }
+    }
+
+    /// Slope `m = base_r / height`, so the radius at height z is `m · (apex_z − z)`.
+    pub fn slope(&self) -> f64 {
+        self.base_r_m / (self.apex[2] - self.base_z_m)
+    }
+
+    /// Parameter interval `[t0, t1]` of the ray inside the finite cone (base disc
+    /// included, upper nappe excluded). `t` may be negative. `None` if the line
+    /// misses the cone.
+    ///
+    /// Inside the double cone: `a t² + b t + c ≤ 0` with, for `ō = o − apex` in x
+    /// and y, `w = apex_z − o_z` and `m` the slope:
+    /// `a = dx² + dy² − m² dz²`, `b = 2(ōx dx + ōy dy + m² w dz)`,
+    /// `c = ōx² + ōy² − m² w²` (BLOCKERS_OPUS §12). The finite cone is the part of
+    /// the double cone with `base_z ≤ z ≤ apex_z`, so the slab is intersected in.
+    pub fn chord(&self, ray: &Ray) -> Option<(f64, f64)> {
+        let m2 = self.slope() * self.slope();
+        let ox = ray.o[0] - self.apex[0];
+        let oy = ray.o[1] - self.apex[1];
+        let w = self.apex[2] - ray.o[2];
+        let [dx, dy, dz] = ray.d;
+        let a = dx * dx + dy * dy - m2 * dz * dz;
+        let b = 2.0 * (ox * dx + oy * dy + m2 * w * dz);
+        let c = ox * ox + oy * oy - m2 * w * w;
+
+        // Slab: base_z ≤ o_z + t dz ≤ apex_z.
+        let slab = if dz.abs() < 1e-12 {
+            if ray.o[2] >= self.base_z_m && ray.o[2] <= self.apex[2] {
+                (f64::NEG_INFINITY, f64::INFINITY)
+            } else {
+                return None;
+            }
+        } else {
+            let t_base = (self.base_z_m - ray.o[2]) / dz;
+            let t_apex = (self.apex[2] - ray.o[2]) / dz;
+            (t_base.min(t_apex), t_base.max(t_apex))
+        };
+
+        // The set is convex, so at most one piece survives the slab. Keep the hull
+        // of any survivors (a guard against rounding at a tangent).
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for piece in le_zero(a, b, c) {
+            if let Some((t0, t1)) = clip(piece, slab) {
+                lo = lo.min(t0);
+                hi = hi.max(t1);
+            }
+        }
+        if lo <= hi && lo.is_finite() && hi.is_finite() {
+            Some((lo, hi))
+        } else {
+            None
+        }
+    }
+}
+
+/// One piece of a ray's path inside a crown cell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Segment {
+    /// Start parameter, m along the ray.
+    pub t0: f64,
+    /// End parameter, m along the ray (`t1 > t0`).
+    pub t1: f64,
+    /// Shell index, 0 = innermost. Always 0 for cones.
+    pub shell: u8,
+    /// Height slice index, 0 = bottom.
+    pub slice: u8,
+}
+
+impl Segment {
+    /// Length, m (the ray is unit, so `t` is distance).
+    pub fn length(&self) -> f64 {
+        self.t1 - self.t0
+    }
+
+    /// Flat cell index, shell-major (matches `CrownCells::index`).
+    pub fn cell(&self, n_slice: u8) -> usize {
+        self.shell as usize * n_slice as usize + self.slice as usize
+    }
+}
+
+/// Scale of shell `k` (0-based) of `n_shell` equal-volume shells:
+/// `((k + 1) / n_shell)^(1/3)`. The outermost shell has scale 1.
+pub fn shell_scale(k: usize, n_shell: usize) -> f64 {
+    assert!(n_shell >= 1 && k < n_shell, "shell index out of range");
+    (((k + 1) as f64) / (n_shell as f64)).cbrt()
+}
+
+/// Parameters `t` where the ray crosses the horizontal planes that divide
+/// `[z_lo, z_hi]` into `n_slice` equal slices (the `n_slice − 1` interior planes).
+/// Empty for a horizontal ray.
+pub fn slice_cuts(z_lo: f64, z_hi: f64, n_slice: u8, ray: &Ray) -> Vec<f64> {
+    assert!(n_slice >= 1 && z_hi > z_lo, "slices need n ≥ 1 and z_hi > z_lo");
+    let dz = ray.d[2];
+    if dz.abs() < 1e-12 {
+        return Vec::new();
+    }
+    (1..n_slice)
+        .map(|k| {
+            let zk = z_lo + (z_hi - z_lo) * k as f64 / n_slice as f64;
+            (zk - ray.o[2]) / dz
+        })
+        .collect()
+}
+
+/// Slice index of height `z` in `[z_lo, z_hi]` (clamped to the range).
+pub fn slice_index(z: f64, z_lo: f64, z_hi: f64, n_slice: u8) -> u8 {
+    let f = ((z - z_lo) / (z_hi - z_lo) * n_slice as f64).floor();
+    f.clamp(0.0, n_slice as f64 - 1.0) as u8
+}
+
+/// Split the chord `[t0, t1]` at the cut parameters. Cuts outside the chord are
+/// ignored. Returns the non-empty pieces in order; their lengths sum to `t1 − t0`
+/// (telescoping, so the closure error is rounding only).
+pub fn partition(chord: (f64, f64), cuts: &[f64]) -> Vec<(f64, f64)> {
+    let (t0, t1) = chord;
+    let mut pts = Vec::with_capacity(cuts.len() + 2);
+    pts.push(t0);
+    let mut inner: Vec<f64> = cuts.iter().copied().filter(|&c| c > t0 && c < t1).collect();
+    inner.sort_by(|a, b| a.partial_cmp(b).expect("cut parameters must not be NaN"));
+    pts.extend(inner);
+    pts.push(t1);
+    pts.windows(2)
+        .filter(|w| w[1] > w[0])
+        .map(|w| (w[0], w[1]))
+        .collect()
+}
+
+/// Segments of a ray through an ellipsoid crown, cut at the shell surfaces and
+/// the slice planes. Each segment gets its shell (smallest scale whose surface
+/// contains its midpoint) and its slice (midpoint height). Empty if the ray misses.
+pub fn ellipsoid_segments(e: &Ellipsoid, ray: &Ray, n_shell: u8, n_slice: u8) -> Vec<Segment> {
+    let outer = match e.chord(ray) {
+        Some(c) => c,
+        None => return Vec::new(),
+    };
+    let scales: Vec<f64> = (0..n_shell as usize)
+        .map(|k| shell_scale(k, n_shell as usize))
+        .collect();
+    let mut cuts = Vec::new();
+    // The outermost shell is the crown itself, so only inner shells add cuts.
+    for &s in &scales[..scales.len() - 1] {
+        if let Some((s0, s1)) = e.scaled(s).chord(ray) {
+            cuts.push(s0);
+            cuts.push(s1);
+        }
+    }
+    let (z_lo, z_hi) = e.z_range();
+    cuts.extend(slice_cuts(z_lo, z_hi, n_slice, ray));
+
+    partition(outer, &cuts)
+        .into_iter()
+        .map(|(t0, t1)| {
+            let mid = 0.5 * (t0 + t1);
+            let p = ray.at(mid);
+            let level = e.level(p);
+            let shell = scales
+                .iter()
+                .position(|&s| level <= s * s)
+                .unwrap_or(scales.len() - 1) as u8;
+            let slice = slice_index(p[2], z_lo, z_hi, n_slice);
+            Segment {
+                t0,
+                t1,
+                shell,
+                slice,
+            }
+        })
+        .collect()
+}
+
+/// Segments of a ray through a cone crown, cut at the slice planes (one shell).
+/// Empty if the ray misses.
+pub fn cone_segments(cone: &Cone, ray: &Ray, n_slice: u8) -> Vec<Segment> {
+    let outer = match cone.chord(ray) {
+        Some(c) => c,
+        None => return Vec::new(),
+    };
+    let z_lo = cone.base_z_m;
+    let z_hi = cone.apex[2];
+    let cuts = slice_cuts(z_lo, z_hi, n_slice, ray);
+    partition(outer, &cuts)
+        .into_iter()
+        .map(|(t0, t1)| {
+            let mid = 0.5 * (t0 + t1);
+            let z = ray.at(mid)[2];
+            Segment {
+                t0,
+                t1,
+                shell: 0,
+                slice: slice_index(z, z_lo, z_hi, n_slice),
+            }
+        })
+        .collect()
+}
+
+/// Euclidean norm.
+fn norm(v: [f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+/// Real roots of `a t² + b t + c` (with `a ≠ 0`), sorted, using the cancellation-free
+/// form. `None` if the discriminant is negative.
+fn quadratic_roots(a: f64, b: f64, c: f64) -> Option<(f64, f64)> {
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 {
+        return None;
+    }
+    let q = -0.5 * (b + b.signum() * disc.sqrt());
+    if q == 0.0 {
+        // b = 0 and disc = 0, so c = 0: double root at zero.
+        return Some((0.0, 0.0));
+    }
+    let r1 = q / a;
+    let r2 = c / q;
+    Some(if r1 <= r2 { (r1, r2) } else { (r2, r1) })
+}
+
+/// Solution set of `a t² + b t + c ≤ 0` as at most two closed intervals. Infinite
+/// ends are allowed. The degenerate linear and whole-line cases are handled.
+fn le_zero(a: f64, b: f64, c: f64) -> Vec<(f64, f64)> {
+    if a == 0.0 {
+        if b == 0.0 {
+            return if c <= 0.0 {
+                vec![(f64::NEG_INFINITY, f64::INFINITY)]
+            } else {
+                Vec::new()
+            };
+        }
+        let r = -c / b;
+        return if b > 0.0 {
+            vec![(f64::NEG_INFINITY, r)]
+        } else {
+            vec![(r, f64::INFINITY)]
+        };
+    }
+    match quadratic_roots(a, b, c) {
+        None => {
+            if a > 0.0 {
+                Vec::new()
+            } else {
+                vec![(f64::NEG_INFINITY, f64::INFINITY)]
+            }
+        }
+        Some((r1, r2)) => {
+            if a > 0.0 {
+                vec![(r1, r2)]
+            } else {
+                vec![(f64::NEG_INFINITY, r1), (r2, f64::INFINITY)]
+            }
+        }
+    }
+}
+
+/// Intersection of two closed intervals, if non-empty.
+fn clip(a: (f64, f64), b: (f64, f64)) -> Option<(f64, f64)> {
+    let lo = a.0.max(b.0);
+    let hi = a.1.min(b.1);
+    if lo <= hi {
+        Some((lo, hi))
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EPS: f64 = 1e-9;
+
+    fn close(a: f64, b: f64, tol: f64) -> bool {
+        (a - b).abs() <= tol
+    }
+
+    /// Hand-chosen hemlock cone: apex (3, 4, 20), base 6 m, base radius 3.5 m.
+    fn hemlock() -> Cone {
+        Cone::new([3.0, 4.0, 20.0], 6.0, 3.5)
+    }
+
+    /// Brute-force march of the forward ray through the cone, the same test as
+    /// `clump_cone.py` (inside if z in [base, apex] and r ≤ R(z)). Returns the length.
+    fn march_cone(cone: &Cone, ray: &Ray, step: f64) -> f64 {
+        let mut n = 0usize;
+        let mut t = 0.0;
+        while t < 60.0 {
+            let p = ray.at(t);
+            let z = p[2];
+            if z >= cone.base_z_m && z <= cone.apex[2] {
+                let frac = (cone.apex[2] - z) / (cone.apex[2] - cone.base_z_m);
+                let r2 = (p[0] - cone.apex[0]).powi(2) + (p[1] - cone.apex[1]).powi(2);
+                if r2 <= (cone.base_r_m * frac).powi(2) {
+                    n += 1;
+                }
+            }
+            t += step;
+        }
+        n as f64 * step
+    }
+
+    /// Forward-only (t ≥ 0) length of an analytic chord.
+    fn forward_len(chord: Option<(f64, f64)>) -> f64 {
+        match chord {
+            None => 0.0,
+            Some((t0, t1)) => (t1 - t0.max(0.0)).max(0.0),
+        }
+    }
+
+    #[test]
+    fn quadratic_roots_are_sorted_and_stable() {
+        // (t - 1)(t - 3) = t² - 4t + 3.
+        assert_eq!(quadratic_roots(1.0, -4.0, 3.0), Some((1.0, 3.0)));
+        // Cancellation case: roots 1e-8 and 1e8 with b = -(1e8 + 1e-8).
+        let (r1, r2) = quadratic_roots(1.0, -(1e8 + 1e-8), 1.0).unwrap();
+        assert!(close(r1, 1e-8, 1e-16), "small root {r1}");
+        assert!(close(r2, 1e8, 1e-6), "large root {r2}");
+        assert_eq!(quadratic_roots(1.0, 0.0, 1.0), None);
+    }
+
+    #[test]
+    fn le_zero_covers_linear_and_negative_leading_cases() {
+        assert_eq!(le_zero(0.0, 2.0, -4.0), vec![(f64::NEG_INFINITY, 2.0)]);
+        assert_eq!(le_zero(0.0, -2.0, -4.0), vec![(-2.0, f64::INFINITY)]);
+        assert!(le_zero(0.0, 0.0, 1.0).is_empty());
+        // -t² - 1 ≤ 0 holds everywhere (negative discriminant, a < 0).
+        assert_eq!(le_zero(-1.0, 0.0, -1.0), vec![(f64::NEG_INFINITY, f64::INFINITY)]);
+        // -t² + 1 ≤ 0 holds for |t| ≥ 1.
+        assert_eq!(
+            le_zero(-1.0, 0.0, 1.0),
+            vec![(f64::NEG_INFINITY, -1.0), (1.0, f64::INFINITY)]
+        );
+        // t² - 1 ≤ 0 holds on [-1, 1].
+        assert_eq!(le_zero(1.0, 0.0, -1.0), vec![(-1.0, 1.0)]);
+    }
+
+    #[test]
+    fn ellipsoid_axis_chords_are_exact() {
+        let sphere = Ellipsoid::new([0.0, 0.0, 0.0], 1.0, 1.0);
+        // Along x from outside: the diameter, 2 m, entered at x = -1.
+        let r = Ray::new([-5.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        let (t0, t1) = sphere.chord(&r).unwrap();
+        assert!(close(t0, 4.0, EPS) && close(t1, 6.0, EPS));
+        // From the centre: the chord straddles t = 0.
+        let r = Ray::new([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let (t0, t1) = sphere.chord(&r).unwrap();
+        assert!(close(t0, -1.0, EPS) && close(t1, 1.0, EPS));
+
+        // Semi-axes (2, 1, 3) centred at (1, 2, 3): vertical through the centre
+        // gives 2 × 3 = 6 m, horizontal along x gives 2 × 2 = 4 m.
+        let e = Ellipsoid::new([1.0, 2.0, 3.0], 2.0, 3.0);
+        let (a, b) = e.chord(&Ray::new([1.0, 2.0, -10.0], [0.0, 0.0, 1.0])).unwrap();
+        assert!(close(b - a, 6.0, EPS));
+        let (a, b) = e.chord(&Ray::new([-10.0, 2.0, 3.0], [1.0, 0.0, 0.0])).unwrap();
+        assert!(close(b - a, 4.0, EPS));
+    }
+
+    #[test]
+    fn ellipsoid_miss_and_tangent() {
+        let sphere = Ellipsoid::new([0.0, 0.0, 0.0], 1.0, 1.0);
+        assert!(sphere.chord(&Ray::new([-5.0, 1.5, 0.0], [1.0, 0.0, 0.0])).is_none());
+        // Tangent ray gives a zero-length chord, not a miss.
+        let (a, b) = sphere.chord(&Ray::new([-5.0, 1.0, 0.0], [1.0, 0.0, 0.0])).unwrap();
+        assert!(close(a, b, 1e-12));
+    }
+
+    #[test]
+    fn cone_vertical_axis_chord_is_crown_depth() {
+        let c = hemlock();
+        // Ray on the axis from below the base: the full height, 20 − 6 = 14 m.
+        let r = Ray::new([3.0, 4.0, 0.0], [0.0, 0.0, 1.0]);
+        let (t0, t1) = c.chord(&r).unwrap();
+        assert!(close(t0, 6.0, EPS) && close(t1, 20.0, EPS));
+        // From inside the crown going up: z_a − o_z = 20 − 12 = 8 m forward.
+        let r = Ray::new([3.0, 4.0, 12.0], [0.0, 0.0, 1.0]);
+        let (t0, t1) = c.chord(&r).unwrap();
+        assert!(close(t1 - t0, 14.0, EPS));
+        assert!(close(forward_len(Some((t0, t1))), 8.0, EPS));
+    }
+
+    #[test]
+    fn cone_horizontal_chord_is_exact() {
+        let c = hemlock();
+        // At height 10 the radius is 3.5 × (20 − 10)/14 = 2.5 m. A horizontal ray
+        // along x through the axis crosses the full diameter: 5 m.
+        let r = Ray::new([-10.0, 4.0, 10.0], [1.0, 0.0, 0.0]);
+        let (t0, t1) = c.chord(&r).unwrap();
+        assert!(close(t1 - t0, 5.0, EPS));
+        // Entry at x = 3 − 2.5 = 0.5, so t0 = 10.5 (o at x = −10 → 10.5 m along).
+        assert!(close(t0, 10.5, EPS), "t0 = {t0}");
+        // Above the apex (z = 21) and below the base (z = 5): nothing.
+        assert!(c.chord(&Ray::new([-10.0, 4.0, 21.0], [1.0, 0.0, 0.0])).is_none());
+        assert!(c.chord(&Ray::new([-10.0, 4.0, 5.0], [1.0, 0.0, 0.0])).is_none());
+    }
+
+    #[test]
+    fn cone_chord_matches_march_on_oblique_rays() {
+        let c = hemlock();
+        // Hand-chosen floor-to-sky rays (altitude, azimuth from south in degrees).
+        let cases = [
+            ([3.0, 4.0, 0.0], 50.0, 30.0),
+            ([1.2, 6.5, 0.0], 40.0, -60.0),
+            ([8.0, 1.0, 2.0], 62.0, 110.0),
+            ([3.5, 4.0, 9.0], 25.0, 0.0),
+            ([0.0, 0.0, 0.0], 70.0, -150.0),
+        ];
+        for (o, alt, az) in cases {
+            let (h, th) = (f64::to_radians(alt), f64::to_radians(az));
+            let d = [h.cos() * th.sin(), -h.cos() * th.cos(), h.sin()];
+            let r = Ray::new(o, d);
+            let analytic = forward_len(c.chord(&r));
+            let marched = march_cone(&c, &r, 1e-3);
+            assert!(
+                (analytic - marched).abs() <= 0.01,
+                "ray {o:?} alt {alt} az {az}: analytic {analytic:.4} vs march {marched:.4}"
+            );
+        }
+    }
+
+    #[test]
+    fn cone_segments_partition_and_slices() {
+        let c = hemlock();
+        let r = Ray::new([3.0, 4.0, 0.0], [0.0, 0.0, 1.0]);
+        let segs = cone_segments(&c, &r, 4);
+        // Four slices of 14/4 = 3.5 m each along the axis.
+        assert_eq!(segs.len(), 4);
+        for (k, s) in segs.iter().enumerate() {
+            assert_eq!(s.slice as usize, k);
+            assert_eq!(s.shell, 0);
+            assert!(close(s.length(), 3.5, EPS));
+        }
+    }
+
+    #[test]
+    fn ellipsoid_shells_on_axis_match_scaled_radii() {
+        // Unit sphere, 3 shells × 1 slice, vertical ray through the centre. The
+        // innermost shell has half-height λ0 = 3^(-1/3), the middle λ1 = (2/3)^(1/3).
+        let s = Ellipsoid::new([0.0, 0.0, 0.0], 1.0, 1.0);
+        let r = Ray::new([0.0, 0.0, -2.0], [0.0, 0.0, 1.0]);
+        let segs = ellipsoid_segments(&s, &r, 3, 1);
+        let mut by_shell = [0.0f64; 3];
+        for seg in &segs {
+            by_shell[seg.shell as usize] += seg.length();
+        }
+        let l0 = shell_scale(0, 3);
+        let l1 = shell_scale(1, 3);
+        assert!(close(by_shell[0], 2.0 * l0, 1e-9), "{by_shell:?}");
+        assert!(close(by_shell[1], 2.0 * (l1 - l0), 1e-9), "{by_shell:?}");
+        assert!(close(by_shell[2], 2.0 * (1.0 - l1), 1e-9), "{by_shell:?}");
+        assert!(close(by_shell.iter().sum::<f64>(), 2.0, 1e-9));
+    }
+
+    #[test]
+    fn ellipsoid_slices_split_height_evenly() {
+        let s = Ellipsoid::new([0.0, 0.0, 0.0], 1.0, 1.0);
+        let r = Ray::new([0.0, 0.0, -2.0], [0.0, 0.0, 1.0]);
+        let segs = ellipsoid_segments(&s, &r, 1, 4);
+        let mut by_slice = [0.0f64; 4];
+        for seg in &segs {
+            by_slice[seg.slice as usize] += seg.length();
+        }
+        for v in by_slice {
+            assert!(close(v, 0.5, 1e-9), "{by_slice:?}");
+        }
+    }
+
+    /// Small deterministic generator for random test rays (no crates).
+    fn lcg(state: &mut u64) -> f64 {
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((*state >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+
+    #[test]
+    fn per_ray_closure_is_exact_for_ellipsoids_and_cones() {
+        let mut s = 12345u64;
+        let e = Ellipsoid::new([5.0, 5.0, 10.0], 2.5, 4.0);
+        let c = hemlock();
+        let mut hits = 0;
+        for _ in 0..5000 {
+            let o = [
+                lcg(&mut s) * 30.0 - 5.0,
+                lcg(&mut s) * 30.0 - 5.0,
+                lcg(&mut s) * 25.0 - 2.0,
+            ];
+            let dir = [
+                lcg(&mut s) * 2.0 - 1.0,
+                lcg(&mut s) * 2.0 - 1.0,
+                lcg(&mut s) * 2.0 - 1.0,
+            ];
+            if norm(dir) < 1e-3 {
+                continue;
+            }
+            let r = Ray::new(o, dir);
+
+            if let Some(chord) = e.chord(&r) {
+                let segs = ellipsoid_segments(&e, &r, 3, 4);
+                let sum: f64 = segs.iter().map(Segment::length).sum();
+                assert!(close(sum, chord.1 - chord.0, 1e-9), "ellipsoid closure {sum}");
+                for seg in &segs {
+                    assert!((seg.shell as usize) < 3 && (seg.slice as usize) < 4);
+                    let mid = r.at(0.5 * (seg.t0 + seg.t1));
+                    assert!(e.level(mid) <= 1.0 + 1e-9, "segment outside crown");
+                }
+                hits += 1;
+            }
+            if let Some(chord) = c.chord(&r) {
+                let segs = cone_segments(&c, &r, 4);
+                let sum: f64 = segs.iter().map(Segment::length).sum();
+                assert!(close(sum, chord.1 - chord.0, 1e-9), "cone closure {sum}");
+                hits += 1;
+            }
+        }
+        assert!(hits > 500, "too few hits to test closure ({hits})");
+    }
+}

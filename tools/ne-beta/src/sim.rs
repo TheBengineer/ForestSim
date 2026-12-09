@@ -121,8 +121,14 @@ pub enum LightKind {
 }
 
 impl LightKind {
-    /// Every choice, in documentation order.
-    pub const ALL: [LightKind; 5] = [LightKind::Open, LightKind::R0, LightKind::C1, LightKind::C2, LightKind::C3];
+    /// Engines a fit may choose, in documentation order. C3 is not here: it is not
+    /// part of the production build (WAVE3_DECISIONS Part 2) and can still be named
+    /// explicitly on the command line.
+    pub const ALL: [LightKind; 4] = [LightKind::Open, LightKind::R0, LightKind::C1, LightKind::C2];
+
+    /// Engine used by fits (R1 production choice, WAVE3 W1). R0 stays the default in
+    /// `RunOptions::default` and in the tests.
+    pub const FIT_DEFAULT: LightKind = LightKind::C2;
 
     /// Parse a command-line name.
     pub fn parse(name: &str) -> Result<LightKind, String> {
@@ -151,10 +157,17 @@ impl LightKind {
 /// Build the light model for a choice. C1 takes its voxel size from `s.voxel_m`.
 /// Ray spacing is not fixed here: every engine reads `LightConfig::ray_m`, which the
 /// annual loop sets from `s.light_ray_m` on each call.
+///
+/// C1 is torus-only in v1, so it returns an error when `s.site.torus` is false. The
+/// annual loop passes `stand.site.torus` as `LightConfig::torus`, so this check and the
+/// engine's own panic see the same value. R0 keeps the non-torus path for tests.
 pub fn light_model(kind: LightKind, s: &Settings) -> Result<Box<dyn LightModel>, String> {
     match kind {
         LightKind::Open => Ok(Box::new(OpenSky)),
         LightKind::R0 => Ok(Box::new(R0)),
+        LightKind::C1 if !s.site.torus => {
+            Err("light model c1 requires a torus block (site.torus = true); c1 is torus-only in v1".to_string())
+        }
         LightKind::C1 => Ok(Box::new(C1Voxel::new(s.voxel_m))),
         LightKind::C2 => Ok(Box::new(C2Fragment)),
         LightKind::C3 => Ok(Box::new(YearlyC3 { seed: s.options.seed })),
@@ -1304,6 +1317,27 @@ mod tests {
         for k in LightKind::ALL {
             assert!(light_model(k, &s).is_ok(), "{} must build", k.name());
         }
+    }
+
+    #[test]
+    fn c1_on_a_non_torus_block_is_an_error() {
+        let mut s = settings(1, 1);
+        s.site.torus = false;
+        assert!(light_model(LightKind::C1, &s).is_err(), "c1 with torus = false must be Err");
+        // R0 keeps its non-torus path for tests.
+        assert!(light_model(LightKind::R0, &s).is_ok());
+        s.site.torus = true;
+        assert!(light_model(LightKind::C1, &s).is_ok());
+    }
+
+    #[test]
+    fn fit_default_is_c2_and_c3_is_not_a_fit_choice() {
+        assert_eq!(LightKind::FIT_DEFAULT, LightKind::C2);
+        assert!(!LightKind::ALL.contains(&LightKind::C3));
+        assert_eq!(RunOptions::default().light, LightKind::R0, "R0 stays the default options");
+        // C3 is still parseable and buildable when named explicitly.
+        assert_eq!(LightKind::parse("c3").unwrap(), LightKind::C3);
+        assert!(light_model(LightKind::C3, &settings(1, 1)).is_ok());
     }
 
     #[test]

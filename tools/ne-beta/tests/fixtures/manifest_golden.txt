@@ -1,0 +1,15 @@
+schema=1
+params_hash=0123456789abcdef
+registry_version=fedcba9876543210
+git_commit=unknown
+build_profile=release
+site=lat=44;F=1;diffuse=0.3;side=60;torus=1
+initial_stand=pasture;n=0
+species_config=sugar_maple,eastern_hemlock
+years=230
+step=annual
+resolution_m=1
+tiling=3x3
+sun_config=summer=200;spring=2
+sky_config=n=46;rotation=annual
+seed=42

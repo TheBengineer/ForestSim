@@ -1,0 +1,4 @@
+name,unit,category,kind,value,lo,hi,scale,species,source,page,status,note
+fertility,dimensionless,1,fitted,0.75,0.5,1.25,linear,all,GTR-NRS-132 site classes; Reich et al. 1997,p.9,[ph],"Multiplier on leaf N and Amax at the reference site; example row"
+diffuse_share,dimensionless,2,fitted,0.3,0.1,0.5,linear,all,NSRDB; assumption,n/a,[ph],Example row for the loader test
+seed_input,per_ac_per_yr,3,fitted,3000,1000,100000,log,all,Ribbens et al. 1994,n/a,[ph],"Log scale, example row; the value is in seedlings per acre per year"

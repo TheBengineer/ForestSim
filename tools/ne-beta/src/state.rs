@@ -5,12 +5,15 @@
 //! simulation calendar years. Light is in full-sun-equivalent (FSE) m² per
 //! year unless a field says otherwise.
 
+use crate::light::PerPass;
 use crate::species::Species;
 
 /// Default crown shell count for deciduous species (SPEC §12 item 2).
 pub const DEFAULT_N_SHELL: u8 = 3;
 /// Default crown slice count (SPEC §12 item 2).
 pub const DEFAULT_N_SLICE: u8 = 4;
+/// Years of NPP history kept per tree (placeholder; Opus must-change 3).
+pub const HISTORY_YEARS: usize = 5;
 
 /// Cell grid of one crown: `n_shell` equal-volume shells × `n_slice` height slices.
 ///
@@ -116,9 +119,14 @@ pub struct Tree {
     pub reserve_g_c: f64,
     /// Simulation year of establishment.
     pub born_year: i32,
-    /// Absorbed FSE m² per cell from the previous year, summed over passes.
-    /// Length `cells.n_cells()`. Drives the carry-over rule (SPEC §12 item 3).
-    pub lagged_light: Vec<f64>,
+    /// Absorbed FSE m² per cell from the previous year, one vector per pass.
+    /// Each vector has length `cells.n_cells()`. Drives the carry-over rule
+    /// (SPEC §12 item 3). Kept per pass, not summed: carbon runs per substep
+    /// and the light response is nonlinear.
+    pub lagged_light: PerPass<Vec<f64>>,
+    /// Net primary production of the last [`HISTORY_YEARS`] years, g C, oldest first.
+    /// Feeds the starvation hazard (SPEC §7).
+    pub npp_history_g_c: Vec<f64>,
 }
 
 impl Tree {
@@ -160,10 +168,19 @@ impl Tree {
         if !(fin(self.reserve_g_c) && self.reserve_g_c >= 0.0) {
             return Err(format!("tree {id}: reserve must be finite and ≥ 0"));
         }
-        if self.lagged_light.len() != self.cells.n_cells() {
+        if self.npp_history_g_c.len() > HISTORY_YEARS {
+            return Err(format!("tree {id}: npp history longer than {HISTORY_YEARS} years"));
+        }
+        if [&self.lagged_light.spring, &self.lagged_light.summer, &self.lagged_light.sky]
+            .iter()
+            .any(|v| v.len() != self.cells.n_cells())
+        {
             return Err(format!("tree {id}: lagged_light length must equal n_cells"));
         }
-        if self.lagged_light.iter().any(|v| !v.is_finite() || *v < 0.0) {
+        if [&self.lagged_light.spring, &self.lagged_light.summer, &self.lagged_light.sky]
+            .iter()
+            .any(|v| v.iter().any(|x| !x.is_finite() || *x < 0.0))
+        {
             return Err(format!("tree {id}: lagged light must be finite and ≥ 0"));
         }
         self.cells.validate().map_err(|e| format!("tree {id}: {e}"))
@@ -205,13 +222,13 @@ pub struct Site {
 }
 
 impl Site {
-    /// Default NE test site: 44° N, F = 1.0, diffuse share 0.3, 60 m torus block.
+    /// Default NE test site: 44° N, F = 1.0, diffuse share 0.3, 64 m torus block.
     pub fn default_ne() -> Self {
         Site {
             latitude_deg: 44.0,
             fertility: 1.0,
             diffuse_share: 0.3,
-            block_side_m: 60.0,
+            block_side_m: 64.0,
             torus: true,
         }
     }
@@ -312,7 +329,8 @@ mod tests {
             sapwood_dry_g: 8_000.0,
             reserve_g_c: 500.0,
             born_year: 1990,
-            lagged_light: vec![1.0; n],
+            lagged_light: PerPass { spring: vec![1.0; n], summer: vec![1.0; n], sky: vec![1.0; n] },
+            npp_history_g_c: Vec::new(),
         }
     }
 

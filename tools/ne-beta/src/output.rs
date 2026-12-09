@@ -13,9 +13,6 @@ use crate::species::Species;
 
 /// Stand-level DBH threshold for the "5 in and up" summaries (BA5, QMD5, TPA5, HT5), cm.
 pub const DBH_MIN_STAND_CM: f64 = 12.7;
-/// Sawtimber DBH threshold (11 in and up, as in the published stand data), cm.
-/// Open question: the alpha simulator uses 10.5 in; see CONTRACTS.md.
-pub const SAW_DBH_MIN_CM: f64 = 27.94;
 
 const M2_PER_HA_TO_FT2_PER_AC: f64 = 10.763_910_416_7 / 2.471_053_814_7;
 const PER_HA_TO_PER_AC: f64 = 1.0 / 2.471_053_814_7;
@@ -28,8 +25,10 @@ const G_C_M2_TO_LB_C_AC: f64 = 4_046.856_422_4 / 453.592_37;
 pub const MANIFEST_SCHEMA: u32 = 1;
 
 /// Columns of `stand_annual.csv`, in order. Imperial units are in the names.
-pub const STAND_COLUMNS: [&str; 12] = [
+pub const STAND_COLUMNS: [&str; 18] = [
     "year",
+    "stand_id",
+    "seed",
     "ba5_ft2_ac",
     "qmd5_in",
     "tpa5_ac",
@@ -41,6 +40,10 @@ pub const STAND_COLUMNS: [&str; 12] = [
     "dead_starve_ac",
     "dead_background_ac",
     "dead_size_ac",
+    "tpa_all_ac",
+    "seedlings_ac",
+    "ba_all_ft2_ac",
+    "qmd_all_in",
 ];
 
 /// Columns of `trees_annual.csv`, in order.
@@ -92,6 +95,10 @@ impl MortalityCause {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StandAnnual {
     pub year: i32,
+    /// Stand identifier within a batch.
+    pub stand_id: u32,
+    /// Run seed (root of the RNG streams).
+    pub seed: u64,
     /// Basal area of trees with DBH ≥ [`DBH_MIN_STAND_CM`], m² per ha.
     pub ba5_m2_ha: f64,
     /// Quadratic mean diameter of the same trees, cm.
@@ -100,7 +107,7 @@ pub struct StandAnnual {
     pub tpa5_per_ha: f64,
     /// Mean height of the same trees, m.
     pub ht5_m: f64,
-    /// Basal area of trees with DBH ≥ [`SAW_DBH_MIN_CM`], m² per ha.
+    /// Basal area of sawtimber trees (per-species threshold, `Species::saw_dbh_min_cm`), m² per ha.
     pub saw_ba_m2_ha: f64,
     /// Leaf area index, m² leaf per m² ground.
     pub lai: f64,
@@ -114,6 +121,14 @@ pub struct StandAnnual {
     pub dead_background_per_ha: f64,
     /// Size-related deaths, trees per ha this year.
     pub dead_size_per_ha: f64,
+    /// E1 target: all stems per ha, seedlings included.
+    pub tpa_all_per_ha: f64,
+    /// Seedlings per ha (stems below the 5 in tree threshold).
+    pub seedlings_per_ha: f64,
+    /// Basal area of all stems, m² per ha.
+    pub ba_all_m2_ha: f64,
+    /// Quadratic mean diameter of all stems, cm.
+    pub qmd_all_cm: f64,
 }
 
 /// Tree record for one year, SI units.
@@ -156,6 +171,8 @@ pub fn stand_row(s: &StandAnnual) -> String {
     let f = |v: f64| format!("{:.6}", v);
     [
         s.year.to_string(),
+        s.stand_id.to_string(),
+        s.seed.to_string(),
         f(s.ba5_m2_ha * M2_PER_HA_TO_FT2_PER_AC),
         f(s.qmd5_cm * CM_TO_IN),
         f(s.tpa5_per_ha * PER_HA_TO_PER_AC),
@@ -167,6 +184,10 @@ pub fn stand_row(s: &StandAnnual) -> String {
         f(s.dead_starve_per_ha * PER_HA_TO_PER_AC),
         f(s.dead_background_per_ha * PER_HA_TO_PER_AC),
         f(s.dead_size_per_ha * PER_HA_TO_PER_AC),
+        f(s.tpa_all_per_ha * PER_HA_TO_PER_AC),
+        f(s.seedlings_per_ha * PER_HA_TO_PER_AC),
+        f(s.ba_all_m2_ha * M2_PER_HA_TO_FT2_PER_AC),
+        f(s.qmd_all_cm * CM_TO_IN),
     ]
     .join(",")
 }
@@ -400,6 +421,8 @@ mod tests {
     fn rows_match_column_counts() {
         let s = StandAnnual {
             year: 10,
+            stand_id: 1,
+            seed: 2,
             ba5_m2_ha: 20.0,
             qmd5_cm: 25.0,
             tpa5_per_ha: 300.0,
@@ -411,6 +434,10 @@ mod tests {
             dead_starve_per_ha: 1.0,
             dead_background_per_ha: 2.0,
             dead_size_per_ha: 0.5,
+            tpa_all_per_ha: 350.0,
+            seedlings_per_ha: 50.0,
+            ba_all_m2_ha: 21.0,
+            qmd_all_cm: 24.0,
         };
         assert_eq!(stand_row(&s).split(',').count(), STAND_COLUMNS.len());
         let t = TreeAnnual {

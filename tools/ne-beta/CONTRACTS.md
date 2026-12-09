@@ -185,3 +185,14 @@ Pure function. Adding an entity leaves other entities' draws unchanged. Tests: �
 | Date | Change | Approved by |
 |---|---|---|
 | 2026-12-08 | Initial wave-1 freeze (T01–T06) | pending PM review |
+
+## Changelog
+
+### 2026-12-09 — pre-wave-2 contract fixes (Opus must-change list, WAVE1_DECISIONS.md)
+- `LightResult.n_cells` replaced by `offsets: Vec<usize>` (per-tree start index; mixed hemlock and deciduous stands).
+- `Tree.lagged_light` is now `PerPass<Vec<f64>>` (kept per pass, not summed).
+- `Tree.npp_history_g_c` added, capped at `HISTORY_YEARS = 5` (placeholder).
+- Default block side 64 m (was 60 m). `FloorGrid::new` panics unless the side is an exact multiple of the cell size.
+- `StandAnnual`: `stand_id`, `seed`, `tpa_all_per_ha`, `seedlings_per_ha`, `ba_all_m2_ha`, `qmd_all_cm` added; `STAND_COLUMNS` now 18 columns.
+- Sawtimber threshold per species (`Species::saw_dbh_min_cm`: hardwoods 11.0 in, softwoods 9.0 in); the global `SAW_DBH_MIN_CM` is removed.
+- Not yet done (should-change list, deferred): `RngStream` additions `SeedlingSurvival`/`Handover`, cohort `born_year`, registry vocabulary validation in `params.rs`.

@@ -53,6 +53,15 @@ impl Species {
         matches!(self, Species::EasternHemlock | Species::WhitePine)
     }
 
+    /// Sawtimber DBH threshold, cm (FIA: hardwoods 11.0 in, softwoods 9.0 in).
+    pub fn saw_dbh_min_cm(self) -> f64 {
+        if self.is_conifer() {
+            22.86
+        } else {
+            27.94
+        }
+    }
+
     /// Crown cell shape as `(n_shell, n_slice)`.
     ///
     /// Hemlock is 1 × 4. All other species are 3 × 4. White pine uses the

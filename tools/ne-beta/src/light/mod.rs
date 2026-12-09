@@ -113,10 +113,15 @@ pub struct FloorGrid {
 
 impl FloorGrid {
     /// A zero-filled grid covering `side_m` with cells of `cell_m`.
-    /// Panics if the side is not a positive multiple of `cell_m` within rounding.
+    /// Panics unless the side is an exact multiple of `cell_m` (tolerance 1e-9 cells).
     pub fn new(side_m: f64, cell_m: f64) -> Self {
         assert!(side_m > 0.0 && cell_m > 0.0, "side and cell size must be > 0");
-        let n = (side_m / cell_m).round().max(1.0) as usize;
+        let ratio = side_m / cell_m;
+        assert!(
+            (ratio - ratio.round()).abs() < 1e-9 && ratio.round() >= 1.0,
+            "block side {side_m} m must be an exact multiple of cell size {cell_m} m"
+        );
+        let n = ratio.round() as usize;
         let zeros = vec![0.0; n * n];
         FloorGrid {
             cell_m,
@@ -157,10 +162,11 @@ impl FloorGrid {
 pub struct LightResult {
     /// Number of trees, in `stand.trees` order.
     pub n_trees: usize,
-    /// Cells per tree (`CrownCells::n_cells`) for every tree in this result.
-    /// Trees with fewer cells are not supported; models must use one shape.
-    pub n_cells: usize,
-    /// Absorbed FSE·m² per pass, tree-major. Index = `tree * n_cells + cell`.
+    /// Start index in `absorbed` for each tree, length `n_trees + 1`. Tree `t`
+    /// owns `offsets[t]..offsets[t + 1]`, one entry per crown cell, so trees with
+    /// different cell counts (hemlock 4, deciduous 12) can share a stand.
+    pub offsets: Vec<usize>,
+    /// Absorbed FSE·m² per pass. Index = `offsets[tree] + cell`.
     pub absorbed: PerPass<Vec<f64>>,
     /// Ground light per pass.
     pub floor: FloorGrid,
@@ -210,6 +216,17 @@ pub fn incident_per_pass(dirs: &[Direction]) -> PerPass<f64> {
     out
 }
 
+/// Start index of each tree's cells in the absorbed arrays, length `n + 1`.
+pub fn cell_offsets(trees: &[crate::state::Tree]) -> Vec<usize> {
+    let mut out = Vec::with_capacity(trees.len() + 1);
+    out.push(0);
+    for t in trees {
+        let last = *out.last().unwrap();
+        out.push(last + t.cells.n_cells());
+    }
+    out
+}
+
 /// Stub model: no crowns absorb light, so the floor receives all incident light.
 /// It exists to exercise the interface and the energy identity.
 #[derive(Clone, Copy, Debug, Default)]
@@ -229,11 +246,11 @@ impl LightModel for OpenSky {
             summer: incident.summer * floor.area_m2(),
             sky: incident.sky * floor.area_m2(),
         };
-        let n_cells = stand.trees.first().map_or(0, |t| t.cells.n_cells());
-        let len = stand.trees.len() * n_cells;
+        let offsets = cell_offsets(&stand.trees);
+        let len = *offsets.last().unwrap_or(&0);
         LightResult {
             n_trees: stand.trees.len(),
-            n_cells,
+            offsets,
             absorbed: PerPass {
                 spring: vec![0.0; len],
                 summer: vec![0.0; len],
@@ -266,6 +283,12 @@ mod tests {
         assert_eq!(res.incident.sky, 0.0);
         let r = res.energy_residual();
         assert!(r.spring.abs() < 1e-9 && r.summer.abs() < 1e-9 && r.sky.abs() < 1e-9);
+    }
+
+    #[test]
+    #[should_panic(expected = "exact multiple")]
+    fn floor_rejects_side_not_multiple_of_cell() {
+        let _ = FloorGrid::new(60.0, 0.7);
     }
 
     #[test]

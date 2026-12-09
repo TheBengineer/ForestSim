@@ -1,9 +1,14 @@
 //! R0: the reference ray tracer (T12), f64, implementing [`LightModel`].
 //!
 //! Method, per direction `d` (unit, from the ground toward the sun) and pass:
-//! - Each floor cell launches one ray from its centre `(x, y, 0)` along `d`. A ray
-//!   carries the direction's flux through its cell, `weight × cell_area`, so the
-//!   rays together carry `weight × block_area` (the incident light, per pass).
+//! - Rays are launched from a grid of spacing `cfg.ray_m` (registry `light_ray_m`,
+//!   default 0.25 m) at `(x, y, 0)` along `d`. The ray grid is independent of the
+//!   floor grid (`cfg.floor_cell_m`). Each ray carries the direction's flux over its
+//!   own footprint, `weight × ray_m²`, so the rays together carry `weight × block_area`.
+//!   A ray's reaching flux is added to the floor cell that contains its origin.
+//!   Both the block side and the floor cell must be whole multiples of `ray_m`.
+//! - Spring (leaf-off) pass: crowns of non-conifers are transparent, so their
+//!   extinction is set to 0 for that pass. Conifers keep their `k`.
 //! - Crowns are found with a [`Bvh`] over the base block. On a torus the ray's
 //!   horizontal path visits a set of tiles; for each tile `(M, N)` the crowns of
 //!   the images at `(M + j, N + k)·L`, `j, k ∈ {−1, 0, 1}`, are the only ones that
@@ -19,9 +24,9 @@
 //! - Floor: the flux that reaches the ground, divided by the cell area, is the floor
 //!   value of that cell.
 //!
-//! Units. `absorbed` and `entering` are mol PAR·m² (energy of the block, the same
-//! units as `transmitted` and `incident × area`), so the energy identity
-//! `Σ absorbed + transmitted = incident × area` holds without a further area factor.
+//! Units. `absorbed` and `entering` are absolute mol PAR per pass (per tree cell), the
+//! same units as `transmitted`. The energy identity `Σ absorbed + transmitted =
+//! incident × area` holds with `area` in m² and `incident` in mol PAR per m² of ground.
 //! `entering[cell]` is the flux at the start of each of the cell's segments, summed
 //! over segments, so `absorbed ≤ entering` in each cell.
 //!
@@ -46,6 +51,8 @@ struct CrownRec {
     k_per_m: Vec<f64>,
     /// Index of this tree's first cell in the flat per-cell arrays.
     first_cell: usize,
+    /// Conifers keep their extinction in the leaf-off (spring) pass; others do not.
+    conifer: bool,
 }
 
 /// One crown segment on a ray. `cell` is the flat index over all trees.
@@ -108,6 +115,7 @@ impl Scene {
                 n_slice,
                 k_per_m: tree.cells.k_per_m.clone(),
                 first_cell: offsets[t],
+                conifer: tree.species.is_conifer(),
             });
         }
         let bvh = Bvh::build(&boxes);
@@ -122,12 +130,14 @@ impl Scene {
     }
 
     /// Append the crown segments that the ray `o + t·d`, `0 ≤ t ≤ t_max`, crosses.
-    /// `hits` and `shifts` are scratch buffers.
+    /// With `leaf_off` (spring pass) non-conifer segments get extinction 0, so they
+    /// pass light and absorb none. `hits` and `shifts` are scratch buffers.
     fn collect(
         &self,
         o: [f64; 3],
         d: [f64; 3],
         t_max: f64,
+        leaf_off: bool,
         entries: &mut Vec<Entry>,
         hits: &mut Vec<usize>,
         shifts: &mut Vec<(i64, i64)>,
@@ -162,10 +172,11 @@ impl Scene {
                     let t0 = s.t0.max(0.0);
                     if s.t1 > t0 {
                         let local = s.cell(rec.n_slice);
+                        let k = if leaf_off && !rec.conifer { 0.0 } else { rec.k_per_m[local] };
                         entries.push(Entry {
                             t0,
                             t1: s.t1,
-                            k: rec.k_per_m[local],
+                            k,
                             cell: rec.first_cell + local,
                         });
                     }
@@ -326,13 +337,38 @@ fn pass_mut<T>(p: &mut PerPass<T>, pass: Pass) -> &mut T {
     }
 }
 
+/// Number of whole `unit`s in `total`. Panics unless `total` is a whole multiple of
+/// `unit` (tolerance 1e-9 units).
+fn whole_multiple(total: f64, unit_m: f64, what: &str) -> usize {
+    assert!(total > 0.0 && unit_m > 0.0, "{what}: sizes must be > 0");
+    let ratio = total / unit_m;
+    assert!(
+        (ratio - ratio.round()).abs() < 1e-9 && ratio.round() >= 1.0,
+        "{what}: {total} m must be a whole multiple of {unit_m} m"
+    );
+    ratio.round() as usize
+}
+
 impl LightModel for R0 {
     fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
         let incident = incident_per_pass(dirs);
-        let mut floor = FloorGrid::new(stand.site.block_side_m, cfg.floor_cell_m);
+        let side = stand.site.block_side_m;
+        let mut floor = FloorGrid::new(side, cfg.floor_cell_m);
         let n = floor.n;
         let cell = floor.cell_m;
         let cell_area = cell * cell;
+
+        // Ray grid, independent of the floor grid. Each ray carries `ray_m²` of ground
+        // footprint, and its reaching flux goes to the floor cell that holds its origin.
+        let ray = cfg.ray_m;
+        let n_ray = whole_multiple(side, ray, "block side against ray spacing");
+        whole_multiple(cell, ray, "floor cell against ray spacing");
+        let ray_area = ray * ray;
+        // Floor cell index along one axis, for each ray column or row.
+        let floor_of_ray: Vec<usize> = (0..n_ray)
+            .map(|i| (((i as f64 + 0.5) * ray / cell).floor() as usize).min(n - 1))
+            .collect();
+
         let offsets = cell_offsets(&stand.trees);
         let len = *offsets.last().unwrap_or(&0);
         let scene = Scene::build(stand, cfg.torus);
@@ -352,25 +388,27 @@ impl LightModel for R0 {
                 continue;
             }
             let d = unit(dir.dir);
-            let flux0 = dir.weight * cell_area;
+            let flux0 = dir.weight * ray_area;
             // Crowns are below `top_m`, so a ray needs only that path length.
             let t_max = if scene.crowns.is_empty() || d[2] <= 1e-12 {
                 0.0
             } else {
                 scene.top_m / d[2]
             };
+            // Spring is leaf-off: non-conifer crowns are transparent (SPEC §2.1).
+            let leaf_off = dir.pass == Pass::Spring;
             let values = pass_mut(&mut floor.values, dir.pass);
             let abs_pass = pass_mut(&mut absorbed, dir.pass);
             let ent_pass = pass_mut(&mut entering, dir.pass);
-            for iy in 0..n {
-                for ix in 0..n {
-                    let o = [(ix as f64 + 0.5) * cell, (iy as f64 + 0.5) * cell, 0.0];
+            for (iy, &fy) in floor_of_ray.iter().enumerate() {
+                for (ix, &fx) in floor_of_ray.iter().enumerate() {
+                    let o = [(ix as f64 + 0.5) * ray, (iy as f64 + 0.5) * ray, 0.0];
                     entries.clear();
                     if t_max > 0.0 {
-                        scene.collect(o, d, t_max, &mut entries, &mut hits, &mut shifts);
+                        scene.collect(o, d, t_max, leaf_off, &mut entries, &mut hits, &mut shifts);
                     }
                     let reach = mix_ray(&mut entries, flux0, abs_pass, ent_pass);
-                    values[iy * n + ix] += reach / cell_area;
+                    values[fy * n + fx] += reach / cell_area;
                 }
             }
         }
@@ -395,6 +433,7 @@ impl LightModel for R0 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::light::RAY_M_DEFAULT;
     use crate::species::Species;
     use crate::state::{CrownCells, Site, Tree};
 
@@ -436,8 +475,15 @@ mod tests {
         stand
     }
 
+    /// Registry ray spacing (0.25 m), or the floor cell when that is finer, so the ray
+    /// grid divides the floor cell in every test.
     fn cfg(cell_m: f64, torus: bool) -> LightConfig {
-        LightConfig::with_defaults(cell_m, torus)
+        let ray = if cell_m >= RAY_M_DEFAULT { RAY_M_DEFAULT } else { cell_m };
+        LightConfig { ray_m: ray, ..LightConfig::with_defaults(cell_m, torus) }
+    }
+
+    fn cfg_ray(cell_m: f64, ray_m: f64) -> LightConfig {
+        LightConfig { ray_m, ..LightConfig::with_defaults(cell_m, true) }
     }
 
     fn overhead(weight: f64, pass: Pass) -> Vec<Direction> {
@@ -614,5 +660,119 @@ mod tests {
             let fb: f64 = b.floor.values.get(pass).iter().sum();
             assert!((fa - fb).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn deciduous_only_spring_floor_equals_incident() {
+        // Leaf-off: maple and beech crowns are transparent in spring, so the floor
+        // receives all spring light, the identity still closes, and nothing is absorbed.
+        let stand = stand_with(
+            16.0,
+            vec![
+                tree(1, Species::SugarMaple, 4.0, 4.0, 2.0, 10.0, 2.5, 0.5),
+                tree(2, Species::AmericanBeech, 10.0, 9.0, 3.0, 11.0, 3.0, 0.6),
+                tree(3, Species::YellowBirch, 6.5, 12.0, 1.0, 9.0, 2.0, 0.4),
+            ],
+        );
+        let dirs = [
+            Direction { dir: sun(30.0, 10.0), weight: 0.4, pass: Pass::Spring },
+            Direction { dir: sun(45.0, 200.0), weight: 0.3, pass: Pass::Spring },
+            Direction { dir: sun(60.0, 100.0), weight: 1.1, pass: Pass::Summer },
+        ];
+        let res = R0.compute(&stand, &dirs, &cfg(0.5, true));
+        for v in res.floor.values.spring.iter() {
+            assert!((v - 0.7).abs() < 1e-9, "spring floor {v} vs incident 0.7");
+        }
+        assert!((res.transmitted.spring - 0.7 * res.floor.area_m2()).abs() < 1e-9);
+        assert!(res.absorbed.spring.iter().all(|&a| a == 0.0), "deciduous crowns absorbed in spring");
+        // Transparent crowns still see light cross their cells (entering), absorb none.
+        assert!(res.entering.spring.iter().sum::<f64>() > 0.0);
+        let r = res.energy_residual();
+        assert!(r.spring.abs() < 1e-9 && r.summer.abs() < 1e-9 && r.sky.abs() < 1e-9);
+        assert_eq!(res.check_cells(), Ok(()));
+        // Leaf-on, the same crowns do shade the floor.
+        let summer_floor = res.transmitted.summer;
+        assert!(summer_floor < 1.1 * res.floor.area_m2() - 1e-6, "summer floor {summer_floor}");
+    }
+
+    #[test]
+    fn conifer_keeps_its_extinction_in_spring() {
+        // Hemlock is evergreen: its spring crown still shades the floor and absorbs.
+        let stand = stand_with(16.0, vec![tree(1, Species::EasternHemlock, 8.0, 8.0, 1.0, 12.0, 2.5, 0.5)]);
+        let dirs = [Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Spring }];
+        let res = R0.compute(&stand, &dirs, &cfg(0.5, true));
+        let absorbed: f64 = res.absorbed.spring.iter().sum();
+        assert!(absorbed > 0.0, "conifer absorbed nothing in spring");
+        assert!(res.floor.values.spring.iter().any(|&v| v < 1.0 - 1e-6));
+        assert!(res.energy_residual().spring.abs() < 1e-9);
+        assert_eq!(res.check_cells(), Ok(()));
+    }
+
+    #[test]
+    fn spring_leaf_off_changes_only_the_spring_pass() {
+        // The same crowns, with the same summer and sky directions, must give the same
+        // summer and sky floor whether or not a spring direction is present.
+        let stand = mixed_stand(16.0);
+        let leaf_on = [
+            Direction { dir: sun(40.0, 90.0), weight: 0.9, pass: Pass::Summer },
+            Direction { dir: [0.0, 0.0, 1.0], weight: 0.5, pass: Pass::Sky },
+        ];
+        let mut with_spring = leaf_on.to_vec();
+        with_spring.push(Direction { dir: sun(25.0, 30.0), weight: 0.6, pass: Pass::Spring });
+        let c = cfg(0.5, true);
+        let a = R0.compute(&stand, &leaf_on, &c);
+        let b = R0.compute(&stand, &with_spring, &c);
+        for (x, y) in a.floor.values.summer.iter().zip(b.floor.values.summer.iter()) {
+            assert!((x - y).abs() < 1e-12);
+        }
+        for (x, y) in a.floor.values.sky.iter().zip(b.floor.values.sky.iter()) {
+            assert!((x - y).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn ray_spacing_is_independent_of_the_floor_cell() {
+        // The rays depend on ray_m only, so the crown absorption is identical whether
+        // the floor is 1 m or 0.5 m. Only the floor grid changes.
+        let stand = mixed_stand(16.0);
+        let dirs = mixed_dirs();
+        let coarse = R0.compute(&stand, &dirs, &cfg_ray(1.0, 0.25));
+        let fine = R0.compute(&stand, &dirs, &cfg_ray(0.5, 0.25));
+        assert_eq!(coarse.floor.n, 16);
+        assert_eq!(fine.floor.n, 32);
+        for pass in Pass::ALL {
+            for (x, y) in coarse.absorbed.get(pass).iter().zip(fine.absorbed.get(pass).iter()) {
+                assert!((x - y).abs() < 1e-12, "{pass:?}: {x} vs {y}");
+            }
+            let tc = coarse.transmitted.get(pass);
+            let tf = fine.transmitted.get(pass);
+            assert!((tc - tf).abs() < 1e-9, "{pass:?} transmitted {tc} vs {tf}");
+        }
+        // The ray spacing does set the answer: a coarser ray grid gives a different absorption.
+        let rough = R0.compute(&stand, &dirs, &cfg_ray(1.0, 0.5));
+        let s_fine: f64 = fine.absorbed.summer.iter().sum();
+        let s_rough: f64 = rough.absorbed.summer.iter().sum();
+        assert!((s_fine - s_rough).abs() > 1e-9 * s_fine, "ray spacing had no effect");
+    }
+
+    #[test]
+    fn energy_identity_closes_per_pass_with_ray_spacing_apart_from_floor() {
+        let stand = mixed_stand(16.0);
+        for (cell, ray) in [(1.0, 0.25), (0.5, 0.5), (1.0, 0.5)] {
+            let res = R0.compute(&stand, &mixed_dirs(), &cfg_ray(cell, ray));
+            let r = res.energy_residual();
+            assert!(r.spring.abs() < 1e-9, "cell {cell} ray {ray}: spring {}", r.spring);
+            assert!(r.summer.abs() < 1e-9, "cell {cell} ray {ray}: summer {}", r.summer);
+            assert!(r.sky.abs() < 1e-9, "cell {cell} ray {ray}: sky {}", r.sky);
+            assert_eq!(res.check_cells(), Ok(()));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "floor cell against ray spacing")]
+    fn floor_cell_must_be_a_whole_number_of_rays() {
+        // A 0.25 m floor cell cannot hold whole 0.5 m rays.
+        let stand = stand_with(16.0, Vec::new());
+        let _ = R0.compute(&stand, &overhead(1.0, Pass::Sky), &cfg_ray(0.25, 0.5));
     }
 }

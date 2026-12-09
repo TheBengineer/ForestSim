@@ -937,12 +937,16 @@ pub fn manifest(params: &Params, registry_version: u64, s: &Settings, stand_desc
         resolution_m: LIGHT_CELL_M,
         tiling: "torus-1x1".to_string(),
         sun_config: format!(
-            "model={};months=5-9;strata_per_hour=3;spring=2;leaf_on_doy={};par_scale={}",
+            "model={};months=5-9;strata_per_hour=3;spring=2;leaf_on_doy={};par_scale={};min_alt_deg={}",
             s.options.light.name(),
             s.dir.leaf_on_doy,
-            s.par_scale
+            s.par_scale,
+            s.dir.sun_min_alt_deg
         ),
-        sky_config: format!("n={SKY_DIRECTIONS};rotation=annual"),
+        sky_config: format!(
+            "n={SKY_DIRECTIONS};rotation=annual;min_z={}",
+            s.dir.sky_min_z
+        ),
         seed: s.options.seed,
         threads: s.options.threads as u32,
     }

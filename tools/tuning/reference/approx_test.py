@@ -30,8 +30,21 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, ".."))
 from scenes import SCENES, floor_points, cell_layout  # noqa: E402
 from trace import Scene, sky_directions, sun_directions, trace_direction  # noqa: E402
+import registry  # noqa: E402  (tools/tuning/registry.py)
+
+
+def registry_value(name):
+    """Numeric value of a registry row. The registry is the only place these constants live."""
+    rows = {r["name"]: r for r in registry.load_registry(registry.DEFAULT_REGISTRY)}
+    return rows[name]["value_num"]
+
+
+# Production direction floors (registry rows; the Rust side mirrors them in light::directions).
+SUN_MIN_ALT_DEG = registry_value("sun_min_alt_deg")
+SKY_MIN_Z = registry_value("sky_min_z")
 
 RAYCOUNT_MATRICES = "/home/ben/projects/ForestSim/tools/tuning/out/raycount/matrices.npz"
 RAYCOUNT_SCRIPT = os.path.join(HERE, "..", "experiments", "raycount.py")

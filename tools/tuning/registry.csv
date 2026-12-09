@@ -36,5 +36,7 @@ crown_cells_slice,count,6,config,4,4,4,linear,all,SPEC s12 item 2,n/a,config,Hei
 floor_grid_m,m,6,config,1.0,1.0,1.0,linear,all,SPEC s9 and s12 item 9,n/a,config,Floor grid resolution; 0.5 m test pending
 torus,flag 1 is on,6,config,1,1,1,linear,all,SPEC s12 item 9,n/a,config,Modular coordinates for tracing
 tiling,count per side,6,config,3,3,3,linear,all,SPEC s9,n/a,config,3x3 tiling
-light_ray_m,m,5,numerical,0.25,0.25,0.25,linear,all,WAVE3 Q12 and Q22 (PLAN_V4 category 5),n/a,config,Ray spacing for every light engine (LightConfig ray_m); recorded in the manifest resolution
-voxel_m,m,5,numerical,0.5,0.5,0.5,linear,all,WAVE3 Q19 and Q22 (PLAN_V4 category 5),n/a,config,C1 voxel edge (LightConfig voxel_m); must divide the block side; recorded in the manifest resolution
+light_ray_m,m,5,config,0.25,0.25,0.25,linear,all,WAVE3 Q12 and Q22 (PLAN_V4 category 5),n/a,config,Ray spacing for every light engine (LightConfig ray_m); recorded in the manifest resolution
+voxel_m,m,5,config,0.5,0.5,0.5,linear,all,WAVE3 Q19 and Q22 (PLAN_V4 category 5),n/a,config,C1 voxel edge (LightConfig voxel_m); must divide the block side; recorded in the manifest resolution
+sun_min_alt_deg,deg,2,config,2,0,90,linear,all,SPEC s2.2 production floor (wave5 directions),n/a,config,Summer sun below this altitude is clipped out of each stratum; mirrors directions::SUN_MIN_ALT_DEG
+sky_min_z,dimensionless (sin of altitude),2,config,0.05,0,1,linear,all,SPEC s2.3 production floor (wave5 directions),n/a,config,Sky points with z below this are dropped without renormalising; mirrors directions::SKY_MIN_Z

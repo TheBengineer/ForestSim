@@ -6,11 +6,14 @@
 //!   spring pass is the whole leaf-off light, so it has no `1 − f_d` factor).
 //! - **Summer (leaf-on, May to September):** a stratified sample of the sun path.
 //!   Strata are month × 20-minute bins of the daylight arc (about three per hour),
-//!   with one jittered sample per stratum. Each month's weight is the exact integral
-//!   over its days, so months count by their length.
+//!   clipped to the part above the sun floor ([`SUN_MIN_ALT_DEG`], 2°). Each stratum
+//!   gets one jittered sample inside its clipped range. Each month's weight is the
+//!   exact integral over its days above the floor, so months count by their length.
 //! - **Sky (overcast):** 46 Fibonacci directions on the upper hemisphere, weighted
 //!   by the standard overcast sky (SOC), and rotated by a random azimuth each year.
-//!   The sky is leaf-on light: it carries `f_d` of the leaf-on global light.
+//!   Points with `z < ` [`SKY_MIN_Z`] (0.05) are dropped, and the rest keep their
+//!   weights (no renormalisation). The sky is leaf-on light: it carries `f_d` of the
+//!   leaf-on global light.
 //!
 //! Units: a [`Direction`] weight is mol PAR per m² of ground, summed over the pass
 //! period (Q32). The scale `scale` converts `∫ sin α dt` (hours) to mol PAR, once,
@@ -45,6 +48,13 @@ pub const SPRING_DOY: u32 = 80;
 /// season starts with the summer months, so the spring period cannot run past it.
 pub const LEAF_ON_DOY: u32 = 121;
 
+/// Production sun floor, degrees: summer directions below this altitude are not
+/// sampled. Mirrors the registry row `sun_min_alt_deg`.
+pub const SUN_MIN_ALT_DEG: f64 = 2.0;
+/// Production sky floor: sky points with `z = sin α` below this are dropped. Mirrors
+/// the registry row `sky_min_z`.
+pub const SKY_MIN_Z: f64 = 0.05;
+
 /// Days in each month in a non-leap year.
 const DAYS_IN_MONTH: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 /// Cumulative days before each month in a non-leap year.
@@ -64,6 +74,12 @@ pub struct DirConfig {
     /// Leaf-out day of year. The spring pass runs from [`SPRING_DOY`] up to this
     /// day (exclusive). Must lie in `(SPRING_DOY, LEAF_ON_DOY]`.
     pub leaf_on_doy: u32,
+    /// Sun floor, degrees of altitude. Summer sun below it is clipped out.
+    /// Default [`SUN_MIN_ALT_DEG`] (registry `sun_min_alt_deg`).
+    pub sun_min_alt_deg: f64,
+    /// Sky floor: sky points with `z = sin α` below it are dropped. Default
+    /// [`SKY_MIN_Z`] (registry `sky_min_z`).
+    pub sky_min_z: f64,
 }
 
 impl DirConfig {
@@ -81,6 +97,8 @@ impl DirConfig {
             scale,
             diffuse_share,
             leaf_on_doy: LEAF_ON_DOY,
+            sun_min_alt_deg: SUN_MIN_ALT_DEG,
+            sky_min_z: SKY_MIN_Z,
         }
     }
 
@@ -157,9 +175,49 @@ fn summer_days() -> impl Iterator<Item = u32> {
     SUMMER_MONTHS.iter().flat_map(|&m| month_days(m))
 }
 
-/// `∫ sin α dt` (hours) over the leaf-on season, summed over the summer days.
+/// Half-width (radians of hour angle) of the part of a day with the sun at or above
+/// the sun floor, clipped to the daylight arc. `None` if the sun never reaches the
+/// floor on that declination. Altitude falls as `|H|` grows, so the set is `|H| ≤ L`.
+fn floor_half_angle(cfg: &DirConfig, dec: f64) -> Option<f64> {
+    let lat = cfg.latitude_deg.to_radians();
+    let min_alt = cfg.sun_min_alt_deg.to_radians();
+    // sin α = sin φ sin δ + cos φ cos δ cos H ≥ sin(min_alt)  ⇔  cos H ≥ c.
+    let c = (min_alt.sin() - lat.sin() * dec.sin()) / (lat.cos() * dec.cos());
+    if c >= 1.0 {
+        return None;
+    }
+    Some(c.max(-1.0).acos().min(half_day_angle(lat, dec)))
+}
+
+/// `∫ sin α dt` (hours) over the part of day `doy` with the sun at or above the floor.
+fn daily_above_floor(cfg: &DirConfig, doy: u32) -> f64 {
+    let lat = cfg.latitude_deg.to_radians();
+    let dec = declination(doy);
+    floor_half_angle(cfg, dec).map_or(0.0, |l| sin_alt_hours(lat, dec, -l, l))
+}
+
+/// Sum of [`daily_above_floor`] over the days in `days`.
+fn above_floor_over(cfg: &DirConfig, days: Range<u32>) -> f64 {
+    days.map(|d| daily_above_floor(cfg, d)).sum()
+}
+
+/// `∫ sin α dt` (hours) over the leaf-on season above the sun floor.
 fn summer_season_integral(cfg: &DirConfig) -> f64 {
-    summer_days().map(|d| daily_integral(cfg.latitude_deg, d)).sum()
+    summer_days().map(|d| daily_above_floor(cfg, d)).sum()
+}
+
+/// Sky mass before the floor: `f_d · scale · Σ_summer-days ∫ sin α dt`, the total
+/// that the 46-point SOC quadrature is scaled to. The floor is applied to points, not
+/// to this mass.
+fn sky_mass(cfg: &DirConfig) -> f64 {
+    let leaf_on: f64 = summer_days().map(|d| daily_integral(cfg.latitude_deg, d)).sum();
+    cfg.diffuse_share * cfg.scale * leaf_on
+}
+
+/// Fraction of the SOC weight `z(1 + 2z)` on `z ∈ [z_min, 1]`, continuous form.
+/// `∫₀¹ z(1 + 2z) dz = 7/6`, and the antiderivative is `z²/2 + 2z³/3`.
+fn soc_tail_fraction(z_min: f64) -> f64 {
+    1.0 - (3.0 * z_min * z_min + 4.0 * z_min.powi(3)) / 7.0
 }
 
 /// Share of the leaf-on daylight hours that fall in the spring pass period. Used to
@@ -176,15 +234,17 @@ pub fn spring_daylight_share(cfg: &DirConfig) -> f64 {
 
 /// Analytic season totals per pass, mol PAR per m² of ground over each pass period:
 /// spring `scale · Σ_spring-days ∫ sin α dt` (no diffuse factor, Q30),
-/// summer `(1 − f_d) · scale · Σ_summer-days ∫ sin α dt`,
-/// sky `f_d · scale · Σ_summer-days ∫ sin α dt`.
+/// summer `(1 − f_d) · scale · Σ_summer-days ∫ sin α dt` above the sun floor,
+/// sky `f_d · scale · Σ_summer-days ∫ sin α dt` times the SOC share on `z ≥ sky_min_z`.
+/// The floors remove light, so summer plus sky is the leaf-on global light less the
+/// excluded share (about 0.2%).
 pub fn analytic_totals(cfg: &DirConfig) -> PerPass<f64> {
     let direct = 1.0 - cfg.diffuse_share;
     let leaf_on = summer_season_integral(cfg);
     PerPass {
         spring: cfg.scale * integral_over(cfg, spring_days(cfg)),
         summer: direct * cfg.scale * leaf_on,
-        sky: cfg.diffuse_share * cfg.scale * leaf_on,
+        sky: sky_mass(cfg) * soc_tail_fraction(cfg.sky_min_z),
     }
 }
 
@@ -209,51 +269,92 @@ pub fn spring_pass(cfg: &DirConfig) -> Vec<Direction> {
         .collect()
 }
 
-/// Summer leaf-on pass: one jittered sample per month × 20-minute stratum.
+/// One summer stratum: a hour-angle range `[lo, hi]` (radians) after clipping to the
+/// sun floor, and its id for the jitter stream.
+#[derive(Clone, Copy, Debug)]
+struct Stratum {
+    lo: f64,
+    hi: f64,
+    id: u64,
+}
+
+/// Strata of one month, and the number of stratum ids the month uses.
 ///
-/// A month's total is `(1 − f_d) · scale · Σ_days ∫ sin α dt` over its days, so
-/// months are weighted by their length and by their daylight. Within the month the
-/// total is split across strata in proportion to each stratum's share of the
-/// mid-month daylight arc. The jitter is drawn from the sun-jitter stream keyed by
-/// `(seed, year, stratum)`. Weights do not depend on the seed.
+/// The bins are 20-minute bins of the full mid-month daylight arc. Each bin is clipped
+/// to the part above the sun floor. A bin with nothing left is dropped. Ids run from
+/// `first_id` over every bin, dropped or not, so a dropped bin does not shift the
+/// jitter of the bins after it.
+fn month_strata(cfg: &DirConfig, month: u32, first_id: u64) -> (Vec<Stratum>, u64) {
+    let dec = declination(mid_month_doy(month));
+    let h0 = half_day_angle(cfg.latitude_deg.to_radians(), dec);
+    let hours = 2.0 * h0 * 12.0 / PI;
+    let n = (hours * SUMMER_STRATA_PER_HOUR as f64).ceil().max(1.0) as usize;
+    let width = 2.0 * h0 / n as f64;
+    let mut out = Vec::new();
+    if let Some(lim) = floor_half_angle(cfg, dec) {
+        for k in 0..n {
+            let raw_lo = -h0 + k as f64 * width;
+            let lo = raw_lo.max(-lim);
+            let hi = (raw_lo + width).min(lim);
+            if hi > lo {
+                out.push(Stratum {
+                    lo,
+                    hi,
+                    id: first_id + k as u64,
+                });
+            }
+        }
+    }
+    (out, n as u64)
+}
+
+/// Summer leaf-on pass: one jittered sample per month × 20-minute stratum, clipped to
+/// the sun floor ([`SUN_MIN_ALT_DEG`]).
+///
+/// A month's total is `(1 − f_d) · scale · Σ_days ∫ sin α dt` over its days, counting
+/// only the part of each day above the floor. Within the month the total is split
+/// across strata in proportion to each stratum's share of the mid-month daylight arc
+/// above the floor. Weights are exact and do not depend on the seed. The jitter is
+/// drawn from the sun-jitter stream keyed by `(seed, year, stratum)`.
 pub fn summer_pass(cfg: &DirConfig, seed: u64, year: i32) -> Vec<Direction> {
     let lat = cfg.latitude_deg.to_radians();
     let direct = 1.0 - cfg.diffuse_share;
     let mut out = Vec::new();
-    let mut stratum: u64 = 0;
+    let mut first_id = 0u64;
     for &month in &SUMMER_MONTHS {
         let dec = declination(mid_month_doy(month));
-        let h0 = half_day_angle(lat, dec);
-        let hours = 2.0 * h0 * 12.0 / PI;
-        let n = (hours * SUMMER_STRATA_PER_HOUR as f64).ceil().max(1.0) as usize;
-        let width = 2.0 * h0 / n as f64;
-        let month_total = direct * cfg.scale * integral_over(cfg, month_days(month));
-        let mid_day = sin_alt_hours(lat, dec, -h0, h0);
-        for k in 0..n {
-            let lo = -h0 + k as f64 * width;
-            let hi = lo + width;
-            let u = u01(seed, Stream::SunJitter, year, stratum, 0);
-            let h = lo + u * (hi - lo);
-            let share = sin_alt_hours(lat, dec, lo, hi) / mid_day;
+        let (strata, bins) = month_strata(cfg, month, first_id);
+        first_id += bins;
+        let month_total = direct * cfg.scale * above_floor_over(cfg, month_days(month));
+        let mid_day = floor_half_angle(cfg, dec).map_or(0.0, |l| sin_alt_hours(lat, dec, -l, l));
+        assert!(
+            month_total == 0.0 || mid_day > 0.0,
+            "month {month}: sun never reaches the floor on mid-month, but the month has light"
+        );
+        for s in strata {
+            let u = u01(seed, Stream::SunJitter, year, s.id, 0);
+            let h = s.lo + u * (s.hi - s.lo);
+            let share = sin_alt_hours(lat, dec, s.lo, s.hi) / mid_day;
             out.push(Direction {
                 dir: sun_vector(lat, dec, h),
                 weight: month_total * share,
                 pass: Pass::Summer,
             });
-            stratum += 1;
         }
     }
     out
 }
 
-/// Sky (overcast) pass: 46 Fibonacci directions on the upper hemisphere.
+/// Sky (overcast) pass: 46 Fibonacci directions on the upper hemisphere, less the
+/// points with `z < sky_min_z`.
 ///
 /// Points are equal-area in `z = sin α` (`z_i = (i + ½)/N`), azimuths follow the
 /// golden angle, and the whole set is rotated by a random azimuth drawn from the
 /// sky-rotation stream for `(seed, year)`. The SOC weight of a point is
-/// `∝ L(θ) cos θ = z (1 + 2z)`, normalised so the weights sum to `f_d · scale · I`.
+/// `∝ L(θ) cos θ = z (1 + 2z)`, normalised by the full 46-point sum, so the weights
+/// sum to `f_d · scale · I` times the kept share. Dropped points are not renormalised.
 pub fn sky_pass(cfg: &DirConfig, seed: u64, year: i32) -> Vec<Direction> {
-    let total = analytic_totals(cfg).sky;
+    let total = sky_mass(cfg);
     let rotation = 2.0 * PI * u01(seed, Stream::SkyRotation, year, 0, 0);
     let golden = PI * (3.0 - 5.0f64.sqrt());
     let n = SKY_DIRECTIONS;
@@ -265,15 +366,18 @@ pub fn sky_pass(cfg: &DirConfig, seed: u64, year: i32) -> Vec<Direction> {
         .collect();
     let raw_sum: f64 = raw.iter().sum();
     (0..n)
-        .map(|i| {
+        .filter_map(|i| {
             let z = (i as f64 + 0.5) / n as f64;
+            if z < cfg.sky_min_z {
+                return None;
+            }
             let r = (1.0 - z * z).sqrt();
             let psi = i as f64 * golden + rotation;
-            Direction {
+            Some(Direction {
                 dir: [r * psi.cos(), r * psi.sin(), z],
                 weight: total * raw[i] / raw_sum,
                 pass: Pass::Sky,
-            }
+            })
         })
         .collect()
 }
@@ -322,6 +426,64 @@ mod tests {
                 (exact - num).abs() / num < 1e-7,
                 "doy {doy}: closed {exact} vs numeric {num}"
             );
+        }
+    }
+
+    #[test]
+    fn above_floor_day_integral_matches_numeric() {
+        // Midpoint rule over the hour angle, keeping only samples at or above the
+        // floor. The step discontinuity at the floor limits the rule to about 1e-5.
+        let c = cfg();
+        let floor = SUN_MIN_ALT_DEG.to_radians().sin();
+        for &doy in &[135u32, 196, 258] {
+            let lat = 44f64.to_radians();
+            let dec = declination(doy);
+            let n = 400_000;
+            let dh = 2.0 * PI / n as f64;
+            let mut s = 0.0;
+            for i in 0..n {
+                let h = -PI + (i as f64 + 0.5) * dh;
+                let alt_sin = sun_vector(lat, dec, h)[2];
+                if alt_sin >= floor {
+                    s += alt_sin * dh;
+                }
+            }
+            let num = s * 12.0 / PI;
+            let exact = daily_above_floor(&c, doy);
+            assert!((exact - num).abs() / num < 1e-5, "doy {doy}: {exact} vs {num}");
+            assert!(exact < daily_integral(44.0, doy));
+        }
+    }
+
+    #[test]
+    fn no_direction_below_either_floor() {
+        let c = cfg();
+        let sun_floor = SUN_MIN_ALT_DEG.to_radians().sin();
+        for year in 1..=3 {
+            for d in summer_pass(&c, 77, year) {
+                assert!(d.dir[2] >= sun_floor - 1e-12, "sun altitude below floor: {}", d.dir[2]);
+            }
+            for d in sky_pass(&c, 77, year) {
+                assert!(d.dir[2] >= SKY_MIN_Z, "sky z below floor: {}", d.dir[2]);
+            }
+        }
+        // Spring sun is at solar noon, far above either floor.
+        assert!(spring_pass(&c).iter().all(|d| d.dir[2] > sun_floor));
+    }
+
+    #[test]
+    fn strata_drop_only_when_nothing_is_left() {
+        // Every surviving stratum has a non-empty clipped range inside the floor.
+        let c = cfg();
+        let mut first_id = 0;
+        for &m in &SUMMER_MONTHS {
+            let (strata, bins) = month_strata(&c, m, first_id);
+            first_id += bins;
+            assert!(bins >= strata.len() as u64);
+            assert!(!strata.is_empty(), "month {m} lost all strata");
+            for s in &strata {
+                assert!(s.hi > s.lo);
+            }
         }
     }
 
@@ -386,9 +548,10 @@ mod tests {
     fn summer_weights_equal_the_sum_of_daily_totals() {
         let c = cfg();
         let dirs = summer_pass(&c, 2026, 10);
-        // Sum of daily totals over every leaf-on day, with the diffuse share removed.
+        // Sum of daily totals over every leaf-on day above the sun floor, with the
+        // diffuse share removed.
         let daily: f64 = summer_days()
-            .map(|d| (1.0 - c.diffuse_share) * c.scale * daily_integral(44.0, d))
+            .map(|d| (1.0 - c.diffuse_share) * c.scale * daily_above_floor(&c, d))
             .sum();
         assert!((sum_weights(&dirs) - daily).abs() / daily < 1e-12);
         assert!(dirs.len() >= 180 && dirs.len() <= 240, "count {}", dirs.len());
@@ -412,19 +575,18 @@ mod tests {
 
     #[test]
     fn months_are_weighted_by_their_days() {
-        // Each month's strata sum to its exact days-based total. A 30-day month and
-        // a 31-day month at similar daylight must not weigh the same.
+        // Each month's strata sum to its exact days-based total above the floor. A
+        // 30-day month and a 31-day month at similar daylight must not weigh the same.
         let c = cfg();
         let dirs = summer_pass(&c, 1, 1);
         let mut idx = 0;
+        let mut first_id = 0;
         for &m in &SUMMER_MONTHS {
-            let hours = {
-                let dec = declination(mid_month_doy(m));
-                2.0 * half_day_angle(44f64.to_radians(), dec) * 12.0 / PI
-            };
-            let n = (hours * SUMMER_STRATA_PER_HOUR as f64).ceil().max(1.0) as usize;
+            let (strata, bins) = month_strata(&c, m, first_id);
+            first_id += bins;
+            let n = strata.len();
             let got: f64 = dirs[idx..idx + n].iter().map(|d| d.weight).sum();
-            let want = (1.0 - c.diffuse_share) * c.scale * integral_over(&c, month_days(m));
+            let want = (1.0 - c.diffuse_share) * c.scale * above_floor_over(&c, month_days(m));
             assert!((got - want).abs() / want < 1e-12, "month {m}: {got} vs {want}");
             idx += n;
         }
@@ -453,20 +615,34 @@ mod tests {
     }
 
     #[test]
-    fn sky_weights_sum_to_diffuse_share_and_match_soc_quadrature() {
+    fn sky_weights_match_the_analytic_integral_above_the_floor() {
         let c = cfg();
         let dirs = sky_pass(&c, 11, 4);
-        assert_eq!(dirs.len(), SKY_DIRECTIONS);
+        // Points with z = 0.0109 and 0.0326 are dropped; the rest are kept.
+        assert_eq!(dirs.len(), SKY_DIRECTIONS - 2);
         let totals = analytic_totals(&c);
-        assert!((sum_weights(&dirs) - totals.sky).abs() / totals.sky < 1e-12);
-        // Diffuse is applied once: summer plus sky equals the leaf-on global total.
+        // Discrete kept sum against the continuous SOC integral above z = 0.05, 0.1%.
+        assert!((sum_weights(&dirs) - totals.sky).abs() / totals.sky < 1e-3);
+        // Diffuse is applied once: summer plus sky is the leaf-on global light less
+        // the share the two floors exclude (about 0.2%, never more).
         let global = c.scale * summer_days().map(|d| daily_integral(44.0, d)).sum::<f64>();
-        assert!((totals.summer + totals.sky - global).abs() / global < 1e-12);
+        let kept = totals.summer + totals.sky;
+        assert!(kept <= global && kept >= 0.995 * global, "kept {kept} vs global {global}");
         for d in &dirs {
-            assert!(d.dir[2] > 0.0 && d.weight > 0.0);
+            assert!(d.dir[2] >= SKY_MIN_Z && d.weight > 0.0);
             assert!((norm(d.dir) - 1.0).abs() < 1e-12);
             assert_eq!(d.pass, Pass::Sky);
         }
+        // Not renormalised: the first kept point (i = 2) keeps its full 46-point weight.
+        let raw: Vec<f64> = (0..SKY_DIRECTIONS)
+            .map(|i| {
+                let z = (i as f64 + 0.5) / SKY_DIRECTIONS as f64;
+                z * (1.0 + 2.0 * z)
+            })
+            .collect();
+        let raw_sum: f64 = raw.iter().sum();
+        let want_first = sky_mass(&c) * raw[2] / raw_sum;
+        assert!((dirs[0].weight - want_first).abs() <= 1e-12 * want_first);
         // The SOC integrand z(1 + 2z) on equal-area points integrates to 7/6.
         let raw_sum: f64 = (0..SKY_DIRECTIONS)
             .map(|i| {

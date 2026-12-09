@@ -205,7 +205,7 @@ impl Ellipsoid {
         let b = 2.0 * ((p[0] * d[0] + p[1] * d[1]) / h2 + p[2] * d[2] / v2);
         let c = (p[0] * p[0] + p[1] * p[1]) / h2 + p[2] * p[2] / v2 - 1.0;
         // a > 0 for a unit direction, so the solution set is one interval.
-        match le_zero(a, b, c).first() {
+        match le_zero_pieces(a, b, c).as_slice().first() {
             Some(&(t0, t1)) if t0.is_finite() && t1.is_finite() => Some((t0, t1)),
             _ => None,
         }
@@ -278,7 +278,7 @@ impl Cone {
         // of any survivors (a guard against rounding at a tangent).
         let mut lo = f64::INFINITY;
         let mut hi = f64::NEG_INFINITY;
-        for piece in le_zero(a, b, c) {
+        for &piece in le_zero_pieces(a, b, c).as_slice() {
             if let Some((t0, t1)) = clip(piece, slab) {
                 lo = lo.min(t0);
                 hi = hi.max(t1);
@@ -368,68 +368,113 @@ pub fn partition(chord: (f64, f64), cuts: &[f64]) -> Vec<(f64, f64)> {
 /// the slice planes. Each segment gets its shell (smallest scale whose surface
 /// contains its midpoint) and its slice (midpoint height). Empty if the ray misses.
 pub fn ellipsoid_segments(e: &Ellipsoid, ray: &Ray, n_shell: u8, n_slice: u8) -> Vec<Segment> {
+    let mut cuts = Vec::new();
+    let mut out = Vec::new();
+    ellipsoid_segments_into(e, ray, n_shell, n_slice, &mut cuts, &mut out);
+    out
+}
+
+/// [`ellipsoid_segments`] into `out`, with `cuts` as scratch. Both are cleared first,
+/// so a caller can reuse them for every ray. The arithmetic is the same as the
+/// allocating form, in the same order.
+pub fn ellipsoid_segments_into(
+    e: &Ellipsoid,
+    ray: &Ray,
+    n_shell: u8,
+    n_slice: u8,
+    cuts: &mut Vec<f64>,
+    out: &mut Vec<Segment>,
+) {
+    out.clear();
+    cuts.clear();
     let outer = match e.chord(ray) {
         Some(c) => c,
-        None => return Vec::new(),
+        None => return,
     };
-    let scales: Vec<f64> = (0..n_shell as usize)
-        .map(|k| shell_scale(k, n_shell as usize))
-        .collect();
-    let mut cuts = Vec::new();
+    let n_sh = n_shell as usize;
+    assert!(n_sh >= 1, "shell index out of range");
     // The outermost shell is the crown itself, so only inner shells add cuts.
-    for &s in &scales[..scales.len() - 1] {
-        if let Some((s0, s1)) = e.scaled(s).chord(ray) {
+    for k in 0..n_sh - 1 {
+        if let Some((s0, s1)) = e.scaled(shell_scale(k, n_sh)).chord(ray) {
             cuts.push(s0);
             cuts.push(s1);
         }
     }
     let (z_lo, z_hi) = e.z_range();
-    cuts.extend(slice_cuts(z_lo, z_hi, n_slice, ray));
-
-    partition(outer, &cuts)
-        .into_iter()
-        .map(|(t0, t1)| {
-            let mid = 0.5 * (t0 + t1);
-            let p = ray.at(mid);
-            let level = e.level(p);
-            let shell = scales
-                .iter()
-                .position(|&s| level <= s * s)
-                .unwrap_or(scales.len() - 1) as u8;
-            let slice = slice_index(p[2], z_lo, z_hi, n_slice);
-            Segment {
-                t0,
-                t1,
-                shell,
-                slice,
-            }
-        })
-        .collect()
+    push_slice_cuts(z_lo, z_hi, n_slice, ray, cuts);
+    for_each_piece(outer, cuts, |t0, t1| {
+        let mid = 0.5 * (t0 + t1);
+        let p = ray.at(mid);
+        let level = e.level(p);
+        let shell = (0..n_sh)
+            .position(|k| {
+                let s = shell_scale(k, n_sh);
+                level <= s * s
+            })
+            .unwrap_or(n_sh - 1) as u8;
+        let slice = slice_index(p[2], z_lo, z_hi, n_slice);
+        out.push(Segment { t0, t1, shell, slice });
+    });
 }
 
 /// Segments of a ray through a cone crown, cut at the slice planes (one shell).
 /// Empty if the ray misses.
 pub fn cone_segments(cone: &Cone, ray: &Ray, n_slice: u8) -> Vec<Segment> {
+    let mut cuts = Vec::new();
+    let mut out = Vec::new();
+    cone_segments_into(cone, ray, n_slice, &mut cuts, &mut out);
+    out
+}
+
+/// [`cone_segments`] into `out`, with `cuts` as scratch. Both are cleared first.
+pub fn cone_segments_into(cone: &Cone, ray: &Ray, n_slice: u8, cuts: &mut Vec<f64>, out: &mut Vec<Segment>) {
+    out.clear();
+    cuts.clear();
     let outer = match cone.chord(ray) {
         Some(c) => c,
-        None => return Vec::new(),
+        None => return,
     };
     let z_lo = cone.base_z_m;
     let z_hi = cone.apex[2];
-    let cuts = slice_cuts(z_lo, z_hi, n_slice, ray);
-    partition(outer, &cuts)
-        .into_iter()
-        .map(|(t0, t1)| {
-            let mid = 0.5 * (t0 + t1);
-            let z = ray.at(mid)[2];
-            Segment {
-                t0,
-                t1,
-                shell: 0,
-                slice: slice_index(z, z_lo, z_hi, n_slice),
-            }
-        })
-        .collect()
+    push_slice_cuts(z_lo, z_hi, n_slice, ray, cuts);
+    for_each_piece(outer, cuts, |t0, t1| {
+        let mid = 0.5 * (t0 + t1);
+        let z = ray.at(mid)[2];
+        out.push(Segment {
+            t0,
+            t1,
+            shell: 0,
+            slice: slice_index(z, z_lo, z_hi, n_slice),
+        });
+    });
+}
+
+/// Append the slice-plane cuts of [`slice_cuts`] to `out`.
+fn push_slice_cuts(z_lo: f64, z_hi: f64, n_slice: u8, ray: &Ray, out: &mut Vec<f64>) {
+    assert!(n_slice >= 1 && z_hi > z_lo, "slices need n ≥ 1 and z_hi > z_lo");
+    let dz = ray.d[2];
+    if dz.abs() < 1e-12 {
+        return;
+    }
+    for k in 1..n_slice {
+        let zk = z_lo + (z_hi - z_lo) * k as f64 / n_slice as f64;
+        out.push((zk - ray.o[2]) / dz);
+    }
+}
+
+/// Call `f` on each non-empty piece of the chord split at `cuts`, in order. Same pieces
+/// as [`partition`]. `cuts` is sorted in place (it is scratch).
+fn for_each_piece(chord: (f64, f64), cuts: &mut Vec<f64>, mut f: impl FnMut(f64, f64)) {
+    let (t0, t1) = chord;
+    cuts.retain(|&c| c > t0 && c < t1);
+    cuts.sort_by(|a, b| a.partial_cmp(b).expect("cut parameters must not be NaN"));
+    let mut prev = t0;
+    for &t in cuts.iter().chain(std::iter::once(&t1)) {
+        if t > prev {
+            f(prev, t);
+        }
+        prev = t;
+    }
 }
 
 /// Euclidean norm.
@@ -456,35 +501,50 @@ fn quadratic_roots(a: f64, b: f64, c: f64) -> Option<(f64, f64)> {
 
 /// Solution set of `a t² + b t + c ≤ 0` as at most two closed intervals. Infinite
 /// ends are allowed. The degenerate linear and whole-line cases are handled.
+/// Up to two intervals, as returned by [`le_zero_pieces`]. No heap allocation.
+#[derive(Clone, Copy, Debug)]
+struct Pieces {
+    n: usize,
+    p: [(f64, f64); 2],
+}
+
+impl Pieces {
+    fn as_slice(&self) -> &[(f64, f64)] {
+        &self.p[..self.n]
+    }
+}
+
+#[cfg(test)]
 fn le_zero(a: f64, b: f64, c: f64) -> Vec<(f64, f64)> {
+    le_zero_pieces(a, b, c).as_slice().to_vec()
+}
+
+/// The set `{t : a t² + b t + c ≤ 0}` as at most two intervals, sorted. Same arithmetic
+/// as the list form, without allocating.
+fn le_zero_pieces(a: f64, b: f64, c: f64) -> Pieces {
+    let none = Pieces { n: 0, p: [(0.0, 0.0); 2] };
+    let one = |x: f64, y: f64| Pieces { n: 1, p: [(x, y), (0.0, 0.0)] };
+    let two = |x: f64, y: f64, z: f64, w: f64| Pieces { n: 2, p: [(x, y), (z, w)] };
     if a == 0.0 {
         if b == 0.0 {
-            return if c <= 0.0 {
-                vec![(f64::NEG_INFINITY, f64::INFINITY)]
-            } else {
-                Vec::new()
-            };
+            return if c <= 0.0 { one(f64::NEG_INFINITY, f64::INFINITY) } else { none };
         }
         let r = -c / b;
-        return if b > 0.0 {
-            vec![(f64::NEG_INFINITY, r)]
-        } else {
-            vec![(r, f64::INFINITY)]
-        };
+        return if b > 0.0 { one(f64::NEG_INFINITY, r) } else { one(r, f64::INFINITY) };
     }
     match quadratic_roots(a, b, c) {
         None => {
             if a > 0.0 {
-                Vec::new()
+                none
             } else {
-                vec![(f64::NEG_INFINITY, f64::INFINITY)]
+                one(f64::NEG_INFINITY, f64::INFINITY)
             }
         }
         Some((r1, r2)) => {
             if a > 0.0 {
-                vec![(r1, r2)]
+                one(r1, r2)
             } else {
-                vec![(f64::NEG_INFINITY, r1), (r2, f64::INFINITY)]
+                two(f64::NEG_INFINITY, r1, r2, f64::INFINITY)
             }
         }
     }

@@ -32,8 +32,8 @@
 //! deciduous species has extinction zero, so it does not shade the floor.
 //! Conifers keep their extinction in every pass.
 
-use super::{blocked_sum, cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass, Sums};
-use crate::geom::{cone_segments, crown_geometry, ellipsoid_segments, Cone, Crown, Ellipsoid, Ray, Segment};
+use super::{cell_offsets, incident_per_pass, ordered_fold, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass, Sums};
+use crate::geom::{cone_segments_into, crown_geometry, ellipsoid_segments_into, Cone, Crown, Ellipsoid, Ray, Segment};
 use crate::state::Stand;
 
 /// Candidate C2, the exact orthographic fragment buffer. Stateless.
@@ -155,15 +155,18 @@ fn wrap_range(a0: f64, a1: f64, side: f64) -> std::ops::RangeInclusive<i64> {
 /// Event-sorted k-share mixing along one pixel's fragments.
 ///
 /// Adds the per-cell absorbed and entering light for a ray carrying `scale` (weight
-/// × cell area), and returns the transmittance that reaches the floor.
-fn mix_pixel(frags: &[Fragment], scale: f64, absorbed: &mut [f64], entering: &mut [f64]) -> f64 {
+/// × cell area), and returns the transmittance that reaches the floor. `times` is a
+/// scratch buffer, reused between calls.
+fn mix_pixel(frags: &[Fragment], scale: f64, absorbed: &mut [f64], entering: &mut [f64], times: &mut Vec<f64>) -> f64 {
     if frags.is_empty() {
         return 1.0;
     }
     // Every fragment boundary, sun side first (largest t is nearest the light).
-    let mut times: Vec<f64> = frags.iter().flat_map(|f| [f.t0, f.t1]).collect();
+    times.clear();
+    times.extend(frags.iter().flat_map(|f| [f.t0, f.t1]));
     times.sort_by(|a, b| b.partial_cmp(a).expect("fragment parameters must not be NaN"));
     times.dedup();
+    let times: &[f64] = times;
 
     let mut light = 1.0;
     for (i, &top) in times.iter().enumerate() {
@@ -189,17 +192,46 @@ fn mix_pixel(frags: &[Fragment], scale: f64, absorbed: &mut [f64], entering: &mu
     light
 }
 
-impl LightModel for C2Fragment {
-    fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
+/// Directions per work unit in C2. One direction is the finest unit that keeps the
+/// summation order fixed, so every direction can run on its own worker. The bytes
+/// differ from the old 16-direction blocks at the last bit, and do not depend on the
+/// thread count.
+pub const C2_UNIT: usize = 1;
+
+/// Reusable buffers for one worker, so the per-ray loop does not allocate.
+#[derive(Default)]
+struct Scratch {
+    frags: Vec<Fragment>,
+    times: Vec<f64>,
+    cuts: Vec<f64>,
+    segs: Vec<Segment>,
+}
+
+thread_local! {
+    /// One set of buffers per worker thread, reused across directions and years.
+    static SCRATCH: std::cell::RefCell<Scratch> = std::cell::RefCell::new(Scratch::default());
+}
+
+/// Stand-wide data for one C2 call, built once and shared by every block.
+struct Prep<'a> {
+    stand: &'a Stand,
+    cfg: &'a LightConfig,
+    side: f64,
+    /// Floor cells per side.
+    n: usize,
+    /// Floor cells per ray cell along one side, and ray cells per block side.
+    ratio: usize,
+    nr: usize,
+    offsets: Vec<usize>,
+    len: usize,
+    crowns: Vec<Option<(Crown, u8, u8)>>,
+}
+
+impl<'a> Prep<'a> {
+    fn new(stand: &'a Stand, cfg: &'a LightConfig) -> Self {
         let side = stand.site.block_side_m;
-        let mut floor = FloorGrid::new(side, cfg.floor_cell_m);
-        let n = floor.n;
-        let cell = cfg.floor_cell_m;
-        let cell_area = cell * cell;
-        let (ratio, nr) = ray_grid(side, cell, cfg.ray_m);
-        let ray = cfg.ray_m;
-        let ray_area = ray * ray;
-        let npix = nr * nr;
+        let n = FloorGrid::new(side, cfg.floor_cell_m).n;
+        let (ratio, nr) = ray_grid(side, cfg.floor_cell_m, cfg.ray_m);
         for t in &stand.trees {
             // Crowns must not wrap onto themselves on the torus (SPEC §12 item 9).
             assert!(
@@ -208,7 +240,6 @@ impl LightModel for C2Fragment {
                 t.crown_radius_m
             );
         }
-
         let offsets = cell_offsets(&stand.trees);
         let len = *offsets.last().unwrap_or(&0);
         // Crowns, with their cell grids, built once per call.
@@ -222,8 +253,23 @@ impl LightModel for C2Fragment {
                 assert_eq!(*ns, 1, "a cone crown has one shell");
             }
         }
+        Prep { stand, cfg, side, n, ratio, nr, offsets, len, crowns }
+    }
 
-        let sums = blocked_sum(dirs, || Sums::zeros(n * n, len), |acc, d| {
+    /// Sums over one block of directions, added in direction order.
+    fn block_sums(&self, dirs: &[Direction], scratch: &mut Scratch) -> Sums {
+        let (stand, cfg, side, nr) = (self.stand, self.cfg, self.side, self.nr);
+        let cell = cfg.floor_cell_m;
+        let cell_area = cell * cell;
+        let ray = cfg.ray_m;
+        let ray_area = ray * ray;
+        let npix = nr * nr;
+        let n = self.n;
+        let (ratio, offsets, crowns) = (self.ratio, &self.offsets, &self.crowns);
+        let mut acc = Sums::zeros(n * n, self.len);
+        let Scratch { frags, times, cuts, segs } = scratch;
+
+        for d in dirs {
             let w = d.weight;
             let pass_floor = acc.floor.get_mut(d.pass);
             let norm = (d.dir[0] * d.dir[0] + d.dir[1] * d.dir[1] + d.dir[2] * d.dir[2]).sqrt();
@@ -232,13 +278,13 @@ impl LightModel for C2Fragment {
                 for v in pass_floor.iter_mut() {
                     *v += w;
                 }
-                return;
+                continue;
             }
             let u = [d.dir[0] / norm, d.dir[1] / norm, d.dir[2] / norm];
             let s = [u[0] / u[2], u[1] / u[2]];
 
             // Fragments of every crown image that any ray can reach.
-            let mut frags: Vec<Fragment> = Vec::new();
+            frags.clear();
             for (ti, tree) in stand.trees.iter().enumerate() {
                 let Some((crown, ns, nsl)) = &crowns[ti] else {
                     continue;
@@ -267,12 +313,12 @@ impl LightModel for C2Fragment {
                             for ix in ix0..=ix1 {
                                 let o = [(ix as f64 + 0.5) * ray, (iy as f64 + 0.5) * ray, 0.0];
                                 let r = Ray::new(o, u);
-                                let segs: Vec<Segment> = match &img {
-                                    Crown::Ellipsoid(e) => ellipsoid_segments(e, &r, *ns, *nsl),
-                                    Crown::Cone(c) => cone_segments(c, &r, *nsl),
+                                match &img {
+                                    Crown::Ellipsoid(e) => ellipsoid_segments_into(e, &r, *ns, *nsl, cuts, segs),
+                                    Crown::Cone(c) => cone_segments_into(c, &r, *nsl, cuts, segs),
                                 };
                                 let pixel = (iy * nr + ix) as u32;
-                                for seg in segs {
+                                for seg in segs.iter() {
                                     if seg.t1 <= 0.0 {
                                         continue;
                                     }
@@ -305,15 +351,21 @@ impl LightModel for C2Fragment {
                 while end < frags.len() && frags[end].pixel as usize == pix {
                     end += 1;
                 }
-                let t_floor = mix_pixel(&frags[start..end], scale, pass_abs, pass_ent);
+                let t_floor = mix_pixel(&frags[start..end], scale, pass_abs, pass_ent, times);
                 let (iy, ix) = (pix / nr, pix % nr);
                 let floor_idx = (iy / ratio) * n + ix / ratio;
                 pass_floor[floor_idx] += w * t_floor * ray_area / cell_area;
                 start = end;
             }
-        }, |a, b| a.add(b));
-        floor.values = sums.floor;
+        }
+        acc
+    }
 
+    /// The light result from the summed blocks.
+    fn finish(self, dirs: &[Direction], sums: Sums) -> LightResult {
+        let cell_area = self.cfg.floor_cell_m * self.cfg.floor_cell_m;
+        let mut floor = FloorGrid::new(self.side, self.cfg.floor_cell_m);
+        floor.values = sums.floor;
         let incident = incident_per_pass(dirs);
         let transmitted = PerPass {
             spring: floor.values.spring.iter().sum::<f64>() * cell_area,
@@ -321,14 +373,38 @@ impl LightModel for C2Fragment {
             sky: floor.values.sky.iter().sum::<f64>() * cell_area,
         };
         LightResult {
-            n_trees: stand.trees.len(),
-            offsets,
+            n_trees: self.stand.trees.len(),
+            offsets: self.offsets,
             absorbed: sums.absorbed,
             entering: sums.entering,
             floor,
             incident,
             transmitted,
         }
+    }
+}
+
+impl LightModel for C2Fragment {
+    fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
+        self.compute_threads(stand, dirs, cfg, 1)
+    }
+
+    /// Direction blocks run on `threads` workers. Block sums are added in block order,
+    /// so the result is the same bytes for any thread count.
+    fn compute_threads(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig, threads: usize) -> LightResult {
+        let prep = Prep::new(stand, cfg);
+        let blocks: Vec<&[Direction]> = dirs.chunks(C2_UNIT).collect();
+        let sums = ordered_fold(
+            blocks.len(),
+            threads,
+            |b| SCRATCH.with(|sc| prep.block_sums(blocks[b], &mut sc.borrow_mut())),
+            |mut a, b| {
+                a.add(&b);
+                a
+            },
+        )
+        .unwrap_or_else(|| Sums::zeros(prep.n * prep.n, prep.len));
+        prep.finish(dirs, sums)
     }
 }
 
@@ -524,7 +600,7 @@ mod tests {
     #[test]
     fn c2_bytes_are_identical_for_one_and_eight_threads() {
         let stand = twenty_crown_stand();
-        // 40 directions in three blocks of DIR_BLOCK, all three passes, sun and sky.
+        // 40 directions, one work unit each (C2_UNIT), all three passes, sun and sky.
         let dirs: Vec<Direction> = (0..40)
             .map(|i| {
                 let az = (i as f64 * 37.0).to_radians();
@@ -542,9 +618,10 @@ mod tests {
             })
             .collect();
         let cfg = LightConfig::with_defaults(1.0, true);
-        let one = crate::light::compute_chunked(&C2Fragment, &stand, &dirs, &cfg, 1, None);
-        let eight = crate::light::compute_chunked(&C2Fragment, &stand, &dirs, &cfg, 8, None);
+        let one = C2Fragment.compute_threads(&stand, &dirs, &cfg, 1);
+        let eight = C2Fragment.compute_threads(&stand, &dirs, &cfg, 8);
         assert_eq!(result_bits(&one), result_bits(&eight), "C2 bytes differ between 1 and 8 threads");
+        assert_eq!(result_bits(&one), result_bits(&C2Fragment.compute(&stand, &dirs, &cfg)), "threaded and serial C2 differ");
         assert!(one.energy_residual().summer.abs() < 1e-9);
     }
 

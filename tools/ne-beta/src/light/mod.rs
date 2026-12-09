@@ -275,6 +275,19 @@ impl LightResult {
 pub trait LightModel {
     /// Compute absorbed light per tree-cell and floor light for `dirs` over `stand`.
     fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult;
+
+    /// As [`compute`](Self::compute), on `threads` workers. The result must not depend
+    /// on `threads`. Models without a parallel path run serially.
+    fn compute_threads(
+        &self,
+        stand: &Stand,
+        dirs: &[Direction],
+        cfg: &LightConfig,
+        threads: usize,
+    ) -> LightResult {
+        let _ = threads;
+        self.compute(stand, dirs, cfg)
+    }
 }
 
 /// Sum of direction weights per pass.
@@ -321,10 +334,9 @@ pub fn blocked_sum<A>(
 /// Run a model over the directions on `threads` workers.
 ///
 /// The directions are cut into blocks of `block_override` directions, or of
-/// [`DIR_BLOCK`] by default. The block size does not depend on `threads`. Workers take
-/// blocks from a shared counter, and each block result is added into the total in
-/// block order, whichever thread finished first. So the bytes of the result are the
-/// same for any thread count. Every field is linear in the direction weights.
+/// [`DIR_BLOCK`] by default. The block size does not depend on `threads`, and block
+/// results are added in block order (see [`ordered_fold`]), so the bytes of the result
+/// are the same for any thread count. Every field is linear in the direction weights.
 pub fn compute_chunked<M: LightModel + Sync>(
     model: &M,
     stand: &crate::state::Stand,
@@ -333,20 +345,51 @@ pub fn compute_chunked<M: LightModel + Sync>(
     threads: usize,
     block_override: Option<usize>,
 ) -> LightResult {
+    let block = block_override.unwrap_or(DIR_BLOCK).max(1);
+    let blocks: Vec<&[Direction]> = dirs.chunks(block).collect();
+    ordered_fold(blocks.len(), threads, |b| model.compute(stand, blocks[b], cfg), add_results)
+        .expect("at least one direction")
+}
+
+/// Evaluate `work(0..n)` on `threads` workers and combine the results in index order.
+///
+/// Workers take indices from a shared counter. A finished result waits until every
+/// lower index has been combined, so `combine(combine(r0, r1), r2) …` is always applied
+/// in the same order whatever the thread count. Returns `None` when `n` is zero. With
+/// one thread the work runs on the calling thread, with no spawning.
+pub fn ordered_fold<T: Send>(
+    n: usize,
+    threads: usize,
+    work: impl Fn(usize) -> T + Sync,
+    combine: impl Fn(T, T) -> T + Sync,
+) -> Option<T> {
     use std::collections::BTreeMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 
-    /// Running ordered sum of block results.
-    struct Ordered {
-        next_to_add: usize,
-        acc: Option<LightResult>,
-        pending: BTreeMap<usize, LightResult>,
+    if n == 0 {
+        return None;
+    }
+    let threads = threads.clamp(1, n);
+    if threads == 1 {
+        let mut acc: Option<T> = None;
+        for i in 0..n {
+            let r = work(i);
+            acc = Some(match acc {
+                None => r,
+                Some(a) => combine(a, r),
+            });
+        }
+        return acc;
     }
 
-    let threads = threads.max(1);
-    let block = block_override.unwrap_or(DIR_BLOCK).max(1);
-    let blocks: Vec<&[Direction]> = dirs.chunks(block).collect();
+    /// Running ordered combination of the results so far.
+    struct Ordered<T> {
+        next_to_add: usize,
+        acc: Option<T>,
+        pending: BTreeMap<usize, T>,
+    }
+
     let next = AtomicUsize::new(0);
     let state = Mutex::new(Ordered {
         next_to_add: 0,
@@ -356,26 +399,25 @@ pub fn compute_chunked<M: LightModel + Sync>(
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| loop {
-                let b = next.fetch_add(1, Ordering::Relaxed);
-                if b >= blocks.len() {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                if i >= n {
                     break;
                 }
-                let res = model.compute(stand, blocks[b], cfg);
-                let mut guard = state.lock().expect("light state lock");
+                let res = work(i);
+                let mut guard = state.lock().expect("ordered fold lock");
                 let st = &mut *guard;
-                st.pending.insert(b, res);
+                st.pending.insert(i, res);
                 while let Some(r) = st.pending.remove(&st.next_to_add) {
                     st.acc = Some(match st.acc.take() {
                         None => r,
-                        Some(a) => add_results(a, r),
+                        Some(a) => combine(a, r),
                     });
                     st.next_to_add += 1;
                 }
             });
         }
     });
-    let st = state.into_inner().expect("light state lock");
-    st.acc.expect("at least one direction")
+    state.into_inner().expect("ordered fold lock").acc
 }
 
 /// Sum two results computed over disjoint direction sets. Every field is linear in

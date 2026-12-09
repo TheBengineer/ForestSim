@@ -31,10 +31,10 @@
 //! Fractions are dimensionless and per pass. The diffuse mix is applied in Python.
 //!
 //! Threads take blocks of directions from a shared queue and the block results are summed
-//! in block order, so the output does not depend on thread scheduling. The block size is
-//! fixed at 16 directions (`DIR_BLOCK`) and does not depend on --threads, so the bytes of
-//! the output are the same for any thread count. --block B overrides the block size (this
-//! changes the bytes). The timing line reports the wall-clock time of the light computation
+//! in block order, so the output does not depend on thread scheduling. The block size does
+//! not depend on --threads, so the bytes of the output are the same for any thread count.
+//! The default block is 16 directions (`DIR_BLOCK`); C2 uses one direction per work unit
+//! (`C2_UNIT`). --block B overrides the block size (this changes the bytes). The timing line reports the wall-clock time of the light computation
 //! only.
 //!
 //! Deterministic: the only randomness is the production jitter, keyed by (seed, year).

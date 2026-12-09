@@ -811,7 +811,7 @@ pub fn step_year(
 ) -> Result<YearOutput, String> {
     stand.year = year;
     let dirs = year_directions(&s.dir, s.options.seed, year);
-    let light = model.compute(&*stand, &dirs, lcfg);
+    let light = model.compute_threads(&*stand, &dirs, lcfg, s.options.threads);
     check_light(&light)?;
 
     let ctx = Ctx { s, light: &light, year, seed: s.options.seed };

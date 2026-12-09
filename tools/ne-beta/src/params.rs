@@ -7,8 +7,14 @@
 //! Parameter file: `name = value` lines. `#` starts a comment. Blank lines are
 //! allowed. The loader rejects unknown keys, duplicates, non-finite values and
 //! values outside `[lo, hi]`. Keys that are not written take the registry value.
+//!
+//! Pending rows: a `fixed` row with status `ph` or `placeholder` (or `[ph]`)
+//! may leave `value`, `lo` and `hi` blank. Such a row is valid in the registry
+//! but unresolved: it is left out of the resolved parameter set, a parameter
+//! file may not set it, and [`Params::get`] reports it as
+//! [`ParamError::Unresolved`]. Every other row needs finite numbers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// Required registry columns, in canonical order.
@@ -32,12 +38,12 @@ pub struct RegistryRow {
     /// Category 1..=6.
     pub category: u8,
     pub kind: String,
-    /// Default (prior or fixed) value, in `unit`.
-    pub value: f64,
-    /// Lower domain bound, in `unit`.
-    pub lo: f64,
-    /// Upper domain bound, in `unit`.
-    pub hi: f64,
+    /// Default (prior or fixed) value, in `unit`. `None` for a pending row.
+    pub value: Option<f64>,
+    /// Lower domain bound, in `unit`. `None` only for a pending row.
+    pub lo: Option<f64>,
+    /// Upper domain bound, in `unit`. `None` only for a pending row.
+    pub hi: Option<f64>,
     pub scale: Scale,
     /// Species applicability (`all` or a species code).
     pub species: String,
@@ -48,6 +54,28 @@ pub struct RegistryRow {
     pub note: String,
 }
 
+impl RegistryRow {
+    /// True for a pending row: no value yet, so it cannot be resolved.
+    pub fn is_pending(&self) -> bool {
+        self.value.is_none()
+    }
+
+    /// The domain `[lo, hi]`, when both bounds are set (always true for a resolved row).
+    pub fn domain(&self) -> Option<(f64, f64)> {
+        match (self.lo, self.hi) {
+            (Some(lo), Some(hi)) => Some((lo, hi)),
+            _ => None,
+        }
+    }
+}
+
+/// True when a status allows a blank value on a fixed row: `ph`, `placeholder`,
+/// or the bracketed form `[ph]`.
+fn is_pending_status(status: &str) -> bool {
+    let s = status.trim().trim_start_matches('[').trim_end_matches(']');
+    s == "ph" || s == "placeholder"
+}
+
 /// A parsed registry. Names are unique.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Registry {
@@ -56,7 +84,8 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// Parse and validate registry CSV text.
+    /// Parse and validate registry CSV text. Blank value, lo and hi are allowed
+    /// only on pending rows (`fixed` with status `ph` or `placeholder`).
     pub fn parse(text: &str) -> Result<Registry, String> {
         let mut lines = text.lines().enumerate().filter(|(_, l)| {
             let t = l.trim();
@@ -83,11 +112,16 @@ impl Registry {
                     .map(|s| s.trim().to_string())
                     .ok_or_else(|| format!("line {}: too few fields", lineno + 1))
             };
-            let num = |k: usize| -> Result<f64, String> {
+            // A blank field is `None`; a non-blank field must be a finite number.
+            let num = |k: usize| -> Result<Option<f64>, String> {
                 let s = get(k)?;
+                if s.is_empty() {
+                    return Ok(None);
+                }
                 s.parse::<f64>()
                     .ok()
                     .filter(|v| v.is_finite())
+                    .map(Some)
                     .ok_or_else(|| format!("line {}: '{}' is not a finite number", lineno + 1, s))
             };
             let name = get(0)?;
@@ -102,31 +136,54 @@ impl Registry {
                 "log" => Scale::Log,
                 other => return Err(format!("line {}: scale must be linear or log, got '{other}'", lineno + 1)),
             };
+            let kind = get(3)?;
+            let status = get(11)?;
+            let value = num(4)?;
+            let lo = num(5)?;
+            let hi = num(6)?;
+            let pending = kind == "fixed" && is_pending_status(&status);
+            if name.is_empty() {
+                return Err(format!("line {}: empty name", lineno + 1));
+            }
+            if value.is_none() && !pending {
+                return Err(format!(
+                    "{name}: blank value allowed only for fixed rows with status ph or placeholder"
+                ));
+            }
+            if value.is_some() && (lo.is_none() || hi.is_none()) {
+                return Err(format!("{name}: lo and hi are required when value is set"));
+            }
+            if !pending && (lo.is_none() || hi.is_none()) {
+                return Err(format!("{name}: lo and hi are required"));
+            }
             let row = RegistryRow {
                 name: name.clone(),
                 unit: get(1)?,
                 category,
-                kind: get(3)?,
-                value: num(4)?,
-                lo: num(5)?,
-                hi: num(6)?,
+                kind,
+                value,
+                lo,
+                hi,
                 scale,
                 species: get(8)?,
                 source: get(9)?,
                 page: get(10)?,
-                status: get(11)?,
+                status,
                 note: get(12)?,
             };
-            if name.is_empty() {
-                return Err(format!("line {}: empty name", lineno + 1));
-            }
-            if row.lo > row.hi {
-                return Err(format!("{name}: lo exceeds hi"));
-            }
-            if row.value < row.lo || row.value > row.hi {
-                return Err(format!("{name}: default value outside [lo, hi]"));
-            }
-            if scale == Scale::Log && row.lo <= 0.0 {
+            if let (Some(lo), Some(hi)) = (row.lo, row.hi) {
+                if lo > hi {
+                    return Err(format!("{name}: lo exceeds hi"));
+                }
+                if scale == Scale::Log && lo <= 0.0 {
+                    return Err(format!("{name}: log-scale parameter needs lo > 0"));
+                }
+                if let Some(v) = row.value {
+                    if v < lo || v > hi {
+                        return Err(format!("{name}: default value outside [lo, hi]"));
+                    }
+                }
+            } else if scale == Scale::Log {
                 return Err(format!("{name}: log-scale parameter needs lo > 0"));
             }
             if rows.insert(name.clone(), row).is_some() {
@@ -170,25 +227,33 @@ impl Registry {
 pub enum ParamError {
     /// A line that is not `name = value`. Holds the 1-based line number.
     Syntax(usize),
-    /// A key that is not in the registry. Holds line and name.
-    UnknownKey(usize, String),
+    /// A key that is not in the registry. Holds the line for a parameter file,
+    /// or `None` when the name was looked up with [`Params::get`].
+    UnknownKey(Option<usize>, String),
     /// A key set twice. Holds line and name.
     Duplicate(usize, String),
     /// A value that is not a finite number. Holds line and name.
     NotFinite(usize, String),
     /// A value outside its registry domain.
     OutOfDomain { name: String, value: f64, lo: f64, hi: f64 },
+    /// A pending registry row (no value yet). A parameter file may not set it,
+    /// and [`Params::get`] refuses to return a value for it.
+    Unresolved(String),
 }
 
 impl fmt::Display for ParamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ParamError::Syntax(l) => write!(f, "line {l}: expected 'name = value'"),
-            ParamError::UnknownKey(l, n) => write!(f, "line {l}: unknown key '{n}'"),
+            ParamError::UnknownKey(Some(l), n) => write!(f, "line {l}: unknown key '{n}'"),
+            ParamError::UnknownKey(None, n) => write!(f, "unknown key '{n}'"),
             ParamError::Duplicate(l, n) => write!(f, "line {l}: '{n}' set more than once"),
             ParamError::NotFinite(l, n) => write!(f, "line {l}: '{n}' is not a finite number"),
             ParamError::OutOfDomain { name, value, lo, hi } => {
                 write!(f, "'{name}' = {value} is outside [{lo}, {hi}]")
+            }
+            ParamError::Unresolved(n) => {
+                write!(f, "'{n}' is pending in the registry (no value yet) and cannot be set or used")
             }
         }
     }
@@ -196,20 +261,31 @@ impl fmt::Display for ParamError {
 
 impl std::error::Error for ParamError {}
 
-/// Resolved parameter set: every registry name maps to a value.
+/// Resolved parameter set: every resolved registry name maps to a value.
+/// Pending rows are not in the set; they are remembered so that lookups
+/// can say why they have no value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Params {
     values: BTreeMap<String, f64>,
+    pending: BTreeSet<String>,
 }
 
 impl Params {
     /// Parse a parameter file against a registry.
     pub fn parse(text: &str, registry: &Registry) -> Result<Params, ParamError> {
-        let mut values: BTreeMap<String, f64> = registry
-            .rows()
-            .map(|r| (r.name.clone(), r.value))
-            .collect();
-        let mut seen = std::collections::BTreeSet::new();
+        let mut values: BTreeMap<String, f64> = BTreeMap::new();
+        let mut pending = BTreeSet::new();
+        for row in registry.rows() {
+            match row.value {
+                Some(v) => {
+                    values.insert(row.name.clone(), v);
+                }
+                None => {
+                    pending.insert(row.name.clone());
+                }
+            }
+        }
+        let mut seen = BTreeSet::new();
         for (i, raw) in text.lines().enumerate() {
             let lineno = i + 1;
             let line = match raw.find('#') {
@@ -227,7 +303,10 @@ impl Params {
             }
             let row = registry
                 .get(name)
-                .ok_or_else(|| ParamError::UnknownKey(lineno, name.to_string()))?;
+                .ok_or_else(|| ParamError::UnknownKey(Some(lineno), name.to_string()))?;
+            if row.is_pending() {
+                return Err(ParamError::Unresolved(name.to_string()));
+            }
             if !seen.insert(name.to_string()) {
                 return Err(ParamError::Duplicate(lineno, name.to_string()));
             }
@@ -238,22 +317,26 @@ impl Params {
             if !value.is_finite() {
                 return Err(ParamError::NotFinite(lineno, name.to_string()));
             }
-            if value < row.lo || value > row.hi {
-                return Err(ParamError::OutOfDomain {
-                    name: name.to_string(),
-                    value,
-                    lo: row.lo,
-                    hi: row.hi,
-                });
+            if let Some((lo, hi)) = row.domain() {
+                if value < lo || value > hi {
+                    return Err(ParamError::OutOfDomain { name: name.to_string(), value, lo, hi });
+                }
             }
             values.insert(name.to_string(), value);
         }
-        Ok(Params { values })
+        Ok(Params { values, pending })
     }
 
-    /// Value of a parameter, if it is in the registry.
-    pub fn get(&self, name: &str) -> Option<f64> {
-        self.values.get(name).copied()
+    /// Value of a parameter. `UnknownKey` for a name not in the registry;
+    /// `Unresolved` for a pending registry row.
+    pub fn get(&self, name: &str) -> Result<f64, ParamError> {
+        if let Some(v) = self.values.get(name) {
+            return Ok(*v);
+        }
+        if self.pending.contains(name) {
+            return Err(ParamError::Unresolved(name.to_string()));
+        }
+        Err(ParamError::UnknownKey(None, name.to_string()))
     }
 
     /// All resolved values, sorted by name.
@@ -309,17 +392,77 @@ mod tests {
     }
 
     #[test]
-    fn example_registry_parses_three_rows() {
+    fn example_registry_parses_four_rows() {
         let r = registry();
-        assert_eq!(r.len(), 3);
+        assert_eq!(r.len(), 4);
         assert_eq!(r.get("fertility").unwrap().scale, Scale::Linear);
         assert_eq!(r.get("seed_input").unwrap().scale, Scale::Log);
+        assert!(r.get("example_pending").unwrap().is_pending());
     }
 
     #[test]
     fn unknown_key_is_rejected() {
         let err = Params::parse("fertilty = 1.0\n", &registry()).unwrap_err();
-        assert!(matches!(err, ParamError::UnknownKey(1, ref n) if n == "fertilty"));
+        assert!(matches!(err, ParamError::UnknownKey(Some(1), ref n) if n == "fertilty"));
+    }
+
+    #[test]
+    fn pending_ph_row_parses_but_is_unresolved() {
+        let p = Params::parse("", &registry()).expect("pending rows do not block an empty file");
+        assert!(matches!(p.get("example_pending"), Err(ParamError::Unresolved(ref n)) if n == "example_pending"));
+        assert_eq!(p.get("example_pending").ok(), None);
+        assert!(p.iter().all(|(k, _)| k != "example_pending"));
+        assert!(!p.to_text().contains("example_pending"));
+        assert!(matches!(p.get("no_such_name"), Err(ParamError::UnknownKey(None, _))));
+    }
+
+    #[test]
+    fn blank_value_rejected_for_tuned_or_sourced_row() {
+        // Tuned row (the fixture spells the kind "fitted") with a blank value.
+        let tuned = REG.replace("fertility,dimensionless,1,fitted,0.75", "fertility,dimensionless,1,fitted,");
+        assert!(tuned.contains("fertility,dimensionless,1,fitted,,"));
+        assert!(Registry::parse(&tuned).unwrap_err().contains("fertility"));
+        // Fixed row with status sourced and a blank value.
+        let sourced = REG.replace("example_pending,dimensionless,1,fixed,,,,linear,all,Example pending row (no value yet),n/a,ph",
+                                  "example_pending,dimensionless,1,fixed,,,,linear,all,Example pending row (no value yet),n/a,sourced");
+        assert!(Registry::parse(&sourced).unwrap_err().contains("example_pending"));
+        // Pending row with a blank bound but a set value.
+        let half = REG.replace("example_pending,dimensionless,1,fixed,,,,", "example_pending,dimensionless,1,fixed,0.5,,,");
+        assert!(Registry::parse(&half).unwrap_err().contains("example_pending"));
+        // The bracketed status form is accepted as pending.
+        let bracketed = REG.replace("n/a,ph,Blank", "n/a,[ph],Blank");
+        assert!(Registry::parse(&bracketed).is_ok());
+    }
+
+    #[test]
+    fn params_file_cannot_set_pending_name() {
+        let err = Params::parse("example_pending = 0.5\n", &registry()).unwrap_err();
+        assert_eq!(err, ParamError::Unresolved("example_pending".into()));
+    }
+
+    #[test]
+    fn real_registry_parses() {
+        const REAL: &str = include_str!("../../tuning/registry.csv");
+        let r = Registry::parse(REAL).expect("tools/tuning/registry.csv parses");
+        assert_eq!(r.len(), 41);
+        let pending: Vec<&str> = r.rows().filter(|row| row.is_pending()).map(|row| row.name.as_str()).collect();
+        assert_eq!(
+            pending,
+            [
+                "amax_ref",
+                "c_br",
+                "crown_allometry",
+                "crown_transmission_canham",
+                "dark_resp_ref",
+                "leaf_lifespan",
+                "leaf_on_doy",
+                "lma",
+                "wood_density",
+            ]
+        );
+        let p = Params::parse("", &r).expect("empty parameter file parses");
+        assert_eq!(p.get("leaf_on_doy"), Err(ParamError::Unresolved("leaf_on_doy".into())));
+        assert_eq!(p.get("fertility"), Ok(1.0));
     }
 
     #[test]
@@ -342,8 +485,8 @@ mod tests {
     fn round_trip_preserves_values() {
         let r = registry();
         let p = Params::parse("fertility = 0.8 # sourced\nseed_input = 3000\n", &r).unwrap();
-        assert_eq!(p.get("fertility"), Some(0.8));
-        assert_eq!(p.get("diffuse_share"), Some(0.3)); // registry default
+        assert_eq!(p.get("fertility"), Ok(0.8));
+        assert_eq!(p.get("diffuse_share"), Ok(0.3)); // registry default
         let text = p.to_text();
         let again = Params::parse(&text, &r).unwrap();
         assert_eq!(p, again);

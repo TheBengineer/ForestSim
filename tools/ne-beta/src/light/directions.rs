@@ -1,27 +1,33 @@
 //! Direction sets for the three light passes (SPEC §2 and §12 items 8 and 9).
 //!
 //! - **Spring (leaf-off):** two sun directions, SE and SW at solar-noon altitude on
-//!   21 March. Each carries half the day's spring weight.
+//!   21 March. The pass period runs from 21 March to leaf-out (`leaf_on_doy`). The
+//!   two directions carry the whole period's global light, half each (Q30: the
+//!   spring pass is the whole leaf-off light, so it has no `1 − f_d` factor).
 //! - **Summer (leaf-on, May to September):** a stratified sample of the sun path.
 //!   Strata are month × 20-minute bins of the daylight arc (about three per hour),
-//!   with one jittered sample per stratum. Stratification makes the set about 200
-//!   directions for the five months.
+//!   with one jittered sample per stratum. Each month's weight is the exact integral
+//!   over its days, so months count by their length.
 //! - **Sky (overcast):** 46 Fibonacci directions on the upper hemisphere, weighted
 //!   by the standard overcast sky (SOC), and rotated by a random azimuth each year.
+//!   The sky is leaf-on light: it carries `f_d` of the leaf-on global light.
 //!
-//! Weights are in FSE per m² of ground (see [`Direction`]). The diffuse share is
-//! applied here, once: the summer and spring sun weights carry `1 − f_d` and the
-//! sky weights carry `f_d`. Light models must not apply it again.
+//! Units: a [`Direction`] weight is mol PAR per m² of ground, summed over the pass
+//! period (Q32). The scale `scale` converts `∫ sin α dt` (hours) to mol PAR, once,
+//! here. Light models and carbon must not apply it again. The diffuse share is also
+//! applied here, once: leaf-on sun carries `1 − f_d` and the sky carries `f_d`.
 //!
-//! The sun weight of a stratum is the exact integral of `sin α dt` over it, in
-//! hours, times the scale. This is the SPEC's `sin(α) × Δt` weight, integrated
-//! over the stratum, so the set sums to the analytic season total with no
-//! jitter-induced error.
+//! Season totals are sums over calendar days of the daily `∫ sin α dt`. Each day's
+//! integral is exact (closed form), so a pass total equals the sum of its daily
+//! totals with no jitter-induced or mid-month error. Within a month the stratum
+//! weights split the month's exact total in proportion to the stratum's share of the
+//! mid-month daylight arc.
 //!
 //! Solar geometry uses local solar time, with no equation of time or longitude
 //! correction. The declination is Cooper's formula at the day of year.
 
 use std::f64::consts::PI;
+use std::ops::Range;
 
 use super::{Direction, Pass, PerPass};
 use crate::rng::{u01, Stream};
@@ -34,7 +40,13 @@ pub const SUMMER_MONTHS: [u32; 5] = [5, 6, 7, 8, 9];
 pub const SUMMER_STRATA_PER_HOUR: usize = 3;
 /// Day of year of 21 March in a non-leap year (SPEC §2.1 default date).
 pub const SPRING_DOY: u32 = 80;
+/// Default leaf-out day of year, the first day of May (non-leap year). `[ph]`:
+/// Hubbard Brook phenology is not yet read (registry `leaf_on_doy`). The leaf-on
+/// season starts with the summer months, so the spring period cannot run past it.
+pub const LEAF_ON_DOY: u32 = 121;
 
+/// Days in each month in a non-leap year.
+const DAYS_IN_MONTH: [u32; 12] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 /// Cumulative days before each month in a non-leap year.
 const DAYS_BEFORE_MONTH: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 
@@ -43,15 +55,20 @@ const DAYS_BEFORE_MONTH: [u32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 27
 pub struct DirConfig {
     /// Latitude, degrees north (SPEC §1: 44).
     pub latitude_deg: f64,
-    /// Global light per unit of `∫ sin α dt` (dt in hours), FSE per m² of ground.
-    /// The season's whole global light is `scale · Σ_month ∫ sin α dt`.
+    /// PAR per unit of `∫ sin α dt`: mol PAR m⁻² per sin-α hour. `[ph, NSRDB]`.
+    /// The season's global light is `scale · Σ_day ∫ sin α dt` over the leaf-on
+    /// and spring days.
     pub scale: f64,
-    /// Diffuse share `f_d` of global light, in `[0, 1]` (SPEC §12 item 8).
+    /// Diffuse share `f_d` of leaf-on global light, in `[0, 1]` (SPEC §12 item 8).
     pub diffuse_share: f64,
+    /// Leaf-out day of year. The spring pass runs from [`SPRING_DOY`] up to this
+    /// day (exclusive). Must lie in `(SPRING_DOY, LEAF_ON_DOY]`.
+    pub leaf_on_doy: u32,
 }
 
 impl DirConfig {
-    /// A config. Panics unless `scale ≥ 0` and `diffuse_share` is in `[0, 1]`.
+    /// A config with the default leaf-out day. Panics unless `scale ≥ 0` and
+    /// `diffuse_share` is in `[0, 1]`.
     pub fn new(latitude_deg: f64, scale: f64, diffuse_share: f64) -> Self {
         assert!(scale.is_finite() && scale >= 0.0, "scale must be finite and ≥ 0");
         assert!(
@@ -63,7 +80,20 @@ impl DirConfig {
             latitude_deg,
             scale,
             diffuse_share,
+            leaf_on_doy: LEAF_ON_DOY,
         }
+    }
+
+    /// Set the leaf-out day. Panics unless `SPRING_DOY < doy ≤ LEAF_ON_DOY`: the
+    /// summer months start on [`LEAF_ON_DOY`], so a later leaf-out would make the
+    /// spring and leaf-on periods overlap.
+    pub fn with_leaf_on_doy(mut self, doy: u32) -> Self {
+        assert!(
+            SPRING_DOY < doy && doy <= LEAF_ON_DOY,
+            "leaf-on day must be in ({SPRING_DOY}, {LEAF_ON_DOY}]"
+        );
+        self.leaf_on_doy = doy;
+        self
     }
 }
 
@@ -75,6 +105,12 @@ fn declination(doy: u32) -> f64 {
 /// Mid-month day of year for a 1-based month (the 15th).
 fn mid_month_doy(month: u32) -> u32 {
     DAYS_BEFORE_MONTH[month as usize - 1] + 15
+}
+
+/// Days of year of a 1-based month, as a half-open range.
+fn month_days(month: u32) -> Range<u32> {
+    let start = DAYS_BEFORE_MONTH[month as usize - 1] + 1;
+    start..start + DAYS_IN_MONTH[month as usize - 1]
 }
 
 /// Half the daylight arc, radians of hour angle: `arccos(−tan φ tan δ)`.
@@ -98,41 +134,62 @@ fn sun_vector(lat: f64, dec: f64, h: f64) -> [f64; 3] {
     ]
 }
 
-/// Daily `∫ sin α dt` (hours) on the spring date.
-fn spring_day_integral(cfg: &DirConfig) -> f64 {
-    let lat = cfg.latitude_deg.to_radians();
-    let dec = declination(SPRING_DOY);
+/// Daily `∫ sin α dt` (hours) on day of year `doy`.
+fn daily_integral(lat_deg: f64, doy: u32) -> f64 {
+    let lat = lat_deg.to_radians();
+    let dec = declination(doy);
     let h0 = half_day_angle(lat, dec);
     sin_alt_hours(lat, dec, -h0, h0)
 }
 
-/// Season `∫ sin α dt` (hours), summed over the summer months at mid-month.
-fn summer_season_integral(cfg: &DirConfig) -> f64 {
-    let lat = cfg.latitude_deg.to_radians();
-    SUMMER_MONTHS
-        .iter()
-        .map(|&m| {
-            let dec = declination(mid_month_doy(m));
-            let h0 = half_day_angle(lat, dec);
-            sin_alt_hours(lat, dec, -h0, h0)
-        })
-        .sum()
+/// Sum of the daily `∫ sin α dt` (hours) over the days in `days`.
+fn integral_over(cfg: &DirConfig, days: Range<u32>) -> f64 {
+    days.map(|d| daily_integral(cfg.latitude_deg, d)).sum()
 }
 
-/// Analytic season totals per pass, FSE per m² of ground:
-/// spring `(1 − f_d) · scale · I_spring`, summer `(1 − f_d) · scale · I_summer`,
-/// sky `f_d · scale · I_summer`, where `I` are the `∫ sin α dt` integrals.
+/// Spring pass period: 21 March up to leaf-out.
+fn spring_days(cfg: &DirConfig) -> Range<u32> {
+    SPRING_DOY..cfg.leaf_on_doy
+}
+
+/// Leaf-on season: the days of the summer months.
+fn summer_days() -> impl Iterator<Item = u32> {
+    SUMMER_MONTHS.iter().flat_map(|&m| month_days(m))
+}
+
+/// `∫ sin α dt` (hours) over the leaf-on season, summed over the summer days.
+fn summer_season_integral(cfg: &DirConfig) -> f64 {
+    summer_days().map(|d| daily_integral(cfg.latitude_deg, d)).sum()
+}
+
+/// Share of the leaf-on daylight hours that fall in the spring pass period. Used to
+/// scale the spring light-saturated photosynthesis (see the carbon module).
+pub fn spring_daylight_share(cfg: &DirConfig) -> f64 {
+    let daylight = |d: u32| {
+        let dec = declination(d);
+        2.0 * half_day_angle(cfg.latitude_deg.to_radians(), dec) * 12.0 / PI
+    };
+    let spring: f64 = spring_days(cfg).map(daylight).sum();
+    let summer: f64 = summer_days().map(daylight).sum();
+    spring / summer
+}
+
+/// Analytic season totals per pass, mol PAR per m² of ground over each pass period:
+/// spring `scale · Σ_spring-days ∫ sin α dt` (no diffuse factor, Q30),
+/// summer `(1 − f_d) · scale · Σ_summer-days ∫ sin α dt`,
+/// sky `f_d · scale · Σ_summer-days ∫ sin α dt`.
 pub fn analytic_totals(cfg: &DirConfig) -> PerPass<f64> {
     let direct = 1.0 - cfg.diffuse_share;
+    let leaf_on = summer_season_integral(cfg);
     PerPass {
-        spring: direct * cfg.scale * spring_day_integral(cfg),
-        summer: direct * cfg.scale * summer_season_integral(cfg),
-        sky: cfg.diffuse_share * cfg.scale * summer_season_integral(cfg),
+        spring: cfg.scale * integral_over(cfg, spring_days(cfg)),
+        summer: direct * cfg.scale * leaf_on,
+        sky: cfg.diffuse_share * cfg.scale * leaf_on,
     }
 }
 
 /// Spring leaf-off pass: two sun directions, SE and SW (azimuth ±45° from south),
-/// at solar-noon altitude on 21 March. Each carries half the day's spring weight.
+/// at solar-noon altitude on 21 March. Each carries half the spring period's light.
 pub fn spring_pass(cfg: &DirConfig) -> Vec<Direction> {
     let lat = cfg.latitude_deg.to_radians();
     let dec = declination(SPRING_DOY);
@@ -153,8 +210,12 @@ pub fn spring_pass(cfg: &DirConfig) -> Vec<Direction> {
 }
 
 /// Summer leaf-on pass: one jittered sample per month × 20-minute stratum.
-/// The stratum weight is its exact `(1 − f_d) · scale · ∫ sin α dt`. The jitter
-/// is drawn from the sun-jitter stream keyed by `(seed, year, stratum)`.
+///
+/// A month's total is `(1 − f_d) · scale · Σ_days ∫ sin α dt` over its days, so
+/// months are weighted by their length and by their daylight. Within the month the
+/// total is split across strata in proportion to each stratum's share of the
+/// mid-month daylight arc. The jitter is drawn from the sun-jitter stream keyed by
+/// `(seed, year, stratum)`. Weights do not depend on the seed.
 pub fn summer_pass(cfg: &DirConfig, seed: u64, year: i32) -> Vec<Direction> {
     let lat = cfg.latitude_deg.to_radians();
     let direct = 1.0 - cfg.diffuse_share;
@@ -166,15 +227,17 @@ pub fn summer_pass(cfg: &DirConfig, seed: u64, year: i32) -> Vec<Direction> {
         let hours = 2.0 * h0 * 12.0 / PI;
         let n = (hours * SUMMER_STRATA_PER_HOUR as f64).ceil().max(1.0) as usize;
         let width = 2.0 * h0 / n as f64;
+        let month_total = direct * cfg.scale * integral_over(cfg, month_days(month));
+        let mid_day = sin_alt_hours(lat, dec, -h0, h0);
         for k in 0..n {
             let lo = -h0 + k as f64 * width;
             let hi = lo + width;
             let u = u01(seed, Stream::SunJitter, year, stratum, 0);
             let h = lo + u * (hi - lo);
-            let weight = direct * cfg.scale * sin_alt_hours(lat, dec, lo, hi);
+            let share = sin_alt_hours(lat, dec, lo, hi) / mid_day;
             out.push(Direction {
                 dir: sun_vector(lat, dec, h),
-                weight,
+                weight: month_total * share,
                 pass: Pass::Summer,
             });
             stratum += 1;
@@ -253,12 +316,7 @@ mod tests {
     #[test]
     fn closed_form_day_integral_matches_numeric() {
         for &doy in &[80u32, 135, 166, 196, 227, 258] {
-            let exact = {
-                let lat = 44f64.to_radians();
-                let dec = declination(doy);
-                let h0 = half_day_angle(lat, dec);
-                sin_alt_hours(lat, dec, -h0, h0)
-            };
+            let exact = daily_integral(44.0, doy);
             let num = numeric_day_integral(44.0, doy);
             assert!(
                 (exact - num).abs() / num < 1e-7,
@@ -268,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn spring_pass_is_two_noon_suns_at_half_weight() {
+    fn spring_pass_is_two_noon_suns_at_half_period_light() {
         let c = cfg();
         let dirs = spring_pass(&c);
         assert_eq!(dirs.len(), 2);
@@ -292,29 +350,47 @@ mod tests {
     }
 
     #[test]
-    fn summer_weights_sum_to_analytic_season_total() {
+    fn spring_total_is_sum_of_daily_totals_over_the_period() {
+        let c = cfg();
+        let daily: f64 = (SPRING_DOY..c.leaf_on_doy)
+            .map(|d| c.scale * daily_integral(44.0, d))
+            .sum();
+        let dirs = spring_pass(&c);
+        assert!((sum_weights(&dirs) - daily).abs() / daily < 1e-12);
+    }
+
+    #[test]
+    fn spring_carries_full_global_light_no_diffuse_factor() {
+        // Q30: the spring pass is the whole leaf-off light, so f_d does not change it.
+        let lo = analytic_totals(&DirConfig::new(44.0, 1.0, 0.0)).spring;
+        let hi = analytic_totals(&DirConfig::new(44.0, 1.0, 0.5)).spring;
+        assert_eq!(lo, hi);
+    }
+
+    #[test]
+    fn spring_period_runs_to_leaf_out() {
+        let early = DirConfig::new(44.0, 1.0, 0.3).with_leaf_on_doy(100);
+        let late = DirConfig::new(44.0, 1.0, 0.3);
+        let gap: f64 = (100..late.leaf_on_doy).map(|d| daily_integral(44.0, d)).sum();
+        let diff = analytic_totals(&late).spring - analytic_totals(&early).spring;
+        assert!((diff - gap).abs() / gap < 1e-12);
+    }
+
+    #[test]
+    #[should_panic]
+    fn leaf_out_after_summer_start_panics() {
+        let _ = DirConfig::new(44.0, 1.0, 0.3).with_leaf_on_doy(LEAF_ON_DOY + 1);
+    }
+
+    #[test]
+    fn summer_weights_equal_the_sum_of_daily_totals() {
         let c = cfg();
         let dirs = summer_pass(&c, 2026, 10);
-        let analytic = (1.0 - c.diffuse_share) * c.scale * {
-            let lat = 44f64.to_radians();
-            SUMMER_MONTHS
-                .iter()
-                .map(|&m| {
-                    let dec = declination(mid_month_doy(m));
-                    let h0 = half_day_angle(lat, dec);
-                    sin_alt_hours(lat, dec, -h0, h0)
-                })
-                .sum::<f64>()
-        };
-        // Independent numeric check of the season integral (midpoint, per month).
-        let numeric: f64 = SUMMER_MONTHS
-            .iter()
-            .map(|&m| numeric_day_integral(44.0, mid_month_doy(m)))
-            .sum::<f64>()
-            * (1.0 - c.diffuse_share)
-            * c.scale;
-        assert!((sum_weights(&dirs) - analytic).abs() / analytic < 1e-3);
-        assert!((analytic - numeric).abs() / analytic < 1e-6, "{analytic} vs {numeric}");
+        // Sum of daily totals over every leaf-on day, with the diffuse share removed.
+        let daily: f64 = summer_days()
+            .map(|d| (1.0 - c.diffuse_share) * c.scale * daily_integral(44.0, d))
+            .sum();
+        assert!((sum_weights(&dirs) - daily).abs() / daily < 1e-12);
         assert!(dirs.len() >= 180 && dirs.len() <= 240, "count {}", dirs.len());
         for d in &dirs {
             assert!(d.dir[2] > 0.0, "sun below horizon");
@@ -322,6 +398,40 @@ mod tests {
             assert!(d.weight > 0.0);
             assert_eq!(d.pass, Pass::Summer);
         }
+    }
+
+    #[test]
+    fn summer_days_have_exact_integrals_matching_numeric() {
+        // Spot-check the exact per-day integrals against the midpoint rule.
+        for &m in &SUMMER_MONTHS {
+            let d = mid_month_doy(m);
+            let num = numeric_day_integral(44.0, d);
+            assert!((daily_integral(44.0, d) - num).abs() / num < 1e-7, "month {m}");
+        }
+    }
+
+    #[test]
+    fn months_are_weighted_by_their_days() {
+        // Each month's strata sum to its exact days-based total. A 30-day month and
+        // a 31-day month at similar daylight must not weigh the same.
+        let c = cfg();
+        let dirs = summer_pass(&c, 1, 1);
+        let mut idx = 0;
+        for &m in &SUMMER_MONTHS {
+            let hours = {
+                let dec = declination(mid_month_doy(m));
+                2.0 * half_day_angle(44f64.to_radians(), dec) * 12.0 / PI
+            };
+            let n = (hours * SUMMER_STRATA_PER_HOUR as f64).ceil().max(1.0) as usize;
+            let got: f64 = dirs[idx..idx + n].iter().map(|d| d.weight).sum();
+            let want = (1.0 - c.diffuse_share) * c.scale * integral_over(&c, month_days(m));
+            assert!((got - want).abs() / want < 1e-12, "month {m}: {got} vs {want}");
+            idx += n;
+        }
+        assert_eq!(idx, dirs.len());
+        // Day counts: July has 31 days, June 30.
+        assert_eq!(month_days(7).len(), 31);
+        assert_eq!(month_days(6).len(), 30);
     }
 
     #[test]
@@ -349,18 +459,8 @@ mod tests {
         assert_eq!(dirs.len(), SKY_DIRECTIONS);
         let totals = analytic_totals(&c);
         assert!((sum_weights(&dirs) - totals.sky).abs() / totals.sky < 1e-12);
-        // Diffuse is applied once: summer plus sky equals the global season total.
-        let global = c.scale * {
-            let lat = 44f64.to_radians();
-            SUMMER_MONTHS
-                .iter()
-                .map(|&m| {
-                    let dec = declination(mid_month_doy(m));
-                    let h0 = half_day_angle(lat, dec);
-                    sin_alt_hours(lat, dec, -h0, h0)
-                })
-                .sum::<f64>()
-        };
+        // Diffuse is applied once: summer plus sky equals the leaf-on global total.
+        let global = c.scale * summer_days().map(|d| daily_integral(44.0, d)).sum::<f64>();
         assert!((totals.summer + totals.sky - global).abs() / global < 1e-12);
         for d in &dirs {
             assert!(d.dir[2] > 0.0 && d.weight > 0.0);
@@ -417,6 +517,22 @@ mod tests {
         let t = analytic_totals(&c);
         assert_eq!(t.sky, 0.0);
         assert!(t.summer > 0.0 && t.spring > 0.0);
+    }
+
+    #[test]
+    fn spring_daylight_share_is_a_fraction_of_leaf_on_hours() {
+        let share = spring_daylight_share(&cfg());
+        assert!(share > 0.0 && share < 1.0, "share {share}");
+    }
+
+    #[test]
+    fn scale_is_linear_in_all_pass_weights() {
+        // One scale, applied once: doubling it doubles every pass weight.
+        let a = year_directions(&DirConfig::new(44.0, 1.0, 0.3), 9, 2);
+        let b = year_directions(&DirConfig::new(44.0, 2.0, 0.3), 9, 2);
+        for (x, y) in a.iter().zip(&b) {
+            assert!((y.weight - 2.0 * x.weight).abs() <= 1e-12 * y.weight.max(1e-30));
+        }
     }
 
     fn norm(v: [f64; 3]) -> f64 {

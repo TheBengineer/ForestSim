@@ -1,0 +1,4 @@
+block_m 60
+# x y z0 top radius kind n_shell n_slice k
+30 30 0 4 3 0 1 1 0.5
+30 30 2 6 3 0 1 1 0.5

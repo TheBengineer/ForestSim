@@ -1,6 +1,7 @@
 //! `sim`: command-line interface for ne-beta. `validate` checks a parameter file
-//! (T04). The run commands drive the annual loop (T26, `sim.rs`). `verify` is the
-//! manifest and file-layout check only; T27 adds the physical invariants.
+//! (T04). The run commands drive the annual loop (T26, `sim.rs`). `run --check`
+//! checks every invariant each year. `verify` checks the manifest hash, the file layout,
+//! and the physical checks on the written files (T27, `verify.rs`).
 
 use ne_beta::params::{Params, Registry};
 use ne_beta::sim::{self, LightKind, RunOptions, Settings};
@@ -10,9 +11,9 @@ use std::process::ExitCode;
 
 /// Subcommand name, one-line description, owning task.
 const SUBCOMMANDS: [(&str, &str, &str); 8] = [
-    ("run", "run a simulation and write outputs", "T26"),
+    ("run", "run a simulation and write outputs; --check runs the invariants", "T26"),
     ("validate", "check a parameter file against a registry", "T04"),
-    ("verify", "check a run directory: manifest hash and file layout", "T27"),
+    ("verify", "check a run directory: manifest hash, file layout and physical checks", "T27"),
     ("inspect-run", "summarise a run directory", "T26"),
     ("benchmark", "time the annual loop on a demo stand", "T26"),
     ("compare", "compare two run directories byte for byte", "T26"),
@@ -35,14 +36,15 @@ fn usage() -> String {
          \noptions for run, benchmark and export-manifest:\n  \
          --registry <csv>  registry CSV (required)\n  \
          --params <file>   parameter file (optional)\n  \
-         --light <name>    open | r0 | c1 | c2 | c3 (default r0; only open is built on this branch)\n  \
+         --light <name>    open | r0 | c1 | c2 | c3 (default r0)\n  \
          --years <n>       simulated years (default 230)\n  \
          --seed <n>        run seed (default 1)\n  \
          --threads <n>     worker threads (default: available cores)\n  \
          --stand <name>    demo | pasture (default demo)\n  \
          --start-year <y>  first simulated year (default 2000)\n  \
          --seed-input <x>  seed rain, seedlings per m² per year (default 0.05)\n  \
-         --out <dir>       output directory (run); manifest file (export-manifest)\n\
+         --out <dir>       output directory (run); manifest file (export-manifest)\n  \
+         --check           run: check every invariant each year, write checks.csv, exit 1 on failure\n\
          \noptions for verify and inspect-run:\n  --run <dir>       run directory\n\
          \ncompare takes two run directories: sim compare <dir-a> <dir-b>\n",
     );
@@ -141,27 +143,38 @@ fn prepare(args: &[String]) -> Result<(Registry, Params, Settings, Built), Strin
 
 fn cmd_run(args: &[String]) -> Result<String, String> {
     let out_dir = PathBuf::from(need(args, "--out")?);
+    let check = args.iter().any(|a| a == "--check");
     let (registry, params, settings, built) = prepare(args)?;
-    let model = sim::light_model(settings.options.light)?;
+    let model = sim::light_model(settings.options.light, &settings)?;
     let mut stand = built.stand;
     let started = std::time::Instant::now();
     let out = sim::run(&mut stand, &settings, model.as_ref())?;
     let secs = started.elapsed().as_secs_f64();
     let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit());
     sim::write_run(&out_dir, &out, &manifest).map_err(|e| format!("{}: {e}", out_dir.display()))?;
-    Ok(format!(
+    let summary = format!(
         "ran {} years in {secs:.2} s ({} stand rows, {} tree rows); wrote {}; manifest hash {}",
         settings.options.years,
         out.stand_rows.len(),
         out.tree_rows.len(),
         out_dir.display(),
         manifest.hash_hex()
-    ))
+    );
+    if !check {
+        return Ok(summary);
+    }
+    sim::write_checks(&out_dir, &out.checks).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+    let failed: Vec<String> = out.checks.iter().filter(|c| !c.result.passed).map(|c| c.result.line()).collect();
+    if failed.is_empty() {
+        Ok(format!("{summary}; {} checks passed (checks.csv)", out.checks.len()))
+    } else {
+        Err(format!("{} of {} checks failed (see checks.csv):\n{}", failed.len(), out.checks.len(), failed.join("\n")))
+    }
 }
 
 fn cmd_benchmark(args: &[String]) -> Result<String, String> {
     let (_, _, settings, built) = prepare(args)?;
-    let model = sim::light_model(settings.options.light)?;
+    let model = sim::light_model(settings.options.light, &settings)?;
     let mut stand = built.stand;
     let trees = stand.trees.len();
     let started = std::time::Instant::now();

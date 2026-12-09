@@ -16,18 +16,18 @@
 //!    The draw is keyed by the seedling's id, so a seedling's fate does not
 //!    depend on the other seedlings in its cohort.
 //! 3. Growth of surviving seedlings, by a placeholder rule.
-//! 4. Handover. A cohort whose mean height reaches
-//!    [`RecruitParams::handover_height_m`] becomes trees at its positions. Each
-//!    new tree's lagged light per unit leaf area comes from the light that its
+//! 4. Handover. Each seedling whose own height reaches
+//!    [`RecruitParams::handover_height_m`] (1.37 m) becomes a tree at its
+//!    position, taking the next id from `Stand::next_tree_id`. Each new tree's
+//!    lagged light per unit leaf area comes from the light that its
 //!    crown intercepts (see [`handover_light_per_leaf_area`]), not from the
 //!    floor light times leaf area, which overstated light when LAI exceeded 1.
 //!
-//! Random draws use [`Stream::SeedArrival`] for arrival, mast and survival
+//! Random draws use [`Stream::SeedArrival`] for arrival, [`Stream::Mast`] for mast and [`Stream::SeedlingSurvival`] for survival
 //! draws. Each draw is keyed by a counter, so the result does not depend on
 //! iteration order or thread count. Survival draws use entity ids with the top
 //! bit set, which cannot collide with arrival entities (those are below 2⁶³).
-//! Dedicated `SeedlingSurvival` and `Handover` streams are proposed in
-//! WAVE2_QUESTIONS and are not in `rng.rs` yet.
+//! `SeedlingSurvival` (7) and `Handover` (8) were approved in WAVE3 and are in `rng.rs`.
 //!
 //! **Placeholders.** Every value in [`RecruitParams::default`] is `[ph]` (a
 //! placeholder). No row in `tools/tuning/registry.csv` covers the seedling
@@ -39,9 +39,9 @@
 use std::f64::consts::PI;
 
 use crate::light::{LightResult, Pass, PerPass};
-use crate::rng::{splitmix64, u01, Stream};
+use crate::rng::{u01, Stream};
 use crate::species::Species;
-use crate::state::{Cohort, CrownCells, Stand, Tree, HISTORY_YEARS};
+use crate::state::{Cohort, CrownCells, Seedling, Stand, Tree, HANDOVER_HEIGHT_M, HISTORY_YEARS};
 
 /// Number of species; must equal `Species::ALL.len()`.
 pub const N_SPECIES: usize = 8;
@@ -210,8 +210,8 @@ impl RecruitParams {
         if !pos(self.height_growth_half_rel_light) {
             return Err("height growth half-light must be finite and > 0".into());
         }
-        if !pos(self.handover_height_m) {
-            return Err("handover height must be finite and > 0".into());
+        if self.handover_height_m != HANDOVER_HEIGHT_M {
+            return Err("handover height is fixed at 1.37 m".into());
         }
         if !pos(self.hd_ratio) {
             return Err("height:DBH ratio must be finite and > 0".into());
@@ -387,41 +387,26 @@ pub fn seed_field(stand: &Stand, p: &RecruitParams) -> Option<SeedField> {
     Some(SeedField { n, cell_m: cell, density })
 }
 
-/// A seedling, local to this module. Id and height are per seedling. The
-/// cohort still stores positions and one mean height, so the id is derived
-/// from the seedling's species and position, which do not change while it lives.
-/// Individual heights do not persist across years until [`Cohort`] carries
-/// per-seedling ids and heights (WAVE2 Q21).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Seedling {
-    /// Stable identity. Keys the survival draw.
-    id: u64,
-    /// Position, m, block coordinates.
-    pos_m: [f64; 2],
-    /// Height, m.
-    height_m: f64,
+/// Draw entity for a seedling's survival, keyed by its stable id. The top bit
+/// is set, so the entity cannot collide with arrival entities
+/// (`c · N_SPECIES + s`, below 2⁶³).
+fn survival_entity(id: u32) -> u64 {
+    (id as u64) | (1u64 << 63)
 }
 
-/// Stable seedling id from species index and position (bit patterns, so exact).
-fn seedling_id(species: usize, pos: [f64; 2]) -> u64 {
-    let h = splitmix64(species as u64 ^ 0x5EED_0000_0000_0001);
-    let h = splitmix64(h ^ pos[0].to_bits());
-    splitmix64(h ^ pos[1].to_bits())
-}
-
-/// Draw entity for a seedling's survival. The top bit is set, so the entity
-/// cannot collide with arrival entities (`c · N_SPECIES + s`, below 2⁶³).
-fn survival_entity(id: u64) -> u64 {
-    (id >> 1) | (1u64 << 63)
-}
-
-/// The seedlings in a cohort, with ids derived from their positions.
-fn cohort_seedlings(c: &Cohort) -> Vec<Seedling> {
-    let species = species_index(c.species);
-    c.positions_m
+/// Largest seedling id in the stand, plus one, or 0 when there are none.
+fn next_free_seedling_id(stand: &Stand) -> u32 {
+    stand
+        .cohorts
         .iter()
-        .map(|&pos| Seedling { id: seedling_id(species, pos), pos_m: pos, height_m: c.mean_height_m })
-        .collect()
+        .flat_map(|c| c.seedlings.iter().map(|s| s.id))
+        .max()
+        .map_or(0, |m| m.checked_add(1).expect("seedling id space exhausted"))
+}
+
+/// Largest tree id in the stand, plus one, or 0 when there are none.
+fn next_free_tree_id(stand: &Stand) -> u32 {
+    stand.trees.iter().map(|t| t.id).max().map_or(0, |m| m.checked_add(1).expect("tree id space exhausted"))
 }
 
 /// Seed arrivals for one year, grouped by species index.
@@ -476,27 +461,26 @@ fn rel_light(light: &LightResult, pass: Pass, x: f64, y: f64) -> f64 {
     (light.floor.sample(x, y, pass) / inc).clamp(0.0, 1.0)
 }
 
-/// Survival and growth for every cohort. Returns the number of seedlings that died.
+/// Survival and growth for every seedling. Returns the number of seedlings that died.
 ///
-/// Each seedling's draw is keyed by its id, so the fate of one seedling does
-/// not depend on which neighbours survived. Survivors grow on their own
-/// summer relative light. Cohorts with no survivors are removed. Each cohort
-/// records its mean floor light for the year, capped at [`HISTORY_YEARS`].
-/// This is O(seedlings) with one floor sample per seedling per pass.
+/// Each seedling's draw is keyed by its stable id, so the fate of one seedling
+/// does not depend on which neighbours survived. Survivors grow individually on
+/// their own summer relative light. Cohorts with no survivors are removed. Each
+/// surviving cohort records its mean floor light for the year, capped at
+/// [`HISTORY_YEARS`]. This is O(seedlings) with one floor sample per seedling per pass.
 pub fn survive_and_grow(stand: &mut Stand, light: &LightResult, p: &RecruitParams, seed: u64) -> u64 {
     let year = stand.year;
     let mut died = 0u64;
     for cohort in stand.cohorts.iter_mut() {
-        let seedlings = cohort_seedlings(cohort);
-        let before = seedlings.len();
+        let before = cohort.seedlings.len();
         let mut kept: Vec<Seedling> = Vec::with_capacity(before);
         let (mut sum_sp, mut sum_su) = (0.0f64, 0.0f64);
-        for sd in seedlings {
+        for sd in cohort.seedlings.drain(..) {
             let (x, y) = (sd.pos_m[0], sd.pos_m[1]);
             let rs = rel_light(light, Pass::Spring, x, y);
             let ru = rel_light(light, Pass::Summer, x, y);
             let prob = p.spring_survival.at(rs) * p.summer_survival.at(ru);
-            if u01(seed, Stream::SeedArrival, year, survival_entity(sd.id), 0) < prob {
+            if u01(seed, Stream::SeedlingSurvival, year, survival_entity(sd.id), 0) < prob {
                 let growth = p.height_growth_max_m_per_yr * ru / (ru + p.height_growth_half_rel_light);
                 kept.push(Seedling { height_m: sd.height_m + growth, ..sd });
                 sum_sp += light.floor.sample(x, y, Pass::Spring);
@@ -505,21 +489,18 @@ pub fn survive_and_grow(stand: &mut Stand, light: &LightResult, p: &RecruitParam
         }
         died += (before - kept.len()) as u64;
         let n = kept.len();
-        cohort.count = n as u32;
+        cohort.seedlings = kept;
         if n == 0 {
-            cohort.positions_m.clear();
             continue;
         }
         let nf = n as f64;
-        cohort.mean_height_m = kept.iter().map(|s| s.height_m).sum::<f64>() / nf;
-        cohort.positions_m = kept.iter().map(|s| s.pos_m).collect();
         cohort.light_history.push([sum_sp / nf, sum_su / nf]);
         if cohort.light_history.len() > HISTORY_YEARS {
             let drop = cohort.light_history.len() - HISTORY_YEARS;
             cohort.light_history.drain(0..drop);
         }
     }
-    stand.cohorts.retain(|c| c.count > 0);
+    stand.cohorts.retain(|c| !c.seedlings.is_empty());
     died
 }
 
@@ -583,29 +564,30 @@ fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year:
     }
 }
 
-/// Convert every cohort at or above the handover height into trees. Returns the number of trees created.
+/// Convert every seedling at or above the handover height into a tree. Returns the number of trees created.
 ///
-/// Handover is still decided per cohort, on the cohort mean height, because
-/// [`Cohort`] does not yet store per-seedling heights (WAVE2 Q21).
+/// Each seedling hands over on its own height. It takes the next tree id from
+/// [`Stand::next_tree_id`], which then advances, so ids are never reused. A
+/// cohort left with no seedlings is removed.
 pub fn handover(stand: &mut Stand, light: &LightResult, p: &RecruitParams) -> u64 {
     let year = stand.year;
-    let mut next_id = stand.trees.iter().map(|t| t.id).max().map_or(0, |m| m + 1);
+    let mut next_id = stand.next_tree_id.max(next_free_tree_id(stand));
     let mut created = 0u64;
-    let cohorts = std::mem::take(&mut stand.cohorts);
-    let mut remaining = Vec::with_capacity(cohorts.len());
-    for c in cohorts {
-        if c.count > 0 && c.mean_height_m >= p.handover_height_m {
-            for &pos in &c.positions_m {
-                let tree = seedling_to_tree(next_id, c.species, pos, c.mean_height_m, year, light, p);
-                stand.trees.push(tree);
-                next_id += 1;
-                created += 1;
-            }
-        } else {
-            remaining.push(c);
+    let mut cohorts = std::mem::take(&mut stand.cohorts);
+    for c in cohorts.iter_mut() {
+        let (ripe, rest): (Vec<Seedling>, Vec<Seedling>) =
+            c.seedlings.drain(..).partition(|s| s.height_m >= p.handover_height_m);
+        c.seedlings = rest;
+        for sd in ripe {
+            let tree = seedling_to_tree(next_id, c.species, sd.pos_m, sd.height_m, year, light, p);
+            stand.trees.push(tree);
+            next_id = next_id.checked_add(1).expect("tree id space exhausted");
+            created += 1;
         }
     }
-    stand.cohorts = remaining;
+    cohorts.retain(|c| !c.seedlings.is_empty());
+    stand.cohorts = cohorts;
+    stand.next_tree_id = next_id;
     created
 }
 
@@ -628,22 +610,32 @@ pub struct RecruitReport {
 pub fn step(stand: &mut Stand, light: &LightResult, p: &RecruitParams, seed: u64) -> Result<RecruitReport, String> {
     p.validate()?;
     let mut report = RecruitReport::default();
+    let year = stand.year;
     let mut next_cohort = stand.cohorts.iter().map(|c| c.id).max().map_or(0, |m| m + 1);
+    let mut next_seedling = stand.next_seedling_id.max(next_free_seedling_id(stand));
     for (s, positions) in arrivals(stand, p, seed).into_iter().enumerate() {
         if positions.is_empty() {
             continue;
         }
         report.seeds_arrived += positions.len() as u64;
+        let seedlings: Vec<Seedling> = positions
+            .into_iter()
+            .map(|pos_m| {
+                let id = next_seedling;
+                next_seedling = next_seedling.checked_add(1).expect("seedling id space exhausted");
+                Seedling { id, pos_m, height_m: p.seedling_height_m }
+            })
+            .collect();
         stand.cohorts.push(Cohort {
             id: next_cohort,
             species: Species::ALL[s],
-            count: positions.len() as u32,
-            positions_m: positions,
-            mean_height_m: p.seedling_height_m,
+            born_year: year,
+            seedlings,
             light_history: Vec::new(),
         });
         next_cohort += 1;
     }
+    stand.next_seedling_id = next_seedling;
     report.seedlings_died = survive_and_grow(stand, light, p, seed);
     report.trees_created = handover(stand, light, p);
     Ok(report)
@@ -687,7 +679,7 @@ mod tests {
             Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Spring },
             Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Summer },
         ];
-        OpenSky.compute(stand, &dirs, &LightConfig { floor_cell_m: 1.0, torus: true })
+        OpenSky.compute(stand, &dirs, &LightConfig::with_defaults(1.0, true))
     }
 
     /// Set every floor cell of every pass from `f(x, y, pass)`.
@@ -709,13 +701,21 @@ mod tests {
         }
     }
 
+    /// Seedlings at `pts`, with ids `first_id, first_id + 1, …`.
+    fn seedlings_at(first_id: u32, pts: &[[f64; 2]], height: f64) -> Vec<Seedling> {
+        pts.iter()
+            .enumerate()
+            .map(|(k, &pos_m)| Seedling { id: first_id + k as u32, pos_m, height_m: height })
+            .collect()
+    }
+
+    /// A cohort of seedlings at `pts`. Ids are `id · 1_000_000 + k`, unique across cohorts.
     fn cohort(id: u32, species: Species, pts: Vec<[f64; 2]>, height: f64) -> Cohort {
         Cohort {
             id,
             species,
-            count: pts.len() as u32,
-            positions_m: pts,
-            mean_height_m: height,
+            born_year: 2000,
+            seedlings: seedlings_at(id * 1_000_000, &pts, height),
             light_history: Vec::new(),
         }
     }
@@ -949,29 +949,119 @@ mod tests {
             .map(|k| [(k % 20) as f64 * 3.1 + 0.7, (k / 20) as f64 * 3.1 + 0.7])
             .collect();
 
+        let all = seedlings_at(0, &pts, 0.1);
         let mut full = base.clone();
-        full.cohorts.push(cohort(1, Species::SugarMaple, pts.clone(), 0.1));
+        full.cohorts.push(Cohort { id: 1, species: Species::SugarMaple, born_year: 2000, seedlings: all.clone(), light_history: Vec::new() });
         survive_and_grow(&mut full, &light, &p, 77);
-        let survivors_full: Vec<[f64; 2]> = full.cohorts.first().map_or(Vec::new(), |c| c.positions_m.clone());
+        let survivors_full: Vec<u32> = full.cohorts.first().map_or(Vec::new(), |c| c.seedlings.iter().map(|s| s.id).collect());
 
-        // Same seedlings, first half removed: the second half's fates must match.
+        // Same seedlings (same ids), first half removed: the second half's fates must match.
         let mut thinned = base.clone();
-        thinned.cohorts.push(cohort(1, Species::SugarMaple, pts[200..].to_vec(), 0.1));
+        thinned.cohorts.push(Cohort { id: 1, species: Species::SugarMaple, born_year: 2000, seedlings: all[200..].to_vec(), light_history: Vec::new() });
         survive_and_grow(&mut thinned, &light, &p, 77);
-        let survivors_thin: Vec<[f64; 2]> = thinned.cohorts.first().map_or(Vec::new(), |c| c.positions_m.clone());
+        let survivors_thin: Vec<u32> = thinned.cohorts.first().map_or(Vec::new(), |c| c.seedlings.iter().map(|s| s.id).collect());
 
-        let expected: Vec<[f64; 2]> = pts[200..].iter().copied().filter(|q| survivors_full.contains(q)).collect();
+        let expected: Vec<u32> = (200..400).filter(|id| survivors_full.contains(id)).collect();
         assert_eq!(survivors_thin, expected);
         assert!(!expected.is_empty());
     }
 
     #[test]
-    fn seedling_ids_are_stable_and_distinct_by_position() {
-        let a = seedling_id(0, [1.5, 2.5]);
-        assert_eq!(a, seedling_id(0, [1.5, 2.5]));
-        assert_ne!(a, seedling_id(1, [1.5, 2.5]));
-        assert_ne!(a, seedling_id(0, [1.5, 2.6]));
-        assert_eq!(survival_entity(a) >> 63, 1);
+    fn survival_entity_is_keyed_by_id_and_cannot_collide_with_arrivals() {
+        assert_eq!(survival_entity(5) >> 63, 1);
+        assert_ne!(survival_entity(5), survival_entity(6));
+        // Arrival entities are c · N_SPECIES + s, far below 2⁶³ for any realistic count.
+        assert!(survival_entity(0) > (1u64 << 62));
+    }
+
+    #[test]
+    fn survival_draw_for_one_seedling_is_unchanged_by_its_neighbours() {
+        // The raw draw depends only on (seed, year, id), never on the cohort around it.
+        let a = u01(77, Stream::SeedlingSurvival, 2000, survival_entity(42), 0);
+        let b = u01(77, Stream::SeedlingSurvival, 2000, survival_entity(42), 0);
+        assert_eq!(a, b);
+        assert_ne!(a, u01(77, Stream::SeedlingSurvival, 2000, survival_entity(43), 0));
+    }
+
+    #[test]
+    fn handover_is_per_seedling_and_takes_next_tree_ids() {
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.next_tree_id = 10;
+        let mut c = cohort(1, Species::SugarMaple, vec![[5.0, 5.0], [6.0, 5.0], [7.0, 5.0]], 0.5);
+        c.seedlings[0].height_m = HANDOVER_HEIGHT_M;
+        c.seedlings[1].height_m = 0.5;
+        c.seedlings[2].height_m = HANDOVER_HEIGHT_M + 0.2;
+        stand.cohorts.push(c);
+        let light = open_light(&stand);
+
+        assert_eq!(handover(&mut stand, &light, &p), 2);
+        let ids: Vec<u32> = stand.trees.iter().map(|t| t.id).collect();
+        assert_eq!(ids, vec![10, 11]);
+        assert_eq!(stand.next_tree_id, 12);
+        // The short seedling stays in its cohort, unchanged.
+        assert_eq!(stand.cohorts.len(), 1);
+        assert_eq!(stand.cohorts[0].count(), 1);
+        assert_eq!(stand.cohorts[0].seedlings[0].pos_m, [6.0, 5.0]);
+        assert_eq!(stand.cohorts[0].seedlings[0].height_m, 0.5);
+        stand.validate().expect("stand validates after handover");
+
+        // A later handover never reuses an id, even after the trees are removed.
+        stand.trees.clear();
+        stand.cohorts[0].seedlings[0].height_m = HANDOVER_HEIGHT_M;
+        assert_eq!(handover(&mut stand, &light, &p), 1);
+        assert_eq!(stand.trees[0].id, 12);
+        assert_eq!(stand.next_tree_id, 13);
+        assert!(stand.cohorts.is_empty());
+    }
+
+    #[test]
+    fn handover_counter_skips_ids_already_in_use() {
+        // A stand whose counter lags its trees must still hand out a fresh id.
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.trees.push(seed_tree(7, 30.0, 30.0, 30.0, Species::RedOak));
+        stand.next_tree_id = 3;
+        stand.cohorts.push(cohort(1, Species::SugarMaple, vec![[20.0, 20.0]], HANDOVER_HEIGHT_M));
+        let light = open_light(&stand);
+        handover(&mut stand, &light, &p);
+        assert_eq!(stand.trees[1].id, 8);
+        assert_eq!(stand.next_tree_id, 9);
+        stand.validate().expect("no duplicate tree ids");
+    }
+
+    #[test]
+    fn arrivals_get_unique_monotone_seedling_ids_and_birth_year() {
+        let p = RecruitParams { mast_probability: 0.0, ..RecruitParams::default() };
+        let mut stand = Stand::empty(Site::default_ne(), 2010);
+        stand.seed_input_per_m2_yr = 0.2;
+        let light = open_light(&stand);
+        let r = step(&mut stand, &light, &p, 5).unwrap();
+        assert!(r.seeds_arrived > 0);
+        // Ids start at 0 and are never reused, so the counter equals the number handed out.
+        assert_eq!(stand.next_seedling_id as u64, r.seeds_arrived);
+        let mut ids: Vec<u32> = stand.cohorts.iter().flat_map(|c| c.seedlings.iter().map(|s| s.id)).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len() as u64, r.seeds_arrived - r.seedlings_died);
+        assert!(stand.cohorts.iter().all(|c| c.born_year == 2010));
+        stand.validate().expect("arrivals validate");
+
+        // A later year continues the counter: no new seedling reuses an old id.
+        let before = stand.next_seedling_id;
+        stand.year = 2011;
+        let light = open_light(&stand);
+        let r2 = step(&mut stand, &light, &p, 5).unwrap();
+        assert_eq!(stand.next_seedling_id as u64, before as u64 + r2.seeds_arrived);
+        stand.validate().expect("second-year arrivals validate");
+    }
+
+    #[test]
+    fn handover_height_is_fixed_at_breast_height() {
+        let mut p = RecruitParams::default();
+        p.handover_height_m = 1.0;
+        assert!(p.validate().is_err());
+        assert!(RecruitParams::default().validate().is_ok());
     }
 
     #[test]

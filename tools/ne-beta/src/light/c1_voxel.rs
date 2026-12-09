@@ -452,7 +452,7 @@ mod tests {
     }
 
     fn cfg(floor: f64) -> LightConfig {
-        LightConfig { floor_cell_m: floor, torus: true }
+        LightConfig::with_defaults(floor, true)
     }
 
     fn vertical_sun(weight: f64) -> Vec<Direction> {

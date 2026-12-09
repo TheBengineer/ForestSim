@@ -21,6 +21,10 @@ pub enum Stream {
     SunJitter = 5,
     /// Sky rotation azimuth (per year, entity = 0).
     SkyRotation = 6,
+    /// Seedling survival (per seedling, entity = seedling id). Added in WAVE3 (approved).
+    SeedlingSurvival = 7,
+    /// Handover (per seedling). Reserved in WAVE3 (approved). Handover draws no random numbers today.
+    Handover = 8,
 }
 
 const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;

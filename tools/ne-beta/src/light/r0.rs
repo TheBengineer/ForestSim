@@ -437,7 +437,7 @@ mod tests {
     }
 
     fn cfg(cell_m: f64, torus: bool) -> LightConfig {
-        LightConfig { floor_cell_m: cell_m, torus }
+        LightConfig::with_defaults(cell_m, torus)
     }
 
     fn overhead(weight: f64, pass: Pass) -> Vec<Direction> {

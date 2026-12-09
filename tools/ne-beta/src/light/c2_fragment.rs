@@ -369,7 +369,7 @@ mod tests {
         // Centre z = (12 + 4)/2 = 8, vertical semi-axis 4, horizontal 2.5.
         let (a, v, k) = (2.5, 4.0, 0.6);
         let stand = stand_with(vec![one_cell_tree(1, 32.0, 32.0, k, Species::SugarMaple)]);
-        let cfg = LightConfig { floor_cell_m: 0.0625, torus: true };
+        let cfg = LightConfig::with_defaults(0.0625, true);
         let res = C2Fragment.compute(&stand, &overhead(), &cfg);
         let got: f64 = res.absorbed.sky.iter().sum();
         let want = analytic_overhead_absorbed(a, v, k);
@@ -387,7 +387,7 @@ mod tests {
         // Two identical crowns at one spot share each interval's light in proportion
         // to k, so their total equals one crown with 2k, exactly (same ray grid).
         let k = 0.4;
-        let cfg = LightConfig { floor_cell_m: 0.5, torus: true };
+        let cfg = LightConfig::with_defaults(0.5, true);
         let pair = C2Fragment.compute(
             &stand_with(vec![
                 one_cell_tree(1, 20.0, 20.0, k, Species::SugarMaple),
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn twenty_crowns_close_energy_per_pass_and_cells_are_consistent() {
         let stand = twenty_crown_stand();
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let res = C2Fragment.compute(&stand, &scene_dirs(), &cfg);
         let r = res.energy_residual();
         assert!(r.spring.abs() < 1e-9, "spring residual {}", r.spring);
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn torus_shift_by_block_side_is_invariant() {
         // A crown moved by one block side is the same crown on the torus.
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let a = C2Fragment.compute(
             &stand_with(vec![one_cell_tree(1, 1.0, 30.0, 0.5, Species::SugarMaple)]),
             &scene_dirs(),
@@ -494,12 +494,12 @@ mod tests {
         let torus = C2Fragment.compute(
             &stand_with(tree()),
             &dirs,
-            &LightConfig { floor_cell_m: 1.0, torus: true },
+            &LightConfig::with_defaults(1.0, true),
         );
         let open = C2Fragment.compute(
             &stand_with(tree()),
             &dirs,
-            &LightConfig { floor_cell_m: 1.0, torus: false },
+            &LightConfig::with_defaults(1.0, false),
         );
         let n = torus.floor.n;
         let shaded = 32 * n + 40;
@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn empty_stand_passes_all_light_to_the_floor() {
         let stand = Stand::empty(Site::default_ne(), 2000);
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let res = C2Fragment.compute(&stand, &scene_dirs(), &cfg);
         assert!(res.absorbed.summer.is_empty());
         let r = res.energy_residual();

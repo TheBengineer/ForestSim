@@ -23,7 +23,7 @@
 //!     Direction { dir: [0.5, 0.5, 0.7], weight: 0.4, pass: Pass::Spring },
 //!     Direction { dir: [0.0, 0.0, 1.0], weight: 0.6, pass: Pass::Sky },
 //! ];
-//! let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+//! let cfg = LightConfig::with_defaults(1.0, true);
 //! let res = OpenSky.compute(&stand, &dirs, &cfg);
 //! let residual = res.energy_residual();
 //! assert!(residual.spring.abs() < 1e-9);
@@ -95,13 +95,36 @@ pub struct Direction {
     pub pass: Pass,
 }
 
-/// Light configuration shared by all models.
+/// Registry default for [`LightConfig::ray_m`] (registry row `light_ray_m`).
+pub const RAY_M_DEFAULT: f64 = 0.25;
+/// Registry default for [`LightConfig::voxel_m`] (registry row `voxel_m`).
+pub const VOXEL_M_DEFAULT: f64 = 0.5;
+
+/// Light configuration shared by all models. Numerical settings, not physics
+/// (PLAN_V4 category 5). Both spacings are recorded in the manifest's resolution field.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightConfig {
     /// Floor grid cell size, m (1.0 in tests).
     pub floor_cell_m: f64,
+    /// Ray spacing, m. Registry row `light_ray_m`, default [`RAY_M_DEFAULT`].
+    pub ray_m: f64,
+    /// Voxel size, m, read by C1 only. Registry row `voxel_m`, default
+    /// [`VOXEL_M_DEFAULT`]. `None` means no voxel grid is configured.
+    pub voxel_m: Option<f64>,
     /// True when rays wrap at the block edge (torus, SPEC §12 item 9).
     pub torus: bool,
+}
+
+impl LightConfig {
+    /// A configuration with the registry defaults for ray and voxel spacing.
+    pub fn with_defaults(floor_cell_m: f64, torus: bool) -> Self {
+        LightConfig {
+            floor_cell_m,
+            ray_m: RAY_M_DEFAULT,
+            voxel_m: Some(VOXEL_M_DEFAULT),
+            torus,
+        }
+    }
 }
 
 /// Ground light on a square grid, per pass, in mol PAR per m² of ground over the pass period.
@@ -321,6 +344,20 @@ mod tests {
     use crate::state::{Site, Stand};
 
     #[test]
+    fn light_config_defaults_match_registry_rows() {
+        let cfg = LightConfig::with_defaults(1.0, true);
+        assert_eq!(cfg.ray_m, 0.25);
+        assert_eq!(cfg.voxel_m, Some(0.5));
+        assert_eq!(cfg.floor_cell_m, 1.0);
+        assert!(cfg.torus);
+        // Spacings are carried by the struct and can be overridden per run.
+        let tuned = LightConfig { ray_m: 0.5, voxel_m: None, ..cfg };
+        assert_eq!(tuned.ray_m, 0.5);
+        assert_eq!(tuned.voxel_m, None);
+        assert_eq!(tuned.floor_cell_m, cfg.floor_cell_m);
+    }
+
+    #[test]
     fn open_sky_closes_energy_and_sums_passes() {
         let stand = Stand::empty(Site::default_ne(), 2000);
         let dirs = [
@@ -328,7 +365,7 @@ mod tests {
             Direction { dir: [0.0, -0.7, 0.7], weight: 0.25, pass: Pass::Spring },
             Direction { dir: [0.0, 0.0, 1.0], weight: 2.0, pass: Pass::Summer },
         ];
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let res = OpenSky.compute(&stand, &dirs, &cfg);
         assert!((res.incident.spring - 0.5).abs() < 1e-12);
         assert!((res.incident.summer - 2.0).abs() < 1e-12);
@@ -375,7 +412,7 @@ mod tests {
     #[test]
     fn open_sky_entering_is_zero_and_checks_pass() {
         let stand = mixed_stand();
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let res = OpenSky.compute(&stand, &sky_dirs(), &cfg);
         assert_eq!(res.offsets, vec![0, 12, 16]);
         for pass in Pass::ALL {
@@ -390,7 +427,7 @@ mod tests {
     #[test]
     fn check_cells_rejects_bad_lengths_negatives_and_over_absorption() {
         let stand = mixed_stand();
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let base = OpenSky.compute(&stand, &sky_dirs(), &cfg);
 
         // Wrong length on one pass.
@@ -420,7 +457,7 @@ mod tests {
     #[test]
     fn check_cells_does_not_change_energy_identity() {
         let stand = mixed_stand();
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let mut res = OpenSky.compute(&stand, &sky_dirs(), &cfg);
         res.entering.sky[0] = 0.3;
         res.absorbed.sky[0] = 0.2;

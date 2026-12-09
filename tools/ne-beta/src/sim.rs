@@ -47,7 +47,7 @@ use crate::geom;
 use crate::lateral::{self, LateralParams, LightSide};
 use crate::leaf::{self, LeafParams};
 use crate::light::directions::{year_directions, DirConfig, SKY_DIRECTIONS};
-use crate::light::{LightConfig, LightModel, LightResult, OpenSky, Pass, PerPass};
+use crate::light::{LightConfig, LightModel, LightResult, OpenSky, Pass, PerPass, RAY_M_DEFAULT, VOXEL_M_DEFAULT};
 use crate::mortality::{self, MortalityParams};
 use crate::output::{
     self, Manifest, MortalityCause, StandAnnual, TreeAnnual, DBH_MIN_STAND_CM, STAND_COLUMNS,
@@ -69,6 +69,10 @@ pub const PARAM_DIFFUSE: &str = "diffuse_share";
 pub const PARAM_BACKGROUND: &str = "background_mortality";
 /// Registry name of the sun scale, mol PAR per sin-α hour.
 pub const PARAM_PAR_SCALE: &str = "par_scale";
+/// Registry name of the ray spacing, m (`LightConfig::ray_m`). Default `RAY_M_DEFAULT`.
+pub const PARAM_LIGHT_RAY: &str = "light_ray_m";
+/// Registry name of the C1 voxel size, m (`LightConfig::voxel_m`). Default `VOXEL_M_DEFAULT`.
+pub const PARAM_VOXEL: &str = "voxel_m";
 /// Default sun scale, mol PAR per sin-α hour. `[ph, NSRDB]`.
 pub const PAR_SCALE_DEFAULT: f64 = 3.5;
 /// Default background mortality probability per year. `[ph]`
@@ -204,6 +208,10 @@ pub struct Settings {
     pub background_prob: f64,
     /// Sun scale used for the directions, mol PAR per sin-α hour.
     pub par_scale: f64,
+    /// Ray spacing, m, for every light engine. Numerical, not physics.
+    pub light_ray_m: f64,
+    /// C1 voxel size, m. Numerical, not physics.
+    pub voxel_m: f64,
 }
 
 impl Settings {
@@ -215,6 +223,8 @@ impl Settings {
         site.diffuse_share = get(PARAM_DIFFUSE, site.diffuse_share);
         let par_scale = get(PARAM_PAR_SCALE, PAR_SCALE_DEFAULT);
         let background_prob = get(PARAM_BACKGROUND, BACKGROUND_DEFAULT);
+        let light_ray_m = get(PARAM_LIGHT_RAY, RAY_M_DEFAULT);
+        let voxel_m = get(PARAM_VOXEL, VOXEL_M_DEFAULT);
 
         if !(site.fertility.is_finite() && site.fertility >= 0.0) {
             return Err("fertility must be finite and ≥ 0".into());
@@ -227,6 +237,12 @@ impl Settings {
         }
         if !(0.0..1.0).contains(&background_prob) {
             return Err("background mortality probability must lie in [0, 1)".into());
+        }
+        if !(light_ray_m.is_finite() && light_ray_m > 0.0) {
+            return Err("light ray spacing must be finite and > 0".into());
+        }
+        if !(voxel_m.is_finite() && voxel_m > 0.0) {
+            return Err("voxel size must be finite and > 0".into());
         }
         if options.threads == 0 {
             return Err("threads must be ≥ 1".into());
@@ -268,6 +284,8 @@ impl Settings {
             stem_fraction: STEM_FRACTION,
             background_prob,
             par_scale,
+            light_ray_m,
+            voxel_m,
         })
     }
 }
@@ -558,9 +576,9 @@ fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
         crown_base_m: tree.crown_base_m,
         crown_radius_m: tree.crown_radius_m,
         leaf_area_m2: tree.leaf_area_m2(),
-        absorbed_spring_m2: sums.0,
-        absorbed_summer_m2: sums.1,
-        absorbed_sky_m2: sums.2,
+        absorbed_spring_mol: sums.0,
+        absorbed_summer_mol: sums.1,
+        absorbed_sky_mol: sums.2,
         npp_g_c: npp,
         reserve_g_c: tree.reserve_g_c,
         cause,
@@ -624,7 +642,7 @@ fn summarise(stand: &Stand, seed: u64, year: i32, flux: &YearFlux) -> StandAnnua
             small += 1;
         }
     }
-    let seedlings: u64 = stand.cohorts.iter().map(|c| c.count as u64).sum();
+    let seedlings: u64 = stand.cohorts.iter().map(|c| c.count() as u64).sum();
     let n_trees = stand.trees.len() as u64;
     let per_ha = |v: f64| v / area_ha;
     StandAnnual {
@@ -656,7 +674,12 @@ pub fn run(stand: &mut Stand, s: &Settings, model: &dyn LightModel) -> Result<Ru
     stand.validate()?;
     let start = stand.year;
     let mut out = RunOutput::default();
-    let lcfg = LightConfig { floor_cell_m: LIGHT_CELL_M, torus: stand.site.torus };
+    let lcfg = LightConfig {
+        floor_cell_m: LIGHT_CELL_M,
+        ray_m: s.light_ray_m,
+        voxel_m: Some(s.voxel_m),
+        torus: stand.site.torus,
+    };
     for y in 0..s.options.years {
         let year = start + y as i32;
         stand.year = year;
@@ -1156,7 +1179,7 @@ mod tests {
         let mut t = stand.trees[0].clone();
         // Full sky: the floor gets the whole incident light, so the tree is in the open.
         let dirs = year_directions(&s.dir, 7, 2000);
-        let light = OpenSky.compute(&stand, &dirs, &LightConfig { floor_cell_m: 1.0, torus: true });
+        let light = OpenSky.compute(&stand, &dirs, &LightConfig::with_defaults(1.0, true));
         let (d0, h0) = (t.dbh_cm, t.height_m);
         let stem0 = t.stem_dry_g;
         t.stem_dry_g = stem0 * 1.2;
@@ -1176,7 +1199,7 @@ mod tests {
         let s = settings(1, 1);
         let stand = demo(&s);
         let dirs = year_directions(&s.dir, 7, 2000);
-        let light = OpenSky.compute(&stand, &dirs, &LightConfig { floor_cell_m: 1.0, torus: true });
+        let light = OpenSky.compute(&stand, &dirs, &LightConfig::with_defaults(1.0, true));
         let mut t = stand.trees[0].clone();
         let before = t.crown_offset_m;
         lateral_step(&mut t, &light, &s.lateral, 0.5);

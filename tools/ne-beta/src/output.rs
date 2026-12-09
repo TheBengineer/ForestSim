@@ -58,9 +58,9 @@ pub const TREE_COLUMNS: [&str; 16] = [
     "crown_base_ft",
     "crown_radius_ft",
     "leaf_area_ft2",
-    "absorbed_spring_ft2",
-    "absorbed_summer_ft2",
-    "absorbed_sky_ft2",
+    "absorbed_spring_mol",
+    "absorbed_summer_mol",
+    "absorbed_sky_mol",
     "npp_lbc",
     "reserve_lbc",
     "mortality_cause",
@@ -151,9 +151,9 @@ pub struct TreeAnnual {
     /// Leaf area, m².
     pub leaf_area_m2: f64,
     /// Absorbed light per pass, FSE m² per year.
-    pub absorbed_spring_m2: f64,
-    pub absorbed_summer_m2: f64,
-    pub absorbed_sky_m2: f64,
+    pub absorbed_spring_mol: f64,
+    pub absorbed_summer_mol: f64,
+    pub absorbed_sky_mol: f64,
     /// Net carbon this year, g C.
     pub npp_g_c: f64,
     /// Reserve at year end, g C.
@@ -197,7 +197,8 @@ pub fn tree_header() -> String {
     TREE_COLUMNS.join(",")
 }
 
-/// One `trees_annual.csv` row (imperial units).
+/// One `trees_annual.csv` row. Lengths and leaf area are imperial; the absorbed
+/// light columns are mol PAR per pass, written unconverted (light has no imperial unit).
 pub fn tree_row(t: &TreeAnnual) -> String {
     let f = |v: f64| format!("{:.6}", v);
     const G_C_TO_LB_C: f64 = 1.0 / 453.592_37;
@@ -212,9 +213,9 @@ pub fn tree_row(t: &TreeAnnual) -> String {
         f(t.crown_base_m * M_TO_FT),
         f(t.crown_radius_m * M_TO_FT),
         f(t.leaf_area_m2 * M2_TO_FT2),
-        f(t.absorbed_spring_m2 * M2_TO_FT2),
-        f(t.absorbed_summer_m2 * M2_TO_FT2),
-        f(t.absorbed_sky_m2 * M2_TO_FT2),
+        f(t.absorbed_spring_mol),
+        f(t.absorbed_summer_mol),
+        f(t.absorbed_sky_mol),
         f(t.npp_g_c * G_C_TO_LB_C),
         f(t.reserve_g_c * G_C_TO_LB_C),
         t.cause.code().to_string(),
@@ -451,9 +452,9 @@ mod tests {
             crown_base_m: 4.0,
             crown_radius_m: 2.0,
             leaf_area_m2: 10.0,
-            absorbed_spring_m2: 1.0,
-            absorbed_summer_m2: 2.0,
-            absorbed_sky_m2: 3.0,
+            absorbed_spring_mol: 1.0,
+            absorbed_summer_mol: 2.0,
+            absorbed_sky_mol: 3.0,
             npp_g_c: 500.0,
             reserve_g_c: 100.0,
             cause: MortalityCause::None,
@@ -461,6 +462,12 @@ mod tests {
         let row = tree_row(&t);
         assert_eq!(row.split(',').count(), TREE_COLUMNS.len());
         assert!(row.ends_with(",none"));
+        // Absorbed light is mol PAR per pass: named _mol and written without conversion.
+        let fields: Vec<&str> = row.split(',').collect();
+        assert_eq!(fields[10], "1.000000");
+        assert_eq!(fields[11], "2.000000");
+        assert_eq!(fields[12], "3.000000");
+        assert!(TREE_COLUMNS[10..13].iter().all(|c| c.ends_with("_mol")));
         assert!(tree_header().starts_with("year,tree_id,species"));
     }
 }

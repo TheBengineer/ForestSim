@@ -736,7 +736,7 @@ mod tests {
     }
 
     fn light_cfg() -> LightConfig {
-        LightConfig { floor_cell_m: 1.0, torus: true }
+        LightConfig::with_defaults(1.0, true)
     }
 
     fn year_set(seed: u64, year: i32) -> Vec<Direction> {

@@ -187,22 +187,49 @@ impl Tree {
     }
 }
 
-/// A seedling cohort. `positions_m.len()` must equal `count`.
+/// Height at which a seedling becomes a tree, m (1.37 m, breast height). Fixed by definition.
+pub const HANDOVER_HEIGHT_M: f64 = 1.37;
+
+/// One seedling. `id` is stable for the seedling's life and keys its survival draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seedling {
+    /// Stable id, unique across all cohorts in the stand. Never reused.
+    pub id: u32,
+    /// Position in block coordinates, m, as (x, y).
+    pub pos_m: [f64; 2],
+    /// Height, m. Below [`HANDOVER_HEIGHT_M`] while the seedling is in a cohort.
+    pub height_m: f64,
+}
+
+/// A seedling cohort: the seedlings that arrived in one year, of one species.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cohort {
     /// Cohort id, unique within the stand.
     pub id: u32,
     /// Species.
     pub species: Species,
-    /// Seedling positions in block coordinates, m, as (x, y).
-    pub positions_m: Vec<[f64; 2]>,
-    /// Number of seedlings in the cohort.
-    pub count: u32,
-    /// Mean height, m.
-    pub mean_height_m: f64,
+    /// Simulation year in which the cohort arrived. Must be no later than `Stand.year`.
+    pub born_year: i32,
+    /// The living seedlings in the cohort.
+    pub seedlings: Vec<Seedling>,
     /// Floor light per year, FSE per m² of ground, as `[spring, summer]`.
-    /// Index 0 is the oldest year.
+    /// Cohort mean. Index 0 is the oldest year. Capped at [`HISTORY_YEARS`].
     pub light_history: Vec<[f64; 2]>,
+}
+
+impl Cohort {
+    /// Number of seedlings in the cohort.
+    pub fn count(&self) -> u32 {
+        self.seedlings.len() as u32
+    }
+
+    /// Mean seedling height, m. Zero for an empty cohort.
+    pub fn mean_height_m(&self) -> f64 {
+        if self.seedlings.is_empty() {
+            return 0.0;
+        }
+        self.seedlings.iter().map(|s| s.height_m).sum::<f64>() / self.seedlings.len() as f64
+    }
 }
 
 /// Site constants.
@@ -245,6 +272,10 @@ pub struct Stand {
     pub trees: Vec<Tree>,
     /// Seedling cohorts.
     pub cohorts: Vec<Cohort>,
+    /// Next seedling id to hand out. Monotone; ids are never reused.
+    pub next_seedling_id: u32,
+    /// Next tree id to hand out. Monotone; ids are never reused.
+    pub next_tree_id: u32,
     /// Seed input rate, seedlings per m² of block per year, before survival.
     pub seed_input_per_m2_yr: f64,
     /// Background mortality rate, fraction per year (`λ_bg` as a probability rate).
@@ -259,12 +290,18 @@ impl Stand {
             year,
             trees: Vec::new(),
             cohorts: Vec::new(),
+            next_seedling_id: 0,
+            next_tree_id: 0,
             seed_input_per_m2_yr: 0.0,
             background_mortality_per_yr: 0.0,
         }
     }
 
-    /// Check ids, positions, cohort counts and per-tree domains.
+    /// Check ids, positions, seedling heights, cohort years and per-tree domains.
+    ///
+    /// Seedling rules: ids unique across all cohorts, positions inside the block,
+    /// heights finite, ≥ 0 and below [`HANDOVER_HEIGHT_M`], and `born_year` no later
+    /// than `year`.
     pub fn validate(&self) -> Result<(), String> {
         let side = self.site.block_side_m;
         let inside = |x: f64, y: f64| x >= 0.0 && x < side && y >= 0.0 && y < side;
@@ -279,18 +316,24 @@ impl Stand {
             }
         }
         let mut cids = std::collections::BTreeSet::new();
+        let mut seedling_ids = std::collections::BTreeSet::new();
         for c in &self.cohorts {
             if !cids.insert(c.id) {
                 return Err(format!("duplicate cohort id {}", c.id));
             }
-            if c.positions_m.len() != c.count as usize {
-                return Err(format!("cohort {}: positions_m length must equal count", c.id));
+            if c.born_year > self.year {
+                return Err(format!("cohort {}: born in {} after stand year {}", c.id, c.born_year, self.year));
             }
-            if !(c.mean_height_m.is_finite() && c.mean_height_m >= 0.0) {
-                return Err(format!("cohort {}: mean height must be finite and ≥ 0", c.id));
-            }
-            if c.positions_m.iter().any(|p| !inside(p[0], p[1])) {
-                return Err(format!("cohort {}: seedling outside block", c.id));
+            for s in &c.seedlings {
+                if !seedling_ids.insert(s.id) {
+                    return Err(format!("duplicate seedling id {}", s.id));
+                }
+                if !inside(s.pos_m[0], s.pos_m[1]) {
+                    return Err(format!("seedling {}: outside block", s.id));
+                }
+                if !(s.height_m.is_finite() && s.height_m >= 0.0 && s.height_m < HANDOVER_HEIGHT_M) {
+                    return Err(format!("seedling {}: height must be finite, ≥ 0 and below 1.37 m", s.id));
+                }
             }
         }
         if !(self.seed_input_per_m2_yr.is_finite() && self.seed_input_per_m2_yr >= 0.0) {
@@ -345,6 +388,79 @@ mod tests {
         assert_eq!(stand.trees[0].cells.n_cells(), 12);
         assert!((stand.trees[0].leaf_area_m2() - 24.0).abs() < 1e-12);
         stand.validate().expect("three-tree stand should validate");
+    }
+
+    fn seedling(id: u32, x: f64, y: f64, h: f64) -> Seedling {
+        Seedling { id, pos_m: [x, y], height_m: h }
+    }
+
+    fn cohort_with(id: u32, born_year: i32, seedlings: Vec<Seedling>) -> Cohort {
+        Cohort {
+            id,
+            species: Species::SugarMaple,
+            born_year,
+            seedlings,
+            light_history: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cohort_count_and_mean_height_are_derived_from_seedlings() {
+        let c = cohort_with(1, 2000, vec![seedling(10, 1.0, 1.0, 0.2), seedling(11, 2.0, 2.0, 0.4)]);
+        assert_eq!(c.count(), 2);
+        assert!((c.mean_height_m() - 0.3).abs() < 1e-12);
+        let empty = cohort_with(2, 2000, Vec::new());
+        assert_eq!(empty.count(), 0);
+        assert_eq!(empty.mean_height_m(), 0.0);
+    }
+
+    #[test]
+    fn valid_seedlings_pass_and_counters_start_at_zero() {
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        assert_eq!((stand.next_seedling_id, stand.next_tree_id), (0, 0));
+        stand.cohorts.push(cohort_with(1, 2000, vec![seedling(0, 5.0, 5.0, 0.1)]));
+        stand.cohorts.push(cohort_with(2, 1999, vec![seedling(1, 6.0, 5.0, 1.3)]));
+        stand.validate().expect("valid seedlings validate");
+    }
+
+    #[test]
+    fn duplicate_seedling_ids_across_cohorts_are_rejected() {
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.cohorts.push(cohort_with(1, 2000, vec![seedling(7, 5.0, 5.0, 0.1)]));
+        stand.cohorts.push(cohort_with(2, 2000, vec![seedling(7, 6.0, 6.0, 0.1)]));
+        assert!(stand.validate().unwrap_err().contains("duplicate seedling id 7"));
+    }
+
+    #[test]
+    fn seedling_outside_block_is_rejected() {
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        let side = stand.site.block_side_m;
+        stand.cohorts.push(cohort_with(1, 2000, vec![seedling(0, side, 5.0, 0.1)]));
+        assert!(stand.validate().unwrap_err().contains("outside block"));
+        stand.cohorts[0].seedlings[0].pos_m = [-0.1, 5.0];
+        assert!(stand.validate().is_err());
+        stand.cohorts[0].seedlings[0].pos_m = [0.0, side - 1e-9];
+        assert!(stand.validate().is_ok());
+    }
+
+    #[test]
+    fn seedling_height_must_be_finite_nonnegative_and_below_breast_height() {
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        for bad in [HANDOVER_HEIGHT_M, 2.0, -0.01, f64::NAN, f64::INFINITY] {
+            stand.cohorts = vec![cohort_with(1, 2000, vec![seedling(0, 5.0, 5.0, bad)])];
+            assert!(stand.validate().unwrap_err().contains("height"), "height {bad} should fail");
+        }
+        stand.cohorts = vec![cohort_with(1, 2000, vec![seedling(0, 5.0, 5.0, HANDOVER_HEIGHT_M - 1e-9)])];
+        assert!(stand.validate().is_ok());
+    }
+
+    #[test]
+    fn cohort_born_after_stand_year_is_rejected() {
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.cohorts.push(cohort_with(1, 2001, vec![seedling(0, 5.0, 5.0, 0.1)]));
+        assert!(stand.validate().unwrap_err().contains("born in 2001"));
+        stand.cohorts[0].born_year = 2000;
+        assert!(stand.validate().is_ok());
     }
 
     #[test]

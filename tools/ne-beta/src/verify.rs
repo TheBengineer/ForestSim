@@ -18,6 +18,8 @@
 //!   is measured at breast height.
 //! - [`crown_cells_in_geometry`]: every occupied crown cell lies inside its
 //!   tree's crown geometry.
+//! - [`seedlings_valid`]: seedling ids unique, positions inside the block,
+//!   heights below breast height, cohorts born no later than the stand year.
 //! - [`manifest_hash_consistent`]: a recorded manifest hash matches the canonical
 //!   manifest text.
 //!
@@ -222,6 +224,39 @@ pub fn trees_at_breast_height(stand: &Stand) -> CheckResult {
     CheckResult::new("trees_at_breast_height", short.len() as f64, 0.0, short.is_empty(), detail)
 }
 
+/// Seedling rules, as in [`Stand::validate`]: ids unique across all cohorts,
+/// positions inside the block, heights finite, ≥ 0 and below [`BREAST_HEIGHT_M`],
+/// and every cohort born no later than the stand year. Value: the number of
+/// violations (0 passes).
+pub fn seedlings_valid(stand: &Stand) -> CheckResult {
+    let side = stand.site.block_side_m;
+    let inside = |p: [f64; 2]| p[0] >= 0.0 && p[0] < side && p[1] >= 0.0 && p[1] < side;
+    let mut ids = std::collections::BTreeSet::new();
+    let mut bad = 0usize;
+    for c in &stand.cohorts {
+        if c.born_year > stand.year {
+            bad += 1;
+        }
+        for s in &c.seedlings {
+            if !ids.insert(s.id) {
+                bad += 1;
+            }
+            if !inside(s.pos_m) {
+                bad += 1;
+            }
+            if !(s.height_m.is_finite() && s.height_m >= 0.0 && s.height_m < BREAST_HEIGHT_M) {
+                bad += 1;
+            }
+        }
+    }
+    let detail = if bad == 0 {
+        format!("{} cohort(s) with valid seedlings", stand.cohorts.len())
+    } else {
+        format!("{bad} seedling or cohort violation(s)")
+    };
+    CheckResult::new("seedlings_valid", bad as f64, 0.0, bad == 0, detail)
+}
+
 /// Number of occupied crown cells of `tree` that lie outside its crown geometry.
 ///
 /// A cell is occupied when its leaf area is non-zero. It is inside when the tree
@@ -298,6 +333,7 @@ pub fn check_stand(stand: &Stand) -> Vec<CheckResult> {
         reserves_non_negative(stand),
         trees_at_breast_height(stand),
         crown_cells_in_geometry(stand),
+        seedlings_valid(stand),
     ]
 }
 
@@ -307,7 +343,7 @@ mod tests {
     use crate::carbon::{run_substep, CarbonEnv, CarbonParams};
     use crate::light::{Direction, LightConfig, LightModel, OpenSky, PerPass};
     use crate::species::Species;
-    use crate::state::{CrownCells, Site};
+    use crate::state::{Cohort, CrownCells, Seedling, Site};
 
     /// A healthy sugar maple: 3 shells × 4 slices, leaf area in slices 1–3, crown base 4 m, height 12 m.
     fn base_tree(id: u32) -> Tree {
@@ -360,7 +396,7 @@ mod tests {
             Direction { dir: [0.0, 0.0, 1.0], weight: 0.6, pass: Pass::Summer },
             Direction { dir: [0.0, 0.0, 1.0], weight: 0.2, pass: Pass::Sky },
         ];
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let light = OpenSky.compute(&stand, &dirs, &cfg);
         let rs = energy_identity(&light);
         assert_eq!(rs.len(), 3);
@@ -371,7 +407,7 @@ mod tests {
     fn energy_identity_fails_when_absorbed_light_is_invented() {
         let stand = Stand::empty(Site::default_ne(), 2000);
         let dirs = [Direction { dir: [0.0, 0.0, 1.0], weight: 0.4, pass: Pass::Spring }];
-        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let cfg = LightConfig::with_defaults(1.0, true);
         let mut light = OpenSky.compute(&stand, &dirs, &cfg);
         // Absorbed light that the floor does not lose: the spring identity breaks by 0.25.
         light.absorbed.spring = vec![0.25];
@@ -528,6 +564,62 @@ mod tests {
         let r = trees_at_breast_height(&stand_with(vec![base_tree(1), short]));
         assert!(!r.passed);
         assert_eq!(r.value, 1.0);
+    }
+
+    // ---- seedlings ----
+
+    fn seedling_stand(cohorts: Vec<Cohort>) -> Stand {
+        let mut s = Stand::empty(Site::default_ne(), 2000);
+        s.cohorts = cohorts;
+        s
+    }
+
+    fn cohort_of(id: u32, born_year: i32, seedlings: Vec<Seedling>) -> Cohort {
+        Cohort { id, species: Species::SugarMaple, born_year, seedlings, light_history: Vec::new() }
+    }
+
+    fn sd(id: u32, x: f64, y: f64, h: f64) -> Seedling {
+        Seedling { id, pos_m: [x, y], height_m: h }
+    }
+
+    #[test]
+    fn valid_seedlings_pass() {
+        let s = seedling_stand(vec![cohort_of(1, 1999, vec![sd(0, 1.0, 1.0, 0.2), sd(1, 2.0, 2.0, 1.36)])]);
+        let r = seedlings_valid(&s);
+        assert!(r.passed, "{}", r.line());
+        assert_eq!(r.value, 0.0);
+        assert!(check_stand(&s).iter().any(|c| c.name == "seedlings_valid" && c.passed));
+    }
+
+    #[test]
+    fn duplicate_seedling_ids_fail() {
+        let s = seedling_stand(vec![
+            cohort_of(1, 2000, vec![sd(5, 1.0, 1.0, 0.1)]),
+            cohort_of(2, 2000, vec![sd(5, 3.0, 3.0, 0.1)]),
+        ]);
+        let r = seedlings_valid(&s);
+        assert!(!r.passed);
+        assert_eq!(r.value, 1.0);
+    }
+
+    #[test]
+    fn seedling_outside_block_fails() {
+        let s = seedling_stand(vec![cohort_of(1, 2000, vec![sd(0, 64.0, 1.0, 0.1)])]);
+        assert!(!seedlings_valid(&s).passed);
+    }
+
+    #[test]
+    fn seedling_at_or_above_breast_height_fails() {
+        let s = seedling_stand(vec![cohort_of(1, 2000, vec![sd(0, 1.0, 1.0, BREAST_HEIGHT_M)])]);
+        assert!(!seedlings_valid(&s).passed);
+        let s = seedling_stand(vec![cohort_of(1, 2000, vec![sd(0, 1.0, 1.0, f64::NAN)])]);
+        assert!(!seedlings_valid(&s).passed);
+    }
+
+    #[test]
+    fn cohort_born_after_stand_year_fails() {
+        let s = seedling_stand(vec![cohort_of(1, 2001, vec![sd(0, 1.0, 1.0, 0.1)])]);
+        assert!(!seedlings_valid(&s).passed);
     }
 
     // ---- crown cells ----

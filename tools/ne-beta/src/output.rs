@@ -192,6 +192,19 @@ pub fn stand_row(s: &StandAnnual) -> String {
     .join(",")
 }
 
+/// The viewer's summary numbers, imperial, as `[tpa, ba, qmd, saw, mean height]`: trees per
+/// acre (5 in and up), basal area ft²/ac (5 in and up), QMD in, sawtimber basal area ft²/ac,
+/// mean height ft. The same columns and conversions as [`stand_row`].
+pub fn summary_imperial(s: &StandAnnual) -> [f64; 5] {
+    [
+        s.tpa5_per_ha * PER_HA_TO_PER_AC,
+        s.ba5_m2_ha * M2_PER_HA_TO_FT2_PER_AC,
+        s.qmd5_cm * CM_TO_IN,
+        s.saw_ba_m2_ha * M2_PER_HA_TO_FT2_PER_AC,
+        s.ht5_m * M_TO_FT,
+    ]
+}
+
 /// Header line of `trees_annual.csv`.
 pub fn tree_header() -> String {
     TREE_COLUMNS.join(",")

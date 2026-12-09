@@ -1,0 +1,187 @@
+# ne-beta contracts
+
+Frozen interfaces for the beta simulator (BUILD_PLAN.md wave 1, tasks T01 to T06).
+Sources: `tools/tuning/SPEC_BETA.md` (§12 wins over §4 and §5), `PLAN_V4.md` §5, §6.6, §6.7.
+
+**Freeze rule.** Changes after the freeze need PM approval and a row in the changelog
+below. Do not rename or renumber anything listed here.
+
+## Units
+
+The engine is SI. Only `output` converts to imperial units.
+
+| Quantity | Engine unit | Output unit (column suffix) |
+|---|---|---|
+| Length, position | m | ft (`_ft`) |
+| DBH | cm | in (`_in`) |
+| Basal area | m² ha⁻¹ | ft² ac⁻¹ (`_ft2_ac`) |
+| Density | ha⁻¹ | ac⁻¹ (`_ac`) |
+| Leaf area | m² | ft² (`_ft2`) |
+| Dry mass | g | (not written) |
+| Carbon | g C | lb C (`_lbc`) |
+| Carbon flux | g C m⁻² yr⁻¹ | lb C ac⁻¹ yr⁻¹ (`_lbc_ac_yr`) |
+| Light | full-sun-equivalent (FSE) m² per year; FSE per m² of ground for irradiance | ft² (`_ft2`) |
+| Extinction | m⁻¹ | (not written) |
+| Mol PAR | mol | (not written) |
+
+Conversions live in `output.rs` as constants. Do not convert anywhere else.
+
+## Module map (`src/lib.rs`)
+
+| Module | Owner | Wave 1 content |
+|---|---|---|
+| `state` | T02 | Implemented |
+| `species` | T02 | Implemented |
+| `light` (mod.rs) | T03 | Implemented: interface, stub model `OpenSky` |
+| `light::{directions, r0, bvh, c1_voxel, c2_fragment, c3_cv}` | T11, T12, T14–T16 | Empty stubs |
+| `params` | T04 | Implemented |
+| `output` | T05 | Implemented |
+| `rng` | T06 | Implemented |
+| `geom` | T10 | Stub |
+| `carbon` | T20 | Stub |
+| `leaf` | T21 | Stub |
+| `alloc` | T22 | Stub |
+| `lateral` | T23 | Stub |
+| `mortality` | T24 | Stub |
+| `recruit` | T25 | Stub |
+| `sim` | T26 | Stub |
+| `verify` | T27 | Stub |
+
+`src/main.rs` (`sim`) is owned by T01 and T26. `validate` is live. The other
+subcommands print "not implemented" and exit 2.
+
+## Public types
+
+### species (T02)
+
+`enum Species { SugarMaple, AmericanBeech, YellowBirch, RedMaple, WhiteAsh, RedOak, EasternHemlock, WhitePine }`
+
+- `Species::ALL`, `code() -> &str` (for example `sugar_maple`), `from_code`, `is_conifer()`.
+- `crown_shape() -> (n_shell, n_slice)`: hemlock (1, 4); others (3, 4).
+
+### state (T02)
+
+`DEFAULT_N_SHELL = 3`, `DEFAULT_N_SLICE = 4`.
+
+`struct CrownCells` (cells stored shell-major, index = shell × n_slice + slice)
+- `n_shell: u8`, `n_slice: u8`
+- `leaf_area_m2: Vec<f64>`: leaf area per cell, m²
+- `k_per_m: Vec<f64>`: extinction per cell, m⁻¹ (k = 0.5 · Ω · LAD, §12 item 1)
+- `new(n_shell, n_slice)`, `for_species(s)`, `n_cells()`, `index(shell, slice)`, `leaf_area_total_m2()`, `validate()`
+
+`struct Tree`
+- `id: u32`: unique in the stand, stable across years
+- `species: Species`
+- `x_m`, `y_m: f64`: stem base in block coordinates, m, in `[0, block_side_m)`
+- `crown_offset_m: [f64; 2]`: crown centre minus stem base, m (east, north)
+- `height_m: f64`, `crown_base_m: f64` (0 ≤ crown base ≤ height), m
+- `dbh_cm: f64`: DBH at 1.37 m, cm
+- `crown_radius_m: f64`: m
+- `cells: CrownCells`
+- `stem_dry_g: f64`: g dry mass. `sapwood_dry_g: f64`: living sapwood, g, ≤ stem
+- `reserve_g_c: f64`: stored carbon, g C
+- `born_year: i32`
+- `lagged_light: Vec<f64>`: per cell, FSE m² per year, from year t−1, summed over passes. Length = n_cells.
+- Methods: `leaf_area_m2()`, `crown_centre_m()`, `validate()`
+
+`struct Cohort`
+- `id: u32`, `species: Species`
+- `positions_m: Vec<[f64; 2]>`: seedling (x, y), m. Length must equal `count`.
+- `count: u32`
+- `mean_height_m: f64`: m
+- `light_history: Vec<[f64; 2]>`: per year, `[spring, summer]` floor light, FSE per m² of ground. Index 0 is the oldest year.
+
+`struct Site`
+- `latitude_deg: f64` (44.0), `fertility: f64` (F, 1.0 at reference, §12 item 5), `diffuse_share: f64` (0.3, in [0, 1]), `block_side_m: f64` (60.0 default), `torus: bool` (true)
+- `Site::default_ne()`
+
+`struct Stand`
+- `site: Site`, `year: i32`, `trees: Vec<Tree>`, `cohorts: Vec<Cohort>`
+- `seed_input_per_m2_yr: f64`: seedlings per m² of block per year, before survival
+- `background_mortality_per_yr: f64`: fraction per year, in [0, 1]
+- `empty(site, year)`, `validate()` (unique ids, positions inside block, cohort counts)
+
+### light (T03)
+
+`enum Pass { Spring, Summer, Sky }` with `ALL` and `index()`.
+
+`struct PerPass<T> { spring, summer, sky }` with `get(pass)`.
+
+`struct Direction { dir: [f64; 3], weight: f64, pass: Pass }`
+- `dir`: unit vector from ground toward source (east, north, up)
+- `weight`: FSE per m² of ground. A pass's weights sum to its incident light.
+
+`struct LightConfig { floor_cell_m: f64, torus: bool }`
+
+`struct FloorGrid { cell_m: f64, n: usize, values: PerPass<Vec<f64>> }`
+- Row-major, `index = iy * n + ix`. Values are FSE per m² of ground.
+- `new(side_m, cell_m)`, `area_m2()`, `sample(x_m, y_m, pass)` (nearest cell, coordinates wrap modulo the covered side)
+
+`struct LightResult`
+- `n_trees`, `n_cells`
+- `absorbed: PerPass<Vec<f64>>`: FSE m² per pass, tree-major, index = tree × n_cells + cell
+- `floor: FloorGrid`
+- `incident: PerPass<f64>`: FSE per m² of ground
+- `transmitted: PerPass<f64>`: FSE m², sum of floor values × cell area
+- `energy_residual() -> PerPass<f64>`
+
+`trait LightModel { fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult; }`
+
+**Energy identity (per pass):** Σ absorbed + transmitted = incident × `floor.area_m2()`.
+Doc test: `OpenSky` closes it. Light models must close it to 1e-9 per ray (§12 item 2).
+
+`incident_per_pass(&[Direction])` and `OpenSky` (stub) are provided.
+
+### params (T04)
+
+Registry CSV columns, in any order, all required:
+`name, unit, category, kind, value, lo, hi, scale, species, source, page, status, note`
+
+- `category`: 1 to 6. `scale`: `linear` or `log` (log needs lo > 0). `lo ≤ value ≤ hi`. Names unique.
+- `Registry::parse(text)`, `version()` (FNV-1a-64 of the file bytes), `get`, `rows`, `len`.
+
+Parameter file: `name = value` lines. `#` starts a comment. The loader rejects unknown keys, duplicates, non-finite values, syntax errors and out-of-domain values. Keys not written take the registry default.
+
+- `Params::parse(text, &Registry) -> Result<Params, ParamError>`
+- `Params::get`, `iter`, `to_text()` (sorted, shortest round-trip floats), `hash_hex()`
+
+The example registry used by the tests is `tests/fixtures/registry_example.csv`. The real registry is `tools/tuning/registry.csv` (T30, Agent B). It copies this schema.
+
+### output (T05)
+
+- Constants: `STAND_COLUMNS`, `TREE_COLUMNS`, `DBH_MIN_STAND_CM = 12.7` (5 in), `SAW_DBH_MIN_CM = 27.94` (11 in).
+- `enum MortalityCause { None, Starvation, Background, Size }`, `code()` gives `none`, `starvation`, `background`, `size`.
+- `struct StandAnnual` (SI): `year`, `ba5_m2_ha`, `qmd5_cm`, `tpa5_per_ha`, `ht5_m`, `saw_ba_m2_ha`, `lai`, `gpp_g_c_m2_yr`, `npp_g_c_m2_yr`, `dead_starve_per_ha`, `dead_background_per_ha`, `dead_size_per_ha`
+- `struct TreeAnnual` (SI): `year`, `tree_id`, `species`, `x_m`, `y_m`, `dbh_cm`, `ht_m`, `crown_base_m`, `crown_radius_m`, `leaf_area_m2`, `absorbed_{spring,summer,sky}_m2`, `npp_g_c`, `reserve_g_c`, `cause`
+- `stand_header()`, `stand_row(&StandAnnual)`, `tree_header()`, `tree_row(&TreeAnnual)`: imperial, fixed 6 decimals.
+- `fnv1a64(&[u8]) -> u64`, `fnv_hex(u64) -> String` (16 lowercase hex digits)
+- `struct Manifest` (see below)
+
+`stand_annual.csv` columns:
+`year, ba5_ft2_ac, qmd5_in, tpa5_ac, ht5_ft, saw_ft2_ac, lai, gpp_lbc_ac_yr, npp_lbc_ac_yr, dead_starve_ac, dead_background_ac, dead_size_ac`
+
+`trees_annual.csv` columns:
+`year, tree_id, species, x_ft, y_ft, dbh_in, ht_ft, crown_base_ft, crown_radius_ft, leaf_area_ft2, absorbed_spring_ft2, absorbed_summer_ft2, absorbed_sky_ft2, npp_lbc, reserve_lbc, mortality_cause`
+
+**Manifest** (`manifest.json`). Canonical text, one `key=value` line each, in this fixed order:
+`schema` (1), `params_hash`, `registry_version`, `git_commit`, `build_profile`, `site`, `initial_stand`, `species_config`, `years`, `step`, `resolution_m`, `tiling`, `sun_config`, `sky_config`, `seed`.
+
+- `hash_hex()` is FNV-1a-64 of the canonical text.
+- `threads` is written to `manifest.json` but **excluded from the hash** (see questions).
+- Golden test: `tests/fixtures/manifest_golden.txt`, hash `ce768d0d3954b6c1`.
+
+### rng (T06)
+
+`enum Stream` (`#[repr(u64)]`, tags fixed): `Mortality=1, SeedArrival=2, Mast=3, Placement=4, SunJitter=5, SkyRotation=6`.
+
+- `splitmix64(u64) -> u64`
+- `u64_draw(seed, stream, year, entity, draw) -> u64`: chained SplitMix64 over each counter component
+- `u01(seed, stream, year, entity, draw) -> f64` in `[0, 1)` with 53 bits
+
+Pure function. Adding an entity leaves other entities' draws unchanged. Tests: χ² uniformity (10 bins, critical 27.88 at p = 0.001), counter independence, per-component sensitivity.
+
+## Changelog
+
+| Date | Change | Approved by |
+|---|---|---|
+| 2026-12-08 | Initial wave-1 freeze (T01–T06) | pending PM review |

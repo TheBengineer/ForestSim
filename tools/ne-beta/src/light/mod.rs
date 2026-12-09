@@ -2,10 +2,11 @@
 //! [`LightModel`]; wave 1 provides only the types and a stub.
 //!
 //! Units and identity:
-//! - A [`Direction`] weight is FSE per m² of ground. A pass's weights sum to
-//!   its incident light, [`LightResult::incident`].
-//! - Absorbed light is FSE·m² per pass (SPEC §12 item 2 segment absorption,
-//!   summed over crown cells).
+//! - A [`Direction`] weight is mol PAR per m² of ground, summed over the pass
+//!   period (WAVE2 Q32). A pass's weights sum to its incident light,
+//!   [`LightResult::incident`].
+//! - Absorbed light is mol PAR per pass, per m² of ground (SPEC §12 item 2 segment
+//!   absorption, summed over crown cells). Carbon divides it by leaf area.
 //! - Energy identity, per pass: Σ absorbed + transmitted = incident × area,
 //!   where `transmitted` is the sum of floor values × floor cell area and
 //!   `area` is `FloorGrid::area_m2()`.
@@ -85,7 +86,7 @@ impl<T> PerPass<T> {
 pub struct Direction {
     /// Unit vector from the ground toward the light source, (east, north, up).
     pub dir: [f64; 3],
-    /// Share of the pass's incident light, FSE per m² of ground.
+    /// Share of the pass's incident light, mol PAR per m² of ground over the pass period.
     pub weight: f64,
     /// Pass this direction belongs to.
     pub pass: Pass,
@@ -100,7 +101,7 @@ pub struct LightConfig {
     pub torus: bool,
 }
 
-/// Ground light on a square grid, per pass, in FSE per m² of ground.
+/// Ground light on a square grid, per pass, in mol PAR per m² of ground over the pass period.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FloorGrid {
     /// Cell size, m.
@@ -166,9 +167,9 @@ pub struct LightResult {
     /// owns `offsets[t]..offsets[t + 1]`, one entry per crown cell, so trees with
     /// different cell counts (hemlock 4, deciduous 12) can share a stand.
     pub offsets: Vec<usize>,
-    /// Absorbed FSE·m² per pass. Index = `offsets[tree] + cell`.
+    /// Absorbed mol PAR per m² of ground per pass. Index = `offsets[tree] + cell`.
     pub absorbed: PerPass<Vec<f64>>,
-    /// Light entering each tree cell per pass, FSE m² (same indexing as
+    /// Light entering each tree cell per pass, mol PAR per m² of ground (same indexing as
     /// `absorbed`). Producers that set `absorbed` must set this too. A real light
     /// model fills it with the light crossing into the cell; [`OpenSky`] has no
     /// crowns and sets zeros. Used by [`LightResult::check_cells`]. It is not part
@@ -176,9 +177,9 @@ pub struct LightResult {
     pub entering: PerPass<Vec<f64>>,
     /// Ground light per pass.
     pub floor: FloorGrid,
-    /// Incident light per pass, FSE per m² of ground (sum of direction weights).
+    /// Incident light per pass, mol PAR per m² of ground (sum of direction weights).
     pub incident: PerPass<f64>,
-    /// Light reaching the ground per pass, FSE·m² (floor values × cell area).
+    /// Light reaching the ground per pass, mol PAR·m² (floor values × cell area).
     pub transmitted: PerPass<f64>,
 }
 
@@ -202,7 +203,7 @@ impl LightResult {
     /// - both vectors have length `offsets[n_trees]`;
     /// - every value is finite and non-negative;
     /// - each cell absorbs no more than enters it (`absorbed ≤ entering`, with
-    ///   relative tolerance 1e-9 and absolute tolerance 1e-12 FSE·m²).
+    ///   relative tolerance 1e-9 and absolute tolerance 1e-12 mol PAR·m²).
     ///
     /// Returns the first violation as a message. This does not touch the energy
     /// identity, which is checked by [`LightResult::energy_residual`].

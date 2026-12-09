@@ -29,7 +29,8 @@
 //! caller should therefore pass a multi-year mean of the light (see the
 //! alternating-light tests).
 //!
-//! Units: carbon g C; light FSE m² per pass; leaf area m²; heights m.
+//! Units: carbon g C; light mol PAR per m² of ground over the pass period (the
+//! scale is applied once, in `light::directions`); leaf area m²; heights m.
 
 use crate::carbon::{self, CarbonEnv, CarbonParams};
 use crate::light::{Pass, PerPass};
@@ -49,7 +50,12 @@ impl Default for LeafParams {
     }
 }
 
-/// Payback Π, g C, of `la_m2` of foliage that receives `absorbed` FSE m² per pass.
+/// Payback Π, g C, of `la_m2` of foliage that receives `absorbed` light.
+///
+/// `absorbed` is mol PAR per m² of ground over the pass period, per pass. The
+/// spring pass is its own substep. The leaf-on light (summer sun plus sky) is one
+/// saturating response, through [`Pass::Summer`] (Q38). `Pass::Sky` is never passed
+/// to the carbon module, which refuses it.
 pub fn payback_g_c(
     absorbed: &PerPass<f64>,
     la_m2: f64,
@@ -57,10 +63,9 @@ pub fn payback_g_c(
     lp: &LeafParams,
     env: &CarbonEnv,
 ) -> f64 {
-    let gain: f64 = Pass::ALL
-        .iter()
-        .map(|&pass| carbon::cell_assimilation(*absorbed.get(pass), la_m2, pass, cp, env))
-        .sum();
+    let spring = carbon::cell_assimilation(absorbed.spring, la_m2, Pass::Spring, cp, env);
+    let leaf_on = carbon::cell_assimilation(absorbed.summer + absorbed.sky, la_m2, Pass::Summer, cp, env);
+    let gain = spring + leaf_on;
     let maint = la_m2 * carbon::foliage_maint_g_c_per_m2_yr(cp);
     let build = la_m2 * carbon::foliage_build_g_c_per_m2(cp);
     lp.lifespan_yr * (gain - maint) - build
@@ -106,9 +111,9 @@ pub fn slice_bottom_m(crown_base_m: f64, height_m: f64, s: usize, n_slice: usize
 
 /// Apply one year of carry-over to `tree`'s crown cells and crown base.
 ///
-/// - `decision_light`: per pass, per cell, absorbed FSE m² used for Π of a cell
-///   that carries foliage (length `n_cells`). Ignored for empty cells.
-/// - `entering`: per pass, per cell, FSE m² of light entering the cell (length
+/// - `decision_light`: per pass, per cell, absorbed mol PAR per m² of ground used for Π
+///   of a cell that carries foliage (length `n_cells`). Ignored for empty cells.
+/// - `entering`: per pass, per cell, mol PAR per m² of ground entering the cell (length
 ///   `n_cells`). Used for Π of an empty cell, since an empty cell absorbs nothing
 ///   and its absorbed light is not a measure of what it would receive (must-fix M2).
 /// - `candidate_la_m2`: per cell, the leaf area an empty cell would carry if
@@ -256,11 +261,45 @@ mod tests {
         }
     }
 
-    /// Decision light for a cell in slice `s`: `frac[s]` of the candidate leaf area,
-    /// in every pass. Cell-independent except through its slice.
+    /// Full-season leaf-on light per m² of leaf, mol PAR: summer sun plus sky, about
+    /// 3000 per season. Split 4:1 between summer and sky, so the sum is what counts.
+    const LEAF_ON_PER_LEAF: f64 = 3000.0;
+    /// Full-season spring (leaf-off) light per m² of leaf, mol PAR, about 600.
+    const SPRING_PER_LEAF: f64 = 600.0;
+
+    /// Absorbed light for `la` m² of leaf at `frac` of a full season (`frac` = 1 is
+    /// the full season). Per pass, mol PAR per m² of ground.
+    fn season_light(frac: f64, la: f64) -> PerPass<f64> {
+        PerPass {
+            spring: SPRING_PER_LEAF * frac * la,
+            summer: 0.8 * LEAF_ON_PER_LEAF * frac * la,
+            sky: 0.2 * LEAF_ON_PER_LEAF * frac * la,
+        }
+    }
+
+    /// Per-cell light for `leaf_area(i)` m² of leaf at `frac(i)` of a full season.
+    fn light_per_cell(
+        n: usize,
+        frac: impl Fn(usize) -> f64,
+        leaf_area: impl Fn(usize) -> f64,
+    ) -> PerPass<Vec<f64>> {
+        let per: Vec<PerPass<f64>> = (0..n).map(|i| season_light(frac(i), leaf_area(i))).collect();
+        PerPass {
+            spring: per.iter().map(|p| p.spring).collect(),
+            summer: per.iter().map(|p| p.summer).collect(),
+            sky: per.iter().map(|p| p.sky).collect(),
+        }
+    }
+
+    /// Light for each cell, valued as if it carried the candidate leaf area `CAND_LA`
+    /// (the tests' crowns are `CAND_LA` m² per cell, empty cells included).
+    fn light_by_cell(n: usize, f: impl Fn(usize) -> f64) -> PerPass<Vec<f64>> {
+        light_per_cell(n, f, |_| CAND_LA)
+    }
+
+    /// Light of `frac[s]` of a full season in each cell of slice `s`, every pass.
     fn light_from_frac(frac: &[f64; 4], n_slice: usize, n_cells: usize) -> PerPass<Vec<f64>> {
-        let v: Vec<f64> = (0..n_cells).map(|i| CAND_LA * frac[slice_of(i, n_slice)]).collect();
-        PerPass { spring: v.clone(), summer: v.clone(), sky: v }
+        light_by_cell(n_cells, |i| frac[slice_of(i, n_slice)])
     }
 
     fn occupancy(t: &Tree) -> Vec<bool> {
@@ -277,9 +316,23 @@ mod tests {
         let lp = LeafParams::default();
         let env = CarbonEnv::default();
         let dark = PerPass { spring: 0.0, summer: 0.0, sky: 0.0 };
-        let bright = PerPass { spring: 0.5, summer: 0.5, sky: 0.5 };
+        let bright = season_light(1.0, 2.0);
         assert!(payback_g_c(&dark, 2.0, &cp, &lp, &env) < 0.0, "no light never pays back");
         assert!(payback_g_c(&bright, 2.0, &cp, &lp, &env) > 0.0, "bright leaves pay back");
+    }
+
+    #[test]
+    fn payback_sums_sky_into_one_leaf_on_response() {
+        // Summer sun and sky are one saturating response: moving light from the sky
+        // to the summer sun leaves the payback unchanged, and the total is what counts.
+        let cp = CarbonParams::default();
+        let lp = LeafParams::default();
+        let env = CarbonEnv::default();
+        let split = PerPass { spring: 300.0, summer: 2400.0, sky: 600.0 };
+        let all_summer = PerPass { spring: 300.0, summer: 3000.0, sky: 0.0 };
+        let a = payback_g_c(&split, 2.0, &cp, &lp, &env);
+        let b = payback_g_c(&all_summer, 2.0, &cp, &lp, &env);
+        assert!((a - b).abs() < 1e-9, "sky joins summer in one response: {a} vs {b}");
     }
 
     #[test]
@@ -290,8 +343,9 @@ mod tests {
         let mut tree = tree_full(CAND_LA);
         let n = tree.cells.n_cells();
         let n_slice = tree.cells.n_slice as usize;
-        // Slices 0 and 1 are in dark shade; slices 2 and 3 are lit.
-        let light = light_from_frac(&[0.0, 0.0, 0.05, 0.5], n_slice, n);
+        // Slices 0 and 1 are in dark shade; slices 2 and 3 are lit. Slice 2 gets a tenth
+        // of a season. At a twentieth of a season its payback falls just under the keep threshold.
+        let light = light_from_frac(&[0.0, 0.0, 0.1, 0.5], n_slice, n);
         let rep = update_foliage(&mut tree, &light, &light, &cand(n), &cp, &lp, &env);
         assert_eq!(rep.dropped, 6, "the six cells of slices 0 and 1 drop");
         assert_eq!(rep.kept, 6);
@@ -431,12 +485,6 @@ mod tests {
         assert!(drop.last().unwrap().iter().all(|&o| !o));
     }
 
-    /// Light for each cell from a function of the cell index.
-    fn light_by_cell(n: usize, f: impl Fn(usize) -> f64) -> PerPass<Vec<f64>> {
-        let v: Vec<f64> = (0..n).map(f).collect();
-        PerPass { spring: v.clone(), summer: v.clone(), sky: v }
-    }
-
     /// True when, for every slice up to the top foliated slice, some shell is foliated.
     fn no_empty_slice_below_top(t: &Tree) -> bool {
         let n_slice = t.cells.n_slice as usize;
@@ -496,10 +544,13 @@ mod tests {
         tree.cells.k_per_m = k.clone();
         // Slice 1 is dark, so shell 0 slice 1 drops. Empty cells that should stay
         // empty (slice 1 and shell 1, slice 3) get no light, so only the drop happens.
-        let light = light_by_cell(n, |i| {
+        // Each cell is valued at its own leaf area (its light per m² of leaf is half
+        // a season, or none in the dark slice).
+        let frac = |i: usize| {
             let (shell, s) = (i / n_slice, slice_of(i, n_slice));
             if s == 1 || (shell == 1 && s == 3) { 0.0 } else { 0.5 }
-        });
+        };
+        let light = light_per_cell(n, frac, |i| if la[i] > 0.0 { la[i] } else { CAND_LA });
         let rep = update_foliage(&mut tree, &light, &light, &cand(n), &cp, &lp, &env);
         assert_eq!(rep.dropped, 1);
         assert_eq!(rep.slices_shifted, 2, "lowest foliage moves from slice 1 to 2 after the drop");

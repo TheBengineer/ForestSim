@@ -20,7 +20,7 @@ The engine is SI. Only `output` converts to imperial units.
 | Dry mass | g | (not written) |
 | Carbon | g C | lb C (`_lbc`) |
 | Carbon flux | g C m⁻² yr⁻¹ | lb C ac⁻¹ yr⁻¹ (`_lbc_ac_yr`) |
-| Light | full-sun-equivalent (FSE) m² per year; FSE per m² of ground for irradiance | ft² (`_ft2`) |
+| Light | mol PAR per m² of ground over the pass period (irradiance and absorbed light; WAVE2 Q32) | (not written) |
 | Extinction | m⁻¹ | (not written) |
 | Mol PAR | mol | (not written) |
 
@@ -81,7 +81,7 @@ subcommands print "not implemented" and exit 2.
 - `stem_dry_g: f64`: g dry mass. `sapwood_dry_g: f64`: living sapwood, g, ≤ stem
 - `reserve_g_c: f64`: stored carbon, g C
 - `born_year: i32`
-- `lagged_light: Vec<f64>`: per cell, FSE m² per year, from year t−1, summed over passes. Length = n_cells.
+- `lagged_light: PerPass<Vec<f64>>`: per pass, per cell, mol PAR per m² of ground over the pass period, from year t−1. Length = n_cells.
 - Methods: `leaf_area_m2()`, `crown_centre_m()`, `validate()`
 
 `struct Cohort`
@@ -89,7 +89,7 @@ subcommands print "not implemented" and exit 2.
 - `positions_m: Vec<[f64; 2]>`: seedling (x, y), m. Length must equal `count`.
 - `count: u32`
 - `mean_height_m: f64`: m
-- `light_history: Vec<[f64; 2]>`: per year, `[spring, summer]` floor light, FSE per m² of ground. Index 0 is the oldest year.
+- `light_history: Vec<[f64; 2]>`: per year, `[spring, summer]` floor light, mol PAR per m² of ground over the pass period. Index 0 is the oldest year.
 
 `struct Site`
 - `latitude_deg: f64` (44.0), `fertility: f64` (F, 1.0 at reference, §12 item 5), `diffuse_share: f64` (0.3, in [0, 1]), `block_side_m: f64` (60.0 default), `torus: bool` (true)
@@ -109,20 +109,20 @@ subcommands print "not implemented" and exit 2.
 
 `struct Direction { dir: [f64; 3], weight: f64, pass: Pass }`
 - `dir`: unit vector from ground toward source (east, north, up)
-- `weight`: FSE per m² of ground. A pass's weights sum to its incident light.
+- `weight`: mol PAR per m² of ground over the pass period. A pass's weights sum to its incident light.
 
 `struct LightConfig { floor_cell_m: f64, torus: bool }`
 
 `struct FloorGrid { cell_m: f64, n: usize, values: PerPass<Vec<f64>> }`
-- Row-major, `index = iy * n + ix`. Values are FSE per m² of ground.
+- Row-major, `index = iy * n + ix`. Values are mol PAR per m² of ground over the pass period.
 - `new(side_m, cell_m)`, `area_m2()`, `sample(x_m, y_m, pass)` (nearest cell, coordinates wrap modulo the covered side)
 
 `struct LightResult`
 - `n_trees`, `n_cells`
-- `absorbed: PerPass<Vec<f64>>`: FSE m² per pass, tree-major, index = tree × n_cells + cell
+- `absorbed: PerPass<Vec<f64>>`: mol PAR per m² of ground per pass, tree-major, index = tree × n_cells + cell
 - `floor: FloorGrid`
-- `incident: PerPass<f64>`: FSE per m² of ground
-- `transmitted: PerPass<f64>`: FSE m², sum of floor values × cell area
+- `incident: PerPass<f64>`: mol PAR per m² of ground over the pass period
+- `transmitted: PerPass<f64>`: mol PAR·m², sum of floor values × cell area
 - `energy_residual() -> PerPass<f64>`
 
 `trait LightModel { fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult; }`
@@ -187,6 +187,11 @@ Pure function. Adding an entity leaves other entities' draws unchanged. Tests: �
 | 2026-12-08 | Initial wave-1 freeze (T01–T06) | pending PM review |
 
 ## Changelog
+
+### 2026-12-09 — light and leaf units (WAVE2 Q32, Q38; M1, M2, M4)
+- Light unit is mol PAR per m² of ground over the pass period, everywhere light is carried: `Direction.weight`, `LightResult.absorbed` and `entering`, `incident`, `transmitted`, `FloorGrid`, `Tree.lagged_light`, `Cohort.light_history`. This replaces FSE. The scale from `∫ sin α dt` to mol PAR is applied once, in `light::directions`; carbon and leaf use the light as given and divide by leaf area where needed. `Tree.lagged_light` type corrected to `PerPass<Vec<f64>>` (matches the entry above).
+- `leaf::payback_g_c`: spring is its own carbon substep. The leaf-on light (summer plus sky) is one saturating response through `Pass::Summer` (Q38). `Pass::Sky` is never passed to carbon.
+- `leaf::update_foliage`: empty cells are valued at their entering light (M2). When the crown base rises, cells re-bin and leaf area is conserved (M4).
 
 ### 2026-12-09 — pre-wave-2 contract fixes (Opus must-change list, WAVE1_DECISIONS.md)
 - `LightResult.n_cells` replaced by `offsets: Vec<usize>` (per-tree start index; mixed hemlock and deciduous stands).

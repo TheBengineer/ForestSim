@@ -19,3 +19,4 @@ pub mod recruit;
 pub mod sim;
 pub mod verify;
 pub mod light;
+pub mod wasm;

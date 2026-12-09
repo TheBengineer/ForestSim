@@ -402,19 +402,18 @@ fn worst_carbon<'a>(results: impl Iterator<Item = &'a CheckResult>) -> Option<Ch
 /// Record this year's invariant results: energy per pass, carbon closure, the stand
 /// checks and recruitment against the seed allowance.
 fn record_checks(
-    out: &mut RunOutput,
     year: i32,
     light: &LightResult,
     outcomes: &[TreeOutcome],
     stand: &Stand,
     seed_allowance: f64,
     arrived: u64,
-) {
+) -> Vec<YearCheck> {
     let mut results: Vec<CheckResult> = verify::energy_identity(light);
     results.extend(worst_carbon(outcomes.iter().flat_map(|o| o.carbon.iter())));
     results.extend(verify::check_stand(stand));
     results.push(verify::no_recruits_without_seed(seed_allowance, arrived));
-    out.checks.extend(results.into_iter().map(|result| YearCheck { year, result }));
+    results.into_iter().map(|result| YearCheck { year, result }).collect()
 }
 
 /// checks.csv: one row per check per year. Detail text is written without commas.
@@ -788,6 +787,63 @@ fn summarise(stand: &Stand, seed: u64, year: i32, flux: &YearFlux) -> StandAnnua
     }
 }
 
+/// The outputs of one simulated year, in the order [`run`] collects them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct YearOutput {
+    /// `trees_annual.csv` rows for this year, one per tree alive at the start of it.
+    pub tree_rows: Vec<String>,
+    /// The `stand_annual.csv` row for this year (imperial units).
+    pub stand_row: String,
+    /// The same stand summary as `stand_row`, in SI units (for viewers that want numbers).
+    pub stand: StandAnnual,
+    /// Invariant results for this year.
+    pub checks: Vec<YearCheck>,
+}
+
+/// Simulate one year, labelled `year`, updating `stand` in place. `lcfg` is the light
+/// configuration of the run (see [`run`]). Sets `stand.year` to `year` first.
+pub fn step_year(
+    stand: &mut Stand,
+    s: &Settings,
+    model: &dyn LightModel,
+    lcfg: &LightConfig,
+    year: i32,
+) -> Result<YearOutput, String> {
+    stand.year = year;
+    let dirs = year_directions(&s.dir, s.options.seed, year);
+    let light = model.compute(&*stand, &dirs, lcfg);
+    check_light(&light)?;
+
+    let ctx = Ctx { s, light: &light, year, seed: s.options.seed };
+    let outcomes = update_all(&mut stand.trees, &ctx, s.options.threads);
+
+    let mut flux = YearFlux::default();
+    let mut keep = Vec::with_capacity(outcomes.len());
+    let mut tree_rows = Vec::with_capacity(outcomes.len());
+    for o in &outcomes {
+        flux.gpp_g_c += o.gpp_g_c;
+        flux.npp_g_c += o.row.npp_g_c;
+        match o.row.cause {
+            MortalityCause::Starvation => flux.dead[0] += 1,
+            MortalityCause::Background => flux.dead[1] += 1,
+            MortalityCause::Size => flux.dead[2] += 1,
+            MortalityCause::None => {}
+        }
+        keep.push(!o.died);
+        tree_rows.push(output::tree_row(&o.row));
+    }
+    let mut keep = keep.into_iter();
+    stand.trees.retain(|_| keep.next().unwrap_or(true));
+
+    let allowance = seed_allowance(stand, s);
+    let report = recruit::step(stand, &light, &s.recruit, s.options.seed)?;
+    stand.validate()?;
+    let stand_annual = summarise(stand, s.options.seed, year, &flux);
+    let stand_row = output::stand_row(&stand_annual);
+    let checks = record_checks(year, &light, &outcomes, stand, allowance, report.seeds_arrived);
+    Ok(YearOutput { tree_rows, stand_row, stand: stand_annual, checks })
+}
+
 /// Run the annual loop for `s.options.years` years, starting at `stand.year`.
 ///
 /// The stand is updated in place. Rows are returned in order; the caller writes them.
@@ -803,38 +859,18 @@ pub fn run(stand: &mut Stand, s: &Settings, model: &dyn LightModel) -> Result<Ru
     };
     for y in 0..s.options.years {
         let year = start + y as i32;
-        stand.year = year;
-        let dirs = year_directions(&s.dir, s.options.seed, year);
-        let light = model.compute(&*stand, &dirs, &lcfg);
-        check_light(&light)?;
-
-        let ctx = Ctx { s, light: &light, year, seed: s.options.seed };
-        let outcomes = update_all(&mut stand.trees, &ctx, s.options.threads);
-
-        let mut flux = YearFlux::default();
-        let mut keep = Vec::with_capacity(outcomes.len());
-        for o in &outcomes {
-            flux.gpp_g_c += o.gpp_g_c;
-            flux.npp_g_c += o.row.npp_g_c;
-            match o.row.cause {
-                MortalityCause::Starvation => flux.dead[0] += 1,
-                MortalityCause::Background => flux.dead[1] += 1,
-                MortalityCause::Size => flux.dead[2] += 1,
-                MortalityCause::None => {}
-            }
-            keep.push(!o.died);
-            out.tree_rows.push(output::tree_row(&o.row));
-        }
-        let mut keep = keep.into_iter();
-        stand.trees.retain(|_| keep.next().unwrap_or(true));
-
-        let allowance = seed_allowance(stand, s);
-        let report = recruit::step(stand, &light, &s.recruit, s.options.seed)?;
-        stand.validate()?;
-        out.stand_rows.push(output::stand_row(&summarise(stand, s.options.seed, year, &flux)));
-        record_checks(&mut out, year, &light, &outcomes, stand, allowance, report.seeds_arrived);
+        let year_out = step_year(stand, s, model, &lcfg, year)?;
+        out.tree_rows.extend(year_out.tree_rows);
+        out.stand_rows.push(year_out.stand_row);
+        out.checks.extend(year_out.checks);
     }
     Ok(out)
+}
+
+/// Stand summary of the stand as it is now (no year simulated). Fluxes are zero, so the
+/// growth and death fields describe no year; the stand and tree fields are exact.
+pub fn stand_summary(stand: &Stand, seed: u64) -> StandAnnual {
+    summarise(stand, seed, stand.year, &YearFlux::default())
 }
 
 /// A demo tree at `dbh_cm` on `(x, y)`, with crown and foliage set from the allometry.

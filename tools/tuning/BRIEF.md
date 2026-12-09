@@ -146,3 +146,10 @@
 - The summer sweep must resolve light through small canopy holes down to the ground. The "24–48 strata per year" figure is too small and is replaced by a convergence requirement.
 - Estimate (to test): a 2 m hole through about 10 m of canopy accepts sun directions within roughly ±6° (about 0.2 rad). Direction spacing must be finer than that, about 3–5°. Across the sun's annual path that is on the order of 100–300 distinct directions, not 24–48. Diffuse light faces the same resolution need.
 - Required test: a canopy with one or more holes; floor light under the hole must converge as the direction count rises. The count is then set by that convergence, not by a fixed number.
+
+## Ray-direction convergence result (beta)
+- Stratified over the time-ordered sun path beats random by about 2× and importance sampling by a similar margin. A fixed grid aliases with the weekly sampling and does not converge.
+- About 200 stratified sun directions a year gives under 5% sparse-light error. Random needs about 512.
+- Diffuse: 46 Fibonacci sky directions, about 3% error overall, 4% on sparse-light cells.
+- Caveat: one synthetic stand, one season, and a reference of 1,246 directions, so error is measured against that reference, not truth. The scene is ellipsoids only.
+- Tricks: stratify on the path; use a Fibonacci set for sky; keep the sparse-light cells as the accuracy target; precompute transmission matrices once per geometry, so any subset costs one matrix product; reuse matrices across years only when crowns do not move.

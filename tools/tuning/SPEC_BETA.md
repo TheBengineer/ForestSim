@@ -18,12 +18,12 @@ Two passes are not the same kind of pass.
 - Accuracy: an approximation. It must be tested on hemlock stems before use (PLAN_V4 §8).
 
 **2.2 Leaf-on pass (summer survival and growth).**
-- Full sweep, reference method: sample the sun over month × hour strata with one jittered sample per stratum each year. Direction count set by convergence of floor light under canopy holes [TBD: convergence test; estimate 100–300 directions a year, untested].
+- Full sweep, reference method: sample the sun over month × hour strata with one jittered sample per stratum each year. Direction count: about 200 stratified directions a year for under 5% error on sparse-light cells (measured on a synthetic 160-crown stand; see §11). Stratified over the time-ordered path, not a fixed grid and not importance sampling.
 - Weight per sample: sin(α) × Δt, where α is altitude.
 - Crown transmission per tree: transmittance along each ray T = exp(−K · chord), summed over crowns in order (entry and exit per crown).
 - Output: absorbed PAR per tree per layer.
 
-**2.3 Diffuse light.** Overcast sky, 16–46 directions [TBD: convergence test; decide whether a per-cell calculation is worth it].
+**2.3 Diffuse light.** Overcast sky, 46 directions on a Fibonacci set (about 3% error overall, 4% on sparse-light cells, against a 512-direction reference). Per-cell calculation is affordable at this count [TBD: confirm it is worth it at full stand scale].
 
 **2.4 Random streams.** Sun jitter stream seeded from (run seed, year). Independent streams for mortality, seed arrival and other processes. Adding a tree does not change another tree's draws.
 
@@ -74,3 +74,20 @@ Two passes are not the same kind of pass.
 
 ## 10. Verification invariants (`sim verify`)
 Carbon closure; non-negative biomass and leaf area; valid crown dimensions; no impossible growth; valid tree IDs; consistent coordinates; no orphaned cohort state; energy conservation (absorbed + transmitted = incident, per ray and in aggregate); height:diameter within bounds.
+
+## 11. Ray-direction convergence (measured, synthetic stand)
+Scene: 160 ellipsoid crowns on 60 × 60 m, 1 m floor grid. Reference: 1,246 sun directions (weekly days May–September, 15-min steps) and 512 sky directions. Error is relative RMSE against the reference, over all cells and over sparse-light cells (reference transmission 0.05–0.5).
+
+| Sun directions | Random | Stratified (time-ordered) | Importance | Fixed grid |
+|---|---|---|---|---|
+| 32 | 16% | 15% | 14% | 9% |
+| 128 | 7.6% | 5.2% | 7.0% | 3.4% |
+| 256 | 5.0% | 2.8% | 5.3% | 5.9% |
+| 512 | 3.1% | 1.3% | 3.8% | 5.7% |
+
+Sparse-light cells: stratified 6.5% at 128, 3.5% at 256, 1.6% at 512. Random needs about 512 for the same accuracy.
+
+Sky (Fibonacci per n): 16 → 7.7% (9.4% sparse); 46 → 3.2% (4.0%); 128 → 1.4%.
+
+Limits: one stand and one season; errors are relative to a 1,246-direction reference, not to a truth; the scene uses ellipsoids for all crowns, including conifers.
+

@@ -2,8 +2,10 @@
 //!
 //! Units: metres (m) for lengths, cm for DBH, g dry mass, g C for carbon,
 //! m² for leaf area, m⁻¹ for extinction, years for ages and years as `i32`
-//! simulation calendar years. Light is in full-sun-equivalent (FSE) m² per
-//! year unless a field says otherwise.
+//! simulation calendar years. Light is in mol PAR. Irradiance, direction weights,
+//! floor values and the per-year light histories are mol PAR per m² of ground over
+//! the pass period. Absorbed light per tree cell is absolute mol PAR per pass (not
+//! per m² of ground). Each light field's doc comment gives its unit.
 
 use crate::light::PerPass;
 use crate::species::Species;
@@ -119,10 +121,12 @@ pub struct Tree {
     pub reserve_g_c: f64,
     /// Simulation year of establishment.
     pub born_year: i32,
-    /// Absorbed FSE m² per cell from the previous year, one vector per pass.
-    /// Each vector has length `cells.n_cells()`. Drives the carry-over rule
-    /// (SPEC §12 item 3). Kept per pass, not summed: carbon runs per substep
-    /// and the light response is nonlinear.
+    /// Decision light: an exponential moving average of absorbed light per cell,
+    /// one vector per pass, each of length `cells.n_cells()`. Units are absolute
+    /// mol PAR per pass per cell, not per m² of ground. The EMA weight of the
+    /// current year is `LIGHT_EMA_WEIGHT` in `sim.rs`. Drives the carry-over rule
+    /// (SPEC §12 item 3). Kept per pass, not summed: carbon runs per substep and
+    /// the light response is nonlinear.
     pub lagged_light: PerPass<Vec<f64>>,
     /// Net primary production of the last [`HISTORY_YEARS`] years, g C, oldest first.
     /// Feeds the starvation hazard (SPEC §7).
@@ -212,7 +216,7 @@ pub struct Cohort {
     pub born_year: i32,
     /// The living seedlings in the cohort.
     pub seedlings: Vec<Seedling>,
-    /// Floor light per year, FSE per m² of ground, as `[spring, summer]`.
+    /// Floor light per year, mol PAR per m² of ground over the pass period, as `[spring, summer]`.
     /// Cohort mean. Index 0 is the oldest year. Capped at [`HISTORY_YEARS`].
     pub light_history: Vec<[f64; 2]>,
 }

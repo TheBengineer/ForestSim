@@ -134,7 +134,7 @@ Common rules for every agent:
   - `CrownCells` has configurable `n_shell` and `n_slice`, leaf area per cell and k per cell.
   - `Tree` holds id, species, stem base and crown-centre offset, height, crown-base height, diameter, crown radius, cells, stem and sapwood mass, reserve, born year and lagged light.
   - Also define `Cohort`, `Site` (latitude 44°, fertility, diffuse share, block side, torus) and `Stand`.
-- **T03:** the trait and result types as in the table. Absorbed light is in units of full-sun-equivalent m² per pass, so the energy identity is dimensionless. Write the identity as a doc test.
+- **T03:** the trait and result types as in the table. Light is in mol PAR: absorbed and transmitted light are absolute mol PAR per pass (absorbed per tree cell, transmitted per block), and irradiance is mol PAR per m² of ground over the pass period. The energy identity is Σ absorbed + transmitted = incident × block area, in mol. Write the identity as a doc test.
 - **T04:** the `params.rs` loader, validating against `registry.csv` given by `--registry`.
 - **T05:**
   - Columns for `stand_annual.csv` and `trees_annual.csv`.

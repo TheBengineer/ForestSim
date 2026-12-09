@@ -337,6 +337,48 @@ pub fn check_stand(stand: &Stand) -> Vec<CheckResult> {
     ]
 }
 
+/// A count-based check: passes when `count` is zero. Value: the count.
+pub fn violations(name: &'static str, count: usize, detail: impl Into<String>) -> CheckResult {
+    CheckResult::new(name, count as f64, 0.0, count == 0, detail)
+}
+
+/// One year as the output files record it: the stand NPP and the sum over that year's
+/// tree rows (used by `sim verify`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct YearTotals {
+    pub year: i32,
+    /// Stand NPP, lb C per acre (`npp_lbc_ac_yr`).
+    pub stand_npp_lbc: f64,
+    /// Sum of the tree rows' NPP, lb C (`npp_lbc`).
+    pub tree_npp_lbc: f64,
+}
+
+/// Square metres per acre, as used by the output units (`output.rs`).
+const M2_PER_ACRE: f64 = 4_046.856_422_4;
+
+/// Stand NPP agrees with the tree rows, year by year. Stand NPP in lb C per acre is the
+/// summed tree NPP in lb C times 4046.86 / block area in m², by the output units, so the
+/// constant comes from the block side in the manifest and not from the data. A corrupted
+/// row therefore cannot set its own reference. Trees per acre are not checked here: the
+/// stand row counts handover recruits and omits this year's deaths, and neither appears
+/// in the tree rows. Value: the number of years that disagree (0 passes).
+pub fn stand_matches_trees(years: &[YearTotals], block_side_m: f64) -> Vec<CheckResult> {
+    let per_lb = M2_PER_ACRE / (block_side_m * block_side_m);
+    // Rounding in the files is 6 decimals, so the tolerance is relative to the stand value.
+    let bad_npp = years
+        .iter()
+        .filter(|y| {
+            let expect = per_lb * y.tree_npp_lbc;
+            !((y.stand_npp_lbc - expect).abs() <= 1e-4 * y.stand_npp_lbc.abs().max(1.0))
+        })
+        .count();
+    vec![violations(
+        "stand_npp_matches_trees",
+        bad_npp,
+        format!("{} year(s) of {} off the summed tree NPP", bad_npp, years.len()),
+    )]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -47,7 +47,11 @@ use crate::geom;
 use crate::lateral::{self, LateralParams, LightSide};
 use crate::leaf::{self, LeafParams};
 use crate::light::directions::{year_directions, DirConfig, SKY_DIRECTIONS};
-use crate::light::{LightConfig, LightModel, LightResult, OpenSky, Pass, PerPass, RAY_M_DEFAULT, VOXEL_M_DEFAULT};
+use crate::light::c1_voxel::C1Voxel;
+use crate::light::c2_fragment::C2Fragment;
+use crate::light::c3_cv::{C3Config, C3Cv};
+use crate::light::r0::R0;
+use crate::light::{Direction, LightConfig, LightModel, LightResult, OpenSky, Pass, PerPass, RAY_M_DEFAULT, VOXEL_M_DEFAULT};
 use crate::mortality::{self, MortalityParams};
 use crate::output::{
     self, Manifest, MortalityCause, StandAnnual, TreeAnnual, DBH_MIN_STAND_CM, STAND_COLUMNS,
@@ -58,6 +62,7 @@ use crate::recruit::{self, RecruitParams};
 use crate::rng::{u01, Stream};
 use crate::species::Species;
 use crate::state::{CrownCells, Site, Stand, Tree, HISTORY_YEARS};
+use crate::verify::{self, violations, CheckResult};
 
 /// Light grid cell, m. Divides the 64 m block exactly (WAVE1 Q22).
 pub const LIGHT_CELL_M: f64 = 1.0;
@@ -143,16 +148,29 @@ impl LightKind {
     }
 }
 
-/// Build the light model for a choice. [`LightKind::Open`] is built in. The other
-/// models are owned by other tasks (R0 by T12, C1 by T14, C2 by T15, C3 by T16) and
-/// their modules are still empty on this branch, so they are an error here.
-pub fn light_model(kind: LightKind) -> Result<Box<dyn LightModel>, String> {
+/// Build the light model for a choice. C1 takes its voxel size from `s.voxel_m`.
+/// Ray spacing is not fixed here: every engine reads `LightConfig::ray_m`, which the
+/// annual loop sets from `s.light_ray_m` on each call.
+pub fn light_model(kind: LightKind, s: &Settings) -> Result<Box<dyn LightModel>, String> {
     match kind {
         LightKind::Open => Ok(Box::new(OpenSky)),
-        other => Err(format!(
-            "light model '{}' is not built on this branch; its module is owned by another task. Use --light open",
-            other.name()
-        )),
+        LightKind::R0 => Ok(Box::new(R0)),
+        LightKind::C1 => Ok(Box::new(C1Voxel::new(s.voxel_m))),
+        LightKind::C2 => Ok(Box::new(C2Fragment)),
+        LightKind::C3 => Ok(Box::new(YearlyC3 { seed: s.options.seed })),
+    }
+}
+
+/// C3 wrapped around R0. The jitter and scramble are fixed by the run seed and the
+/// year, so each year gets fresh sample points (C3Config::new). The year is read from
+/// the stand, which the annual loop sets before each call.
+struct YearlyC3 {
+    seed: u64,
+}
+
+impl LightModel for YearlyC3 {
+    fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
+        C3Cv::new(R0, C3Config::new(self.seed, stand.year)).compute(stand, dirs, cfg)
     }
 }
 
@@ -305,6 +323,8 @@ struct TreeOutcome {
     row: TreeAnnual,
     gpp_g_c: f64,
     died: bool,
+    /// Carbon closure of each substep this year (verify::carbon_closure).
+    carbon: Vec<CheckResult>,
 }
 
 /// Read-only context for the per-tree update.
@@ -315,11 +335,89 @@ struct Ctx<'a> {
     seed: u64,
 }
 
-/// Output of [`run`]: the rows of both CSV files, in order.
+/// Output of [`run`]: the rows of both CSV files, in order, and the invariant
+/// results for every year (checks.csv).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RunOutput {
     pub stand_rows: Vec<String>,
     pub tree_rows: Vec<String>,
+    pub checks: Vec<YearCheck>,
+}
+
+/// One invariant result for one simulated year.
+#[derive(Clone, Debug, PartialEq)]
+pub struct YearCheck {
+    pub year: i32,
+    pub result: CheckResult,
+}
+
+/// Number of standard deviations allowed above the expected seed supply, for the
+/// Poisson arrivals in recruit.rs.
+const SEED_ALLOWANCE_SIGMAS: f64 = 5.0;
+
+/// Expected seed supply this year, seedlings: the seed field summed over the block, times
+/// this year's mast factor, plus [`SEED_ALLOWANCE_SIGMAS`] standard deviations. Arrivals are
+/// Poisson draws about the mean, so a bare mean bound would fail by chance.
+fn seed_allowance(stand: &Stand, s: &Settings) -> f64 {
+    let Some(field) = recruit::seed_field(stand, &s.recruit) else {
+        return 0.0;
+    };
+    let per_m2: f64 = field.density.iter().map(|d| d.iter().sum::<f64>()).sum();
+    let mean = per_m2 * field.cell_m * field.cell_m * recruit::mast_factor(s.options.seed, stand.year, &s.recruit);
+    mean + SEED_ALLOWANCE_SIGMAS * mean.max(0.0).sqrt()
+}
+
+/// The worst carbon closure of a year: a failing result first, then the largest residual.
+fn worst_carbon<'a>(results: impl Iterator<Item = &'a CheckResult>) -> Option<CheckResult> {
+    results
+        .max_by(|a, b| {
+            (!a.passed)
+                .cmp(&!b.passed)
+                .then(a.value.abs().total_cmp(&b.value.abs()))
+        })
+        .cloned()
+}
+
+/// Record this year's invariant results: energy per pass, carbon closure, the stand
+/// checks and recruitment against the seed allowance.
+fn record_checks(
+    out: &mut RunOutput,
+    year: i32,
+    light: &LightResult,
+    outcomes: &[TreeOutcome],
+    stand: &Stand,
+    seed_allowance: f64,
+    arrived: u64,
+) {
+    let mut results: Vec<CheckResult> = verify::energy_identity(light);
+    results.extend(worst_carbon(outcomes.iter().flat_map(|o| o.carbon.iter())));
+    results.extend(verify::check_stand(stand));
+    results.push(verify::no_recruits_without_seed(seed_allowance, arrived));
+    out.checks.extend(results.into_iter().map(|result| YearCheck { year, result }));
+}
+
+/// checks.csv: one row per check per year. Detail text is written without commas.
+pub fn checks_csv(checks: &[YearCheck]) -> String {
+    let mut s = String::from("year,check,passed,value,tolerance,detail\n");
+    for c in checks {
+        let r = &c.result;
+        s.push_str(&format!(
+            "{},{},{},{:e},{:e},{}\n",
+            c.year,
+            r.name,
+            r.passed,
+            r.value,
+            r.tolerance,
+            r.detail.replace([',', '\n'], ";")
+        ));
+    }
+    s
+}
+
+/// Write checks.csv into a run directory.
+pub fn write_checks(dir: &Path, checks: &[YearCheck]) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join("checks.csv"), checks_csv(checks))
 }
 
 /// Check that the light result closes energy and that its cell arrays are consistent.
@@ -475,12 +573,13 @@ fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
     let conifer = tree.species.is_conifer();
     let cut = |v: &[f64]| v[o0..o1].to_vec();
 
-    // Deciduous crowns are leaf-off in spring (SPEC §2.1), so they get no spring light.
-    let spring_abs = if conifer { cut(&light.absorbed.spring) } else { vec![0.0; n] };
+    // Deciduous crowns are leaf-off in spring (SPEC §2.1). Their transparency is set
+    // inside each light engine, so the absorbed values are used as the engine reports them.
+    let spring_abs = cut(&light.absorbed.spring);
     let summer_abs = cut(&light.absorbed.summer);
     let sky_abs = cut(&light.absorbed.sky);
     let entering = PerPass {
-        spring: if conifer { cut(&light.entering.spring) } else { vec![0.0; n] },
+        spring: cut(&light.entering.spring),
         summer: cut(&light.entering.summer),
         sky: cut(&light.entering.sky),
     };
@@ -499,6 +598,7 @@ fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
     let leaf_on: Vec<f64> = summer_abs.iter().zip(&sky_abs).map(|(a, b)| a + b).collect();
     let leaf_params = if conifer { &s.carbon } else { &s.carbon_deciduous };
     budgets.push(carbon::run_substep(tree, &leaf_on, Pass::Summer, leaf_params, &s.env));
+    let carbon_checks: Vec<CheckResult> = budgets.iter().map(verify::carbon_closure).collect();
     let (mut gpp, mut npp, mut growth, mut debt) = (0.0, 0.0, 0.0, 0.0);
     let mut cell_gpp = vec![0.0; n];
     for b in &budgets {
@@ -583,7 +683,7 @@ fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
         reserve_g_c: tree.reserve_g_c,
         cause,
     };
-    TreeOutcome { row, gpp_g_c: gpp, died: cause != MortalityCause::None }
+    TreeOutcome { row, gpp_g_c: gpp, died: cause != MortalityCause::None, carbon: carbon_checks }
 }
 
 /// Update every tree, in parallel over contiguous chunks. Outcomes come back in
@@ -707,9 +807,11 @@ pub fn run(stand: &mut Stand, s: &Settings, model: &dyn LightModel) -> Result<Ru
         let mut keep = keep.into_iter();
         stand.trees.retain(|_| keep.next().unwrap_or(true));
 
-        recruit::step(stand, &light, &s.recruit, s.options.seed)?;
+        let allowance = seed_allowance(stand, s);
+        let report = recruit::step(stand, &light, &s.recruit, s.options.seed)?;
         stand.validate()?;
         out.stand_rows.push(output::stand_row(&summarise(stand, s.options.seed, year, &flux)));
+        record_checks(&mut out, year, &light, &outcomes, stand, allowance, report.seeds_arrived);
     }
     Ok(out)
 }
@@ -948,7 +1050,103 @@ pub fn verify_run(dir: &Path) -> Result<String, String> {
     if stand_rows != years {
         return Err(format!("stand_annual.csv has {stand_rows} rows for {years} years"));
     }
-    Ok(format!("ok: hash {stored}, {years} years, {stand_rows} stand rows, {tree_rows} tree rows"))
+    let side_m: f64 = pairs
+        .iter()
+        .find(|(k, _)| k == "site")
+        .and_then(|(_, v)| v.split(';').find_map(|kv| kv.strip_prefix("side=")).and_then(|x| x.parse().ok()))
+        .ok_or("manifest site has no block side")?;
+    let checks = physical_checks(dir, side_m)?;
+    let failed: Vec<String> = checks.iter().filter(|c| !c.passed).map(|c| c.line()).collect();
+    if !failed.is_empty() {
+        return Err(format!("{} physical check(s) failed:\n{}", failed.len(), failed.join("\n")));
+    }
+    Ok(format!(
+        "ok: hash {stored}, {years} years, {stand_rows} stand rows, {tree_rows} tree rows, {} physical checks passed",
+        checks.len()
+    ))
+}
+
+/// Physical checks on the written files, for `sim verify`. The cells must parse as finite
+/// numbers, and the quantities that cannot be negative must not be. Stand totals must
+/// agree with the tree rows. A checks.csv from `run --check` must have no failing row.
+/// Returns one result per check; the caller decides what fails the run.
+fn physical_checks(dir: &Path, block_side_m: f64) -> Result<Vec<CheckResult>, String> {
+    use std::collections::BTreeMap;
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+    let stand_text = read("stand_annual.csv")?;
+    let tree_text = read("trees_annual.csv")?;
+    let index = |cols: &[&str], name: &str| -> Result<usize, String> {
+        cols.iter().position(|&c| c == name).ok_or_else(|| format!("no column {name}"))
+    };
+    let rows = |text: &str| -> Vec<Vec<String>> {
+        text.lines().skip(1).map(|l| l.split(',').map(str::to_string).collect()).collect()
+    };
+    let stand = rows(&stand_text);
+    let trees = rows(&tree_text);
+
+    // Cells that are not finite numbers, or are negative where that is impossible.
+    let bad_cells = |table: &[Vec<String>], cols: &[&str], text: &[&str], negative_ok: &[&str]| -> usize {
+        let mut bad = 0;
+        for row in table {
+            for (c, cell) in cols.iter().zip(row) {
+                if text.contains(c) {
+                    continue;
+                }
+                match cell.parse::<f64>() {
+                    Ok(v) if v.is_finite() => {
+                        if v < 0.0 && !negative_ok.contains(c) {
+                            bad += 1;
+                        }
+                    }
+                    _ => bad += 1,
+                }
+            }
+        }
+        bad
+    };
+    let mut out = vec![
+        violations(
+            "stand_values_valid",
+            bad_cells(&stand, &STAND_COLUMNS, &[], &["npp_lbc_ac_yr"]),
+            "stand_annual.csv cells finite; non-negative except NPP",
+        ),
+        violations(
+            "tree_values_valid",
+            bad_cells(&trees, &TREE_COLUMNS, &["species", "mortality_cause"], &["npp_lbc", "x_ft", "y_ft"]),
+            "trees_annual.csv cells finite; non-negative except NPP and position",
+        ),
+    ];
+
+    // Yearly totals for the cross-file check. A year of trees with no stand row gets zero stand totals.
+    let (sy, snpp) = (index(&STAND_COLUMNS, "year")?, index(&STAND_COLUMNS, "npp_lbc_ac_yr")?);
+    let (ty, tnpp) = (index(&TREE_COLUMNS, "year")?, index(&TREE_COLUMNS, "npp_lbc")?);
+    let mut by_year: BTreeMap<i32, verify::YearTotals> = BTreeMap::new();
+    let blank = |year: i32| verify::YearTotals { year, stand_npp_lbc: 0.0, tree_npp_lbc: 0.0 };
+    for r in &stand {
+        if let (Ok(y), Ok(npp)) = (r[sy].parse::<i32>(), r[snpp].parse::<f64>()) {
+            by_year.insert(y, verify::YearTotals { stand_npp_lbc: npp, ..blank(y) });
+        }
+    }
+    for r in &trees {
+        if let (Ok(y), Ok(npp)) = (r[ty].parse::<i32>(), r[tnpp].parse::<f64>()) {
+            by_year.entry(y).or_insert_with(|| blank(y)).tree_npp_lbc += npp;
+        }
+    }
+    let years: Vec<verify::YearTotals> = by_year.into_values().collect();
+    out.extend(verify::stand_matches_trees(&years, block_side_m));
+
+    let checks_path = dir.join("checks.csv");
+    if checks_path.exists() {
+        let text = read("checks.csv")?;
+        let body: Vec<&str> = text.lines().skip(1).collect();
+        let failing = body.iter().filter(|l| l.split(',').nth(2) == Some("false")).count();
+        out.push(violations(
+            "checks_csv_all_passed",
+            failing,
+            format!("{failing} failing row(s) of {} in checks.csv", body.len()),
+        ));
+    }
+    Ok(out)
 }
 
 /// One-screen summary of a run directory: manifest key fields, the final stand row and
@@ -1102,8 +1300,109 @@ mod tests {
             assert_eq!(LightKind::parse(k.name()).unwrap(), k);
         }
         assert!(LightKind::parse("bogus").is_err());
-        assert!(light_model(LightKind::R0).is_err(), "R0 is not built on this branch");
-        assert!(light_model(LightKind::Open).is_ok());
+        let s = settings(1, 1);
+        for k in LightKind::ALL {
+            assert!(light_model(k, &s).is_ok(), "{} must build", k.name());
+        }
+    }
+
+    #[test]
+    fn every_light_engine_completes_a_short_run() {
+        // One year, with coarse rays and voxels. The registry values (0.25 m and 0.5 m)
+        // make R0 and C1 too slow for a unit test on the 64 m block, and the stand grows
+        // heavy after its first year.
+        let mut s = settings(1, 1);
+        s.light_ray_m = 2.0;
+        s.voxel_m = 2.0;
+        for k in LightKind::ALL {
+            s.options.light = k;
+            let model = light_model(k, &s).unwrap();
+            let mut stand = demo(&s);
+            let out = run(&mut stand, &s, model.as_ref()).unwrap_or_else(|e| panic!("{} run: {e}", k.name()));
+            assert_eq!(out.stand_rows.len(), 1, "{}", k.name());
+            assert!(out.checks.iter().all(|c| c.result.passed), "{}: {:?}", k.name(), out.checks);
+        }
+    }
+
+    #[test]
+    fn run_records_every_check_each_year_and_they_pass() {
+        let s = settings(2, 3);
+        let mut stand = demo(&s);
+        let out = run(&mut stand, &s, &TestCanopy).expect("run completes");
+        let years: std::collections::BTreeSet<i32> = out.checks.iter().map(|c| c.year).collect();
+        assert_eq!(years.len(), 3, "every simulated year is checked");
+        for name in ["energy_identity_spring", "energy_identity_summer", "energy_identity_sky", "carbon_closure", "reserves_non_negative", "no_recruits_without_seed"] {
+            assert!(out.checks.iter().any(|c| c.result.name == name), "{name} missing");
+        }
+        let failed: Vec<String> = out.checks.iter().filter(|c| !c.result.passed).map(|c| c.result.line()).collect();
+        assert!(failed.is_empty(), "{failed:?}");
+    }
+
+    #[test]
+    fn checks_csv_has_one_row_per_check_and_no_stray_commas() {
+        let s = settings(1, 2);
+        let mut stand = demo(&s);
+        let out = run(&mut stand, &s, &OpenSky).expect("run completes");
+        let text = checks_csv(&out.checks);
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some("year,check,passed,value,tolerance,detail"));
+        let rows: Vec<&str> = lines.collect();
+        assert_eq!(rows.len(), out.checks.len());
+        for r in rows {
+            assert_eq!(r.split(',').count(), 6, "{r}");
+            assert!(r.split(',').nth(2).is_some_and(|p| p == "true" || p == "false"), "{r}");
+        }
+    }
+
+    /// Write a short OpenSky run into a fresh directory and return it.
+    fn written_run(tag: &str) -> std::path::PathBuf {
+        let s = settings(1, 3);
+        let mut stand = demo(&s);
+        let desc = stand_description("demo", &stand);
+        let out = run(&mut stand, &s, &OpenSky).unwrap();
+        let m = manifest(&params(), 0x0123, &s, &desc, "test");
+        let dir = std::env::temp_dir().join(format!("ne_beta_verify_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_run(&dir, &out, &m).unwrap();
+        dir
+    }
+
+    #[test]
+    fn verify_catches_a_corrupted_tree_row() {
+        let dir = written_run("tree");
+        verify_run(&dir).expect("clean run verifies");
+        let path = dir.join("trees_annual.csv");
+        let text = std::fs::read_to_string(&path).unwrap();
+        // Replace the first NPP value in the first data row (column 14) with a large number.
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let mut cells: Vec<String> = lines[1].split(',').map(str::to_string).collect();
+        cells[13] = "12345.0".into();
+        lines[1] = cells.join(",");
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+        let err = verify_run(&dir).expect_err("corrupted tree NPP must fail");
+        assert!(err.contains("stand_npp_matches_trees"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verify_catches_a_non_finite_stand_value_and_a_failing_checks_file() {
+        let dir = written_run("stand");
+        let path = dir.join("stand_annual.csv");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replacen(",0.000000,", ",NaN,", 1)).unwrap();
+        let err = verify_run(&dir).expect_err("a NaN stand cell must fail");
+        assert!(err.contains("stand_values_valid"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let dir = written_run("checks");
+        std::fs::write(
+            dir.join("checks.csv"),
+            "year,check,passed,value,tolerance,detail\n2000,carbon_closure,false,1e0,1e-9,bad\n",
+        )
+        .unwrap();
+        let err = verify_run(&dir).expect_err("a failing checks.csv row must fail verify");
+        assert!(err.contains("checks_csv_all_passed"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

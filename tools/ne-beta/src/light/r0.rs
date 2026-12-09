@@ -17,6 +17,7 @@
 //!   image hit by a ray gives exact cell segments through [`ellipsoid_segments`] or
 //!   [`cone_segments`].
 //! - Overlap: all segments of one ray are split at every segment boundary (an event).
+//!   The sweep starts on the sun side (largest `t`) and runs toward the ground.
 //!   In each elementary interval with active set `S` the flux `F` is attenuated by
 //!   `exp(−Σ k·ℓ)`, and the energy taken, `F − F_out`, is shared among the active
 //!   segments in proportion to their extinction `k` (k-share mixing, branch R2
@@ -232,24 +233,28 @@ impl Scene {
 
 /// Mix the segments of one ray and return the flux that reaches the ground.
 ///
-/// `entries` is sorted by `t0` in place. Each elementary interval between event
-/// parameters has an active set; the energy taken there is shared by extinction
-/// (`k / Σk`). `absorbed` and `entering` are indexed by the segment's cell.
+/// The ray runs from the ground (t = 0) toward the sun, so light enters each crown at
+/// its sun-side end `t1`, and the sweep runs from the largest `t` down to the ground.
+/// `entries` is sorted by `t1` (descending) in place. Each elementary interval between
+/// event parameters has an active set; the energy taken there is shared by extinction
+/// (`k / Σk`). `absorbed` and `entering` are indexed by the segment's cell. A segment's
+/// entering flux is credited when the sweep reaches its `t1`.
 fn mix_ray(entries: &mut [Entry], flux0: f64, absorbed: &mut [f64], entering: &mut [f64]) -> f64 {
     if entries.is_empty() {
         return flux0;
     }
-    entries.sort_by(|a, b| a.t0.total_cmp(&b.t0));
+    entries.sort_by(|a, b| b.t1.total_cmp(&a.t1));
     let mut events: Vec<f64> = entries.iter().flat_map(|e| [e.t0, e.t1]).collect();
     events.sort_by(f64::total_cmp);
     events.dedup();
 
     let mut flux = flux0;
     let mut next = 0;
-    for w in events.windows(2) {
+    // Sun side first: elementary intervals from the largest t downward.
+    for w in events.windows(2).rev() {
         let (ta, tb) = (w[0], w[1]);
-        // Segments starting here see the flux that arrives at their entry.
-        while next < entries.len() && entries[next].t0 <= ta {
+        // Segments whose sun-side end is reached see the flux that arrives there.
+        while next < entries.len() && entries[next].t1 >= tb {
             entering[entries[next].cell] += flux;
             next += 1;
         }
@@ -559,6 +564,60 @@ mod tests {
         assert!(a > 0.0 && b > 0.0);
         assert!((a / (a + b) - 0.5).abs() < 1e-6, "split {a} vs {b}");
         assert!(res.energy_residual().sky.abs() < 1e-9);
+    }
+
+    #[test]
+    fn stacked_crowns_sun_side_first() {
+        // Two identical ellipsoids, horizontal radius 3 m, one shell and one slice each
+        // (so one cell per crown), k = 0.5 /m: tree 0 at z 0–4 m (lower), tree 1 at
+        // z 2–6 m (upper). Zenith sun, 60 m block, overhead beam of weight 1.
+        // Expected shares are absorbed / (incident × block area), as in the C2 engine
+        // (tools/tuning/approx/report.md, section 2).
+        const C2_LOWER: f64 = 1.644345e-3;
+        const C2_UPPER: f64 = 5.310113e-3;
+        // The C2 values are printed to 7 significant figures, so their own rounding is up
+        // to 3e-7 relative. Compare at 1e-6: above that rounding, far below any engine gap.
+        const TOL_PRINTED: f64 = 1e-6;
+        let side = 60.0;
+        let single = |id: u32, base: f64, top: f64| {
+            let mut t = tree(id, Species::SugarMaple, 30.0, 30.0, base, top, 3.0, 0.5);
+            t.cells = CrownCells { n_shell: 1, n_slice: 1, leaf_area_m2: vec![1.0], k_per_m: vec![0.5] };
+            t.lagged_light = PerPass { spring: vec![0.0], summer: vec![0.0], sky: vec![0.0] };
+            t
+        };
+        let stand = stand_with(side, vec![single(1, 0.0, 4.0), single(2, 2.0, 6.0)]);
+        let res = R0.compute(&stand, &overhead(1.0, Pass::Summer), &cfg(1.0, true));
+
+        let block_area = side * side;
+        let lower = tree_absorbed(&res, 0, Pass::Summer) / block_area;
+        let upper = tree_absorbed(&res, 1, Pass::Summer) / block_area;
+        assert!(upper > lower, "upper {upper} must exceed lower {lower}");
+        assert!((lower - C2_LOWER).abs() / C2_LOWER < TOL_PRINTED, "lower {lower:e} vs C2 {C2_LOWER:e}");
+        assert!((upper - C2_UPPER).abs() / C2_UPPER < TOL_PRINTED, "upper {upper:e} vs C2 {C2_UPPER:e}");
+
+        // The upper crown is the first thing the beam meets: every ray that enters it
+        // carries the full beam there. Count the rays through the upper crown's
+        // footprint (horizontal radius 3 m) on the ray grid, `ray_m` = 0.25 m.
+        let ray = RAY_M_DEFAULT;
+        let n = (side / ray).round() as usize;
+        let mut hits = 0usize;
+        for iy in 0..n {
+            for ix in 0..n {
+                let x = (ix as f64 + 0.5) * ray - 30.0;
+                let y = (iy as f64 + 0.5) * ray - 30.0;
+                if x * x + y * y < 9.0 {
+                    hits += 1;
+                }
+            }
+        }
+        let beam_on_upper = hits as f64 * ray * ray;
+        let entering_upper: f64 = res.entering.get(Pass::Summer)[res.offsets[1]..res.offsets[2]].iter().sum();
+        assert!(
+            (entering_upper - beam_on_upper).abs() / beam_on_upper < 1e-9,
+            "upper entering {entering_upper} vs full beam {beam_on_upper}"
+        );
+        assert!(res.energy_residual().summer.abs() < 1e-9);
+        assert_eq!(res.check_cells(), Ok(()));
     }
 
     #[test]

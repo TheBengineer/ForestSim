@@ -196,11 +196,15 @@ def _trace_block(S, fx, fy, v):
     if seg_lo.size == 0:
         return np.ones(nr), np.zeros(S.n_cells)
 
-    return _mix(nr, S.n_cells, ray_seg, seg_cell, seg_k, seg_lo, seg_hi)
+    # The ray runs from the ground toward the sun (t increases toward the sun), so the
+    # sweep must start on the sun side. _mix sweeps in increasing argument, so pass -t.
+    return _mix(nr, S.n_cells, ray_seg, seg_cell, seg_k, -seg_hi, -seg_lo)
 
 
 def _mix(nr, n_cells, ray, cell, k, lo, hi):
-    """Event-sorted k-share mixing. Returns (T per ray, absorbed per cell summed over rays)."""
+    """Event-sorted k-share mixing, swept in increasing `lo`/`hi`. Callers pass the sweep
+    coordinate (minus the ray parameter t, so the sweep runs sun side first).
+    Returns (T per ray, absorbed per cell summed over rays)."""
     S = ray.size
     ev_ray = np.concatenate([ray, ray])
     ev_t = np.concatenate([lo, hi])
@@ -315,7 +319,36 @@ def selftest(verbose=True):
         if verbose:
             print(f"  dir closure {cl:.1e}, floor vs march max {np.max(np.abs(f - g)):.2e}")
     print(f"selftest worst floor-vs-march error {worst:.2e} (march step 0.5 mm)")
+    stacked_crowns_sun_side_first(verbose)
     return worst
+
+
+def stacked_crowns_sun_side_first(verbose=True, tol=1e-6):
+    """Overlap order. Two identical ellipsoids (R 3 m, H 4 m, k 0.5 /m) stacked on one axis:
+    lower at z 0-4 m, upper at z 2-6 m. Zenith sun, 60 m block, 0.25 m ray grid (ray origins at
+    (i + 0.5) * 0.25 m, as in the Rust tracer). The sun-side sweep gives the upper crown the
+    larger share. Expected shares are the C2 values (tools/tuning/approx/report.md, section 2),
+    printed to 7 significant figures, so `tol` (1e-6) sits above their rounding (3e-7 relative).
+    Returns (lower, upper) absorbed fractions of the beam."""
+    sc = {
+        "x": np.array([30.0, 30.0]), "y": np.array([30.0, 30.0]),
+        "z0": np.array([0.0, 2.0]), "H": np.array([4.0, 4.0]), "R": np.array([3.0, 3.0]),
+        "kind": np.zeros(2, np.int64), "n_shell": np.ones(2, np.int64), "n_slice": np.ones(2, np.int64),
+        "k": np.full(2, 0.5),
+    }
+    g = np.arange(0.125, 60.0, 0.25)
+    fx, fy = np.meshgrid(g, g)
+    fx = fx.ravel(); fy = fy.ravel()
+    floor, cells = trace_direction(Scene(sc), fx, fy, np.array([0.0, 0.0, 1.0]))
+    lower, upper = float(cells[0]), float(cells[1])
+    expected = {"lower": (lower, 1.644345e-3), "upper": (upper, 5.310113e-3)}
+    if verbose:
+        print(f"stacked crowns: lower {lower:.9e}, upper {upper:.9e}, closure {closure_error(floor, cells):.1e}")
+    assert upper > lower, f"upper {upper} must exceed lower {lower}"
+    for name, (got, exp) in expected.items():
+        assert abs(got - exp) / exp < tol, f"{name} {got:.9e} vs C2 {exp:.6e}"
+    assert abs(closure_error(floor, cells)) < 1e-9
+    return lower, upper
 
 
 if __name__ == "__main__":

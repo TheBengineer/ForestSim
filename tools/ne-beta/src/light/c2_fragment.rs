@@ -32,7 +32,7 @@
 //! deciduous species has extinction zero, so it does not shade the floor.
 //! Conifers keep their extinction in every pass.
 
-use super::{cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass};
+use super::{blocked_sum, cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass, Sums};
 use crate::geom::{cone_segments, crown_geometry, ellipsoid_segments, Cone, Crown, Ellipsoid, Ray, Segment};
 use crate::state::Stand;
 
@@ -211,13 +211,6 @@ impl LightModel for C2Fragment {
 
         let offsets = cell_offsets(&stand.trees);
         let len = *offsets.last().unwrap_or(&0);
-        let mut absorbed = PerPass {
-            spring: vec![0.0; len],
-            summer: vec![0.0; len],
-            sky: vec![0.0; len],
-        };
-        let mut entering = absorbed.clone();
-
         // Crowns, with their cell grids, built once per call.
         let crowns: Vec<Option<(Crown, u8, u8)>> = stand
             .trees
@@ -230,16 +223,16 @@ impl LightModel for C2Fragment {
             }
         }
 
-        for d in dirs {
+        let sums = blocked_sum(dirs, || Sums::zeros(n * n, len), |acc, d| {
             let w = d.weight;
-            let pass_floor = floor.values.get_mut_pass(d.pass);
+            let pass_floor = acc.floor.get_mut(d.pass);
             let norm = (d.dir[0] * d.dir[0] + d.dir[1] * d.dir[1] + d.dir[2] * d.dir[2]).sqrt();
             // No crown light below the horizon. The ground still receives the weight.
             if !(norm.is_finite() && norm > 0.0) || d.dir[2] / norm <= 1e-12 {
                 for v in pass_floor.iter_mut() {
                     *v += w;
                 }
-                continue;
+                return;
             }
             let u = [d.dir[0] / norm, d.dir[1] / norm, d.dir[2] / norm];
             let s = [u[0] / u[2], u[1] / u[2]];
@@ -304,8 +297,8 @@ impl LightModel for C2Fragment {
             // `w × ray_area` of absorbable flux, and its floor share goes to the
             // floor cell that contains it, as a per-m² value.
             let scale = w * ray_area;
-            let pass_abs = absorbed.get_mut_pass(d.pass);
-            let pass_ent = entering.get_mut_pass(d.pass);
+            let pass_abs = acc.absorbed.get_mut(d.pass);
+            let pass_ent = acc.entering.get_mut(d.pass);
             let mut start = 0;
             for pix in 0..npix {
                 let mut end = start;
@@ -318,7 +311,8 @@ impl LightModel for C2Fragment {
                 pass_floor[floor_idx] += w * t_floor * ray_area / cell_area;
                 start = end;
             }
-        }
+        }, |a, b| a.add(b));
+        floor.values = sums.floor;
 
         let incident = incident_per_pass(dirs);
         let transmitted = PerPass {
@@ -329,8 +323,8 @@ impl LightModel for C2Fragment {
         LightResult {
             n_trees: stand.trees.len(),
             offsets,
-            absorbed,
-            entering,
+            absorbed: sums.absorbed,
+            entering: sums.entering,
             floor,
             incident,
             transmitted,
@@ -338,20 +332,6 @@ impl LightModel for C2Fragment {
     }
 }
 
-/// Mutable access to one pass of a [`PerPass`].
-trait PassMut<T> {
-    fn get_mut_pass(&mut self, pass: Pass) -> &mut T;
-}
-
-impl<T> PassMut<T> for PerPass<T> {
-    fn get_mut_pass(&mut self, pass: Pass) -> &mut T {
-        match pass {
-            Pass::Spring => &mut self.spring,
-            Pass::Summer => &mut self.summer,
-            Pass::Sky => &mut self.sky,
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -525,6 +505,47 @@ mod tests {
             let y: f64 = b.absorbed.get(pass).iter().sum();
             assert!((x - y).abs() < 1e-12);
         }
+    }
+
+    /// Every value of a result as bit patterns, so comparing the vectors compares bytes.
+    fn result_bits(res: &LightResult) -> Vec<u64> {
+        let mut out = Vec::new();
+        for p in [&res.absorbed, &res.entering, &res.floor.values] {
+            for v in [&p.spring, &p.summer, &p.sky] {
+                out.extend(v.iter().map(|x| x.to_bits()));
+            }
+        }
+        for v in [&res.transmitted, &res.incident] {
+            out.extend([v.spring, v.summer, v.sky].iter().map(|x| x.to_bits()));
+        }
+        out
+    }
+
+    #[test]
+    fn c2_bytes_are_identical_for_one_and_eight_threads() {
+        let stand = twenty_crown_stand();
+        // 40 directions in three blocks of DIR_BLOCK, all three passes, sun and sky.
+        let dirs: Vec<Direction> = (0..40)
+            .map(|i| {
+                let az = (i as f64 * 37.0).to_radians();
+                let alt = (8.0 + (i % 7) as f64 * 12.0).to_radians();
+                let pass = match i % 3 {
+                    0 => Pass::Spring,
+                    1 => Pass::Summer,
+                    _ => Pass::Sky,
+                };
+                Direction {
+                    dir: [alt.cos() * az.cos(), alt.cos() * az.sin(), alt.sin()],
+                    weight: 0.1 + (i % 5) as f64 * 0.05,
+                    pass,
+                }
+            })
+            .collect();
+        let cfg = LightConfig::with_defaults(1.0, true);
+        let one = crate::light::compute_chunked(&C2Fragment, &stand, &dirs, &cfg, 1, None);
+        let eight = crate::light::compute_chunked(&C2Fragment, &stand, &dirs, &cfg, 8, None);
+        assert_eq!(result_bits(&one), result_bits(&eight), "C2 bytes differ between 1 and 8 threads");
+        assert!(one.energy_residual().summer.abs() < 1e-9);
     }
 
     #[test]

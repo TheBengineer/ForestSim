@@ -82,6 +82,15 @@ impl<T> PerPass<T> {
             Pass::Sky => &self.sky,
         }
     }
+
+    /// Mutably borrow the value for one pass.
+    pub fn get_mut(&mut self, pass: Pass) -> &mut T {
+        match pass {
+            Pass::Spring => &mut self.spring,
+            Pass::Summer => &mut self.summer,
+            Pass::Sky => &mut self.sky,
+        }
+    }
 }
 
 /// One sampled light direction.
@@ -283,6 +292,167 @@ pub fn incident_per_pass(dirs: &[Direction]) -> PerPass<f64> {
         }
     }
     out
+}
+
+/// Directions per summation block. Every engine adds its per-direction contributions
+/// in blocks of this many directions, in order, so the bytes of a result do not depend
+/// on the thread count (cached fit runs stay valid when threads are added later).
+pub const DIR_BLOCK: usize = 16;
+
+/// Sum `per_dir` over `dirs` in blocks of [`DIR_BLOCK`]. Each block fills its own
+/// partial from `zero()`, and the partials are added to the total in block order.
+pub fn blocked_sum<A>(
+    dirs: &[Direction],
+    zero: impl Fn() -> A,
+    mut per_dir: impl FnMut(&mut A, &Direction),
+    add: impl Fn(&mut A, &A),
+) -> A {
+    let mut total = zero();
+    for block in dirs.chunks(DIR_BLOCK) {
+        let mut part = zero();
+        for d in block {
+            per_dir(&mut part, d);
+        }
+        add(&mut total, &part);
+    }
+    total
+}
+
+/// Run a model over the directions on `threads` workers.
+///
+/// The directions are cut into blocks of `block_override` directions, or of
+/// [`DIR_BLOCK`] by default. The block size does not depend on `threads`. Workers take
+/// blocks from a shared counter, and each block result is added into the total in
+/// block order, whichever thread finished first. So the bytes of the result are the
+/// same for any thread count. Every field is linear in the direction weights.
+pub fn compute_chunked<M: LightModel + Sync>(
+    model: &M,
+    stand: &crate::state::Stand,
+    dirs: &[Direction],
+    cfg: &LightConfig,
+    threads: usize,
+    block_override: Option<usize>,
+) -> LightResult {
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    /// Running ordered sum of block results.
+    struct Ordered {
+        next_to_add: usize,
+        acc: Option<LightResult>,
+        pending: BTreeMap<usize, LightResult>,
+    }
+
+    let threads = threads.max(1);
+    let block = block_override.unwrap_or(DIR_BLOCK).max(1);
+    let blocks: Vec<&[Direction]> = dirs.chunks(block).collect();
+    let next = AtomicUsize::new(0);
+    let state = Mutex::new(Ordered {
+        next_to_add: 0,
+        acc: None,
+        pending: BTreeMap::new(),
+    });
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let b = next.fetch_add(1, Ordering::Relaxed);
+                if b >= blocks.len() {
+                    break;
+                }
+                let res = model.compute(stand, blocks[b], cfg);
+                let mut guard = state.lock().expect("light state lock");
+                let st = &mut *guard;
+                st.pending.insert(b, res);
+                while let Some(r) = st.pending.remove(&st.next_to_add) {
+                    st.acc = Some(match st.acc.take() {
+                        None => r,
+                        Some(a) => add_results(a, r),
+                    });
+                    st.next_to_add += 1;
+                }
+            });
+        }
+    });
+    let st = state.into_inner().expect("light state lock");
+    st.acc.expect("at least one direction")
+}
+
+/// Sum two results computed over disjoint direction sets. Every field is linear in
+/// the direction weights, so the sum is the result for the union.
+fn add_results(mut a: LightResult, b: LightResult) -> LightResult {
+    fn add_vec(a: &mut [f64], b: &[f64]) {
+        for (x, y) in a.iter_mut().zip(b) {
+            *x += y;
+        }
+    }
+    add_vec(&mut a.absorbed.spring, &b.absorbed.spring);
+    add_vec(&mut a.absorbed.summer, &b.absorbed.summer);
+    add_vec(&mut a.absorbed.sky, &b.absorbed.sky);
+    add_vec(&mut a.entering.spring, &b.entering.spring);
+    add_vec(&mut a.entering.summer, &b.entering.summer);
+    add_vec(&mut a.entering.sky, &b.entering.sky);
+    add_vec(&mut a.floor.values.spring, &b.floor.values.spring);
+    add_vec(&mut a.floor.values.summer, &b.floor.values.summer);
+    add_vec(&mut a.floor.values.sky, &b.floor.values.sky);
+    a.incident.spring += b.incident.spring;
+    a.incident.summer += b.incident.summer;
+    a.incident.sky += b.incident.sky;
+    a.transmitted.spring += b.transmitted.spring;
+    a.transmitted.summer += b.transmitted.summer;
+    a.transmitted.sky += b.transmitted.sky;
+    a
+}
+
+/// Per-direction sums of one engine: floor light per pass, and absorbed and entering
+/// per tree cell per pass.
+#[derive(Clone, Debug)]
+pub struct Sums {
+    pub floor: PerPass<Vec<f64>>,
+    pub absorbed: PerPass<Vec<f64>>,
+    pub entering: PerPass<Vec<f64>>,
+}
+
+impl Sums {
+    /// Zeroed sums for a floor of `n_floor` cells and `n_cells` tree cells.
+    pub fn zeros(n_floor: usize, n_cells: usize) -> Self {
+        Sums {
+            floor: PerPass {
+                spring: vec![0.0; n_floor],
+                summer: vec![0.0; n_floor],
+                sky: vec![0.0; n_floor],
+            },
+            absorbed: PerPass {
+                spring: vec![0.0; n_cells],
+                summer: vec![0.0; n_cells],
+                sky: vec![0.0; n_cells],
+            },
+            entering: PerPass {
+                spring: vec![0.0; n_cells],
+                summer: vec![0.0; n_cells],
+                sky: vec![0.0; n_cells],
+            },
+        }
+    }
+
+    /// Add another block's sums into this one, element by element.
+    pub fn add(&mut self, other: &Sums) {
+        for (a, b) in [
+            (&mut self.floor.spring, &other.floor.spring),
+            (&mut self.floor.summer, &other.floor.summer),
+            (&mut self.floor.sky, &other.floor.sky),
+            (&mut self.absorbed.spring, &other.absorbed.spring),
+            (&mut self.absorbed.summer, &other.absorbed.summer),
+            (&mut self.absorbed.sky, &other.absorbed.sky),
+            (&mut self.entering.spring, &other.entering.spring),
+            (&mut self.entering.summer, &other.entering.summer),
+            (&mut self.entering.sky, &other.entering.sky),
+        ] {
+            for (x, y) in a.iter_mut().zip(b) {
+                *x += y;
+            }
+        }
+    }
 }
 
 /// Start index of each tree's cells in the absorbed arrays, length `n + 1`.

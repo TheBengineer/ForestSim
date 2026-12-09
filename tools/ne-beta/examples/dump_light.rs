@@ -31,27 +31,27 @@
 //! Fractions are dimensionless and per pass. The diffuse mix is applied in Python.
 //!
 //! Threads take blocks of directions from a shared queue and the block results are summed
-//! in block order, so the output does not depend on thread scheduling. --block B sets the
-//! block size (default: about 1/8 of an even share per thread). The timing line reports the
-//! wall-clock time of the light computation only.
+//! in block order, so the output does not depend on thread scheduling. The block size is
+//! fixed at 16 directions (`DIR_BLOCK`) and does not depend on --threads, so the bytes of
+//! the output are the same for any thread count. --block B overrides the block size (this
+//! changes the bytes). The timing line reports the wall-clock time of the light computation
+//! only.
 //!
 //! Deterministic: the only randomness is the production jitter, keyed by (seed, year).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::env;
 use std::f64::consts::PI;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 use std::time::Instant;
 
 use ne_beta::light::c1_voxel::C1Voxel;
 use ne_beta::light::c2_fragment::C2Fragment;
 use ne_beta::light::directions::{spring_pass, year_directions, DirConfig};
 use ne_beta::light::r0::R0;
-use ne_beta::light::{Direction, LightConfig, LightModel, LightResult, Pass, PerPass};
+use ne_beta::light::{compute_chunked, Direction, LightConfig, LightModel, LightResult, Pass, PerPass};
 use ne_beta::species::Species;
 use ne_beta::state::{CrownCells, Site, Stand, Tree};
 
@@ -222,89 +222,6 @@ fn reference_dirs(stride: usize, step_min: f64, n_sky: usize) -> Vec<Direction> 
         });
     }
     out
-}
-
-fn add_vec(a: &mut [f64], b: &[f64]) {
-    for (x, y) in a.iter_mut().zip(b) {
-        *x += y;
-    }
-}
-
-/// Sum two results computed over disjoint direction sets. Every field is linear in
-/// the direction weights, so the sum is the result for the union.
-fn add_results(mut a: LightResult, b: LightResult) -> LightResult {
-    add_vec(&mut a.absorbed.spring, &b.absorbed.spring);
-    add_vec(&mut a.absorbed.summer, &b.absorbed.summer);
-    add_vec(&mut a.absorbed.sky, &b.absorbed.sky);
-    add_vec(&mut a.entering.spring, &b.entering.spring);
-    add_vec(&mut a.entering.summer, &b.entering.summer);
-    add_vec(&mut a.entering.sky, &b.entering.sky);
-    add_vec(&mut a.floor.values.spring, &b.floor.values.spring);
-    add_vec(&mut a.floor.values.summer, &b.floor.values.summer);
-    add_vec(&mut a.floor.values.sky, &b.floor.values.sky);
-    a.incident.spring += b.incident.spring;
-    a.incident.summer += b.incident.summer;
-    a.incident.sky += b.incident.sky;
-    a.transmitted.spring += b.transmitted.spring;
-    a.transmitted.summer += b.transmitted.summer;
-    a.transmitted.sky += b.transmitted.sky;
-    a
-}
-
-/// Run a model over the directions on `threads` workers.
-///
-/// The directions are cut into blocks of about 1/8 of an even share per thread, and
-/// workers take blocks from a shared counter, so expensive directions (low sun, near-
-/// horizon sky) spread across threads. Each block result is added into the total in
-/// block order, whichever thread finished it first, so the output does not depend on
-/// scheduling. Every field is linear in the direction weights.
-fn compute_chunked<M: LightModel + Sync>(
-    model: &M,
-    stand: &Stand,
-    dirs: &[Direction],
-    cfg: &LightConfig,
-    threads: usize,
-    block_override: Option<usize>,
-) -> LightResult {
-    let threads = threads.max(1);
-    let block = block_override.unwrap_or((dirs.len() / (threads * 8)).max(1)).max(1);
-    let blocks: Vec<&[Direction]> = dirs.chunks(block).collect();
-    let next = AtomicUsize::new(0);
-    let state = Mutex::new(Ordered {
-        next_to_add: 0,
-        acc: None,
-        pending: BTreeMap::new(),
-    });
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| loop {
-                let b = next.fetch_add(1, Ordering::Relaxed);
-                if b >= blocks.len() {
-                    break;
-                }
-                let res = model.compute(stand, blocks[b], cfg);
-                let mut guard = state.lock().expect("light state lock");
-                let st = &mut *guard;
-                st.pending.insert(b, res);
-                while let Some(r) = st.pending.remove(&st.next_to_add) {
-                    st.acc = Some(match st.acc.take() {
-                        None => r,
-                        Some(a) => add_results(a, r),
-                    });
-                    st.next_to_add += 1;
-                }
-            });
-        }
-    });
-    let st = state.into_inner().expect("light state lock");
-    st.acc.expect("at least one direction")
-}
-
-/// Running ordered sum of block results.
-struct Ordered {
-    next_to_add: usize,
-    acc: Option<LightResult>,
-    pending: BTreeMap<usize, LightResult>,
 }
 
 fn frac(value: f64, denom: f64) -> f64 {

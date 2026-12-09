@@ -5,8 +5,11 @@
 //!
 //! * `λ_starve` has the Kobe et al. (1995) shape: a logistic in growth,
 //!   written here as a cumulative hazard. Let `η = a_sp + b · G + c · S`, where
-//!   `G` is relative NPP history, `S` is reserve status, and `a_sp` is a
-//!   species shade-tolerance intercept supplied by the caller. Then
+//!   `G` is mean NPP history divided by the tree's own annual maintenance cost,
+//!   `S = 1 − reserve / C_max(DBH)` is reserve status against the tree's own
+//!   reserve cap (empty when the reserve is 0), and `a_sp` is a species
+//!   shade-tolerance intercept supplied by the caller. Scaling by the tree's
+//!   own cost and cap makes the hazard size-neutral (wave 2 must-fix M7). Then
 //!   `λ_starve = ln(1 + e^η)`. This is the rate equivalent of the logistic
 //!   annual probability `1 / (1 + e^{−η})`, so it is positive, smooth, and
 //!   close to linear in `η` when `η` is large.
@@ -35,8 +38,17 @@ pub struct MortalityParams {
     pub growth_slope: f64,
     /// Slope `c` on reserve status `S` in `[0, 1]`, dimensionless. Positive, so an empty reserve raises the hazard. [ph]
     pub reserve_slope: f64,
-    /// Reserve that counts as full, g C. Scales both `S` and `G`. [ph]
-    pub reserve_ref_g_c: f64,
+    /// Reserve capacity coefficient, g C per cm^exp: `C_max(D) = coef · D^exp`. Must match
+    /// `CarbonParams::reserve_cap_coef` (carbon.rs). [ph]
+    pub reserve_cap_coef: f64,
+    /// Reserve capacity exponent on DBH in cm. Must match `CarbonParams::reserve_cap_exp`. [ph]
+    pub reserve_cap_exp: f64,
+    /// Maintenance respiration rate on living dry mass, g C per g dry per year. Must match
+    /// `CarbonParams::maint_g_c_per_g_dry_yr`. [ph]
+    pub maint_g_c_per_g_dry_yr: f64,
+    /// Living dry mass per m² of leaf area, foliage plus its fine roots, g dry per m².
+    /// Must match `LMA · (1 + root_leaf_ratio)` in `CarbonParams`. [ph]
+    pub foliage_dry_g_per_m2: f64,
     /// Background hazard rate `λ_bg`, per year. One fitted unknown (SPEC §7). [ph]
     pub background_rate_per_yr: f64,
     /// Size hazard rate at `dbh_ref_cm`, per year. [ph]
@@ -53,7 +65,10 @@ impl Default for MortalityParams {
             intercept: -5.0,
             growth_slope: -10.0,
             reserve_slope: 10.0,
-            reserve_ref_g_c: 1_000.0,
+            reserve_cap_coef: 2.0,
+            reserve_cap_exp: 2.0,
+            maint_g_c_per_g_dry_yr: 0.02,
+            foliage_dry_g_per_m2: 160.0,
             background_rate_per_yr: 0.01,
             size_rate_at_ref_per_yr: 0.005,
             dbh_ref_cm: 50.0,
@@ -71,8 +86,17 @@ impl MortalityParams {
         if !(self.size_rate_at_ref_per_yr >= 0.0 && self.size_rate_at_ref_per_yr.is_finite()) {
             return Err("size rate must be finite and ≥ 0".into());
         }
-        if !(self.reserve_ref_g_c > 0.0) {
-            return Err("reserve reference must be > 0".into());
+        if !(self.reserve_cap_coef > 0.0 && self.reserve_cap_coef.is_finite()) {
+            return Err("reserve cap coefficient must be finite and > 0".into());
+        }
+        if !(self.reserve_cap_exp.is_finite()) {
+            return Err("reserve cap exponent must be finite".into());
+        }
+        if !(self.maint_g_c_per_g_dry_yr >= 0.0 && self.maint_g_c_per_g_dry_yr.is_finite()) {
+            return Err("maintenance rate must be finite and ≥ 0".into());
+        }
+        if !(self.foliage_dry_g_per_m2 >= 0.0 && self.foliage_dry_g_per_m2.is_finite()) {
+            return Err("foliage dry mass per m² must be finite and ≥ 0".into());
         }
         if !(self.dbh_ref_cm > 0.0) {
             return Err("DBH reference must be > 0".into());
@@ -117,21 +141,48 @@ pub fn prob_to_rate(p: f64) -> f64 {
     -(-p).ln_1p()
 }
 
-/// Mean NPP over the tree's history, relative to the reserve reference (dimensionless).
-/// Returns 0 when there is no history.
+/// Reserve capacity `C_max(D) = reserve_cap_coef · D^reserve_cap_exp`, g C, for DBH `dbh_cm`.
+/// Same form as `carbon::reserve_cap_g_c`; the parameters are duplicated here so that this
+/// module does not depend on carbon.rs.
+pub fn reserve_cap_g_c(dbh_cm: f64, params: &MortalityParams) -> f64 {
+    params.reserve_cap_coef * dbh_cm.max(0.0).powf(params.reserve_cap_exp)
+}
+
+/// The tree's annual maintenance respiration, g C per year. Maintenance is paid on sapwood
+/// plus foliage with its fine roots, as in `carbon::living_dry_g`. Temperature factor is 1.
+pub fn maintenance_g_c_per_yr(tree: &Tree, params: &MortalityParams) -> f64 {
+    let living_dry_g = tree.sapwood_dry_g + tree.leaf_area_m2() * params.foliage_dry_g_per_m2;
+    living_dry_g * params.maint_g_c_per_g_dry_yr
+}
+
+/// Mean NPP over the tree's history, each year divided by that tree's own maintenance cost
+/// (dimensionless). Negative NPP stays negative. Returns 0 when there is no history, or when
+/// the tree has no living tissue to maintain.
 pub fn relative_npp(tree: &Tree, params: &MortalityParams) -> f64 {
     let h = &tree.npp_history_g_c;
     if h.is_empty() {
         return 0.0;
     }
+    let maint = maintenance_g_c_per_yr(tree, params);
+    if !(maint > 0.0) {
+        return 0.0;
+    }
     let mean = h.iter().sum::<f64>() / h.len() as f64;
-    mean / params.reserve_ref_g_c
+    mean / maint
 }
 
-/// Reserve status `S = 1 − reserve / reference`, clamped to `[0, 1]`.
-/// 0 means full, 1 means empty.
+/// Reserve status `S = 1 − reserve / C_max(DBH)`, clamped to `[0, 1]`, against the tree's
+/// own cap. 0 means full, 1 means empty. An empty reserve (0 or negative) is always `S = 1`.
+/// A tree with no capacity (DBH 0) and a positive reserve counts as full, `S = 0`.
 pub fn reserve_status(tree: &Tree, params: &MortalityParams) -> f64 {
-    (1.0 - tree.reserve_g_c / params.reserve_ref_g_c).clamp(0.0, 1.0)
+    if !(tree.reserve_g_c > 0.0) {
+        return 1.0;
+    }
+    let cap = reserve_cap_g_c(tree.dbh_cm, params);
+    if !(cap > 0.0) {
+        return 0.0;
+    }
+    (1.0 - tree.reserve_g_c / cap).clamp(0.0, 1.0)
 }
 
 /// `λ_starve = ln(1 + e^η)`, with `η = a + b·G + c·S`. Computed stably for large `|η|`.
@@ -196,10 +247,22 @@ mod tests {
     const YEAR: i32 = 2030;
 
     fn tree(id: u32, dbh_cm: f64, reserve_g_c: f64, npp_history: Vec<f64>) -> Tree {
+        sized_tree(id, dbh_cm, 8_000.0, 2.0, reserve_g_c, npp_history)
+    }
+
+    /// A tree with explicit sapwood (g dry) and leaf area per crown cell (m²).
+    fn sized_tree(
+        id: u32,
+        dbh_cm: f64,
+        sapwood_dry_g: f64,
+        la_per_cell_m2: f64,
+        reserve_g_c: f64,
+        npp_history: Vec<f64>,
+    ) -> Tree {
         let mut cells = CrownCells::for_species(Species::SugarMaple);
         let n = cells.n_cells();
         for i in 0..n {
-            cells.leaf_area_m2[i] = 2.0;
+            cells.leaf_area_m2[i] = la_per_cell_m2;
             cells.k_per_m[i] = 0.5;
         }
         Tree {
@@ -214,7 +277,7 @@ mod tests {
             crown_radius_m: 2.5,
             cells,
             stem_dry_g: 30_000.0,
-            sapwood_dry_g: 8_000.0,
+            sapwood_dry_g,
             reserve_g_c: reserve_g_c,
             born_year: 1990,
             lagged_light: PerPass { spring: vec![1.0; n], summer: vec![1.0; n], sky: vec![1.0; n] },
@@ -233,12 +296,96 @@ mod tests {
         assert!((rate_to_prob(tiny) - tiny).abs() < 1e-20);
     }
 
+    /// Tree history at `frac` times the tree's own annual maintenance cost, for 5 years.
+    fn npp_at_maint_fraction(t: &Tree, p: &MortalityParams, frac: f64) -> Vec<f64> {
+        vec![frac * maintenance_g_c_per_yr(t, p); 5]
+    }
+
     #[test]
     fn healthy_tree_has_low_starvation_hazard() {
         let p = MortalityParams::default();
-        // NPP 200 g C/yr against a 1000 g C reference, with a full reserve.
-        let t = tree(1, 20.0, 1_000.0, vec![200.0; 5]);
+        // NPP equal to its maintenance cost, with a full reserve.
+        let base = tree(1, 20.0, 0.0, vec![]);
+        let hist = npp_at_maint_fraction(&base, &p, 1.0);
+        let t = tree(1, 20.0, reserve_cap_g_c(20.0, &p), hist);
         assert!(starvation_rate(&t, &p) < 0.01);
+    }
+
+    #[test]
+    fn large_tree_with_healthy_npp_does_not_starve() {
+        let p = MortalityParams::default();
+        // 60 cm DBH, a large crown, and half its cap in reserve. NPP is 1.5 times maintenance.
+        let base = sized_tree(1, 60.0, 150_000.0, 4.0, 0.0, vec![]);
+        let hist = npp_at_maint_fraction(&base, &p, 1.5);
+        let t = sized_tree(1, 60.0, 150_000.0, 4.0, 0.5 * reserve_cap_g_c(60.0, &p), hist);
+        let lambda = starvation_rate(&t, &p);
+        assert!(lambda < 1e-3, "λ_starve {lambda}");
+    }
+
+    #[test]
+    fn seedling_with_negative_npp_and_empty_reserve_starves() {
+        let p = MortalityParams::default();
+        // A 1 cm seedling with little tissue. It loses carbon equal to its maintenance cost
+        // each year, and its reserve is empty.
+        let base = sized_tree(1, 1.0, 5.0, 0.01, 0.0, vec![]);
+        let hist = npp_at_maint_fraction(&base, &p, -1.0);
+        let t = sized_tree(1, 1.0, 5.0, 0.01, 0.0, hist);
+        let prob = annual_hazards(&t, &p).death_prob();
+        assert!(prob > 0.99, "seedling death probability {prob}");
+    }
+
+    #[test]
+    fn negative_npp_lowers_relative_npp_and_is_kept_in_history() {
+        let p = MortalityParams::default();
+        let base = tree(1, 20.0, 0.0, vec![]);
+        let m = maintenance_g_c_per_yr(&base, &p);
+        let t = tree(1, 20.0, 0.0, vec![m, -3.0 * m]);
+        // Mean of +M and −3M is −M, so the relative NPP is −1.
+        assert!((relative_npp(&t, &p) + 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn hazard_is_size_neutral_when_npp_and_reserve_scale_with_the_tree() {
+        // Tree B has twice the DBH of tree A. Its sapwood and leaf area are four times
+        // larger, so its maintenance cost and reserve cap are also four times larger. When
+        // its NPP and reserve are in the same proportion to its own scale, the starvation
+        // hazard must be identical.
+        let p = MortalityParams::default();
+        let cases = [(0.6, 0.4), (-0.3, 0.0), (1.5, 1.0), (0.0, 0.9)];
+        for &(npp_frac, res_frac) in &cases {
+            let a0 = sized_tree(1, 20.0, 8_000.0, 2.0, 0.0, vec![]);
+            let a_hist = npp_at_maint_fraction(&a0, &p, npp_frac);
+            let a = sized_tree(1, 20.0, 8_000.0, 2.0, res_frac * reserve_cap_g_c(20.0, &p), a_hist);
+
+            let b0 = sized_tree(2, 40.0, 32_000.0, 8.0, 0.0, vec![]);
+            let b_hist = npp_at_maint_fraction(&b0, &p, npp_frac);
+            let b = sized_tree(2, 40.0, 32_000.0, 8.0, res_frac * reserve_cap_g_c(40.0, &p), b_hist);
+
+            let ra = starvation_rate(&a, &p);
+            let rb = starvation_rate(&b, &p);
+            assert!(
+                (ra - rb).abs() <= 1e-12 * (1.0 + ra.abs()),
+                "npp {npp_frac}, reserve {res_frac}: small {ra}, large {rb}"
+            );
+        }
+    }
+
+    #[test]
+    fn reserve_status_is_empty_at_zero_and_full_at_cap() {
+        let p = MortalityParams::default();
+        let empty = tree(1, 20.0, 0.0, vec![]);
+        assert_eq!(reserve_status(&empty, &p), 1.0);
+        let full = tree(2, 20.0, reserve_cap_g_c(20.0, &p), vec![]);
+        assert!(reserve_status(&full, &p).abs() < 1e-12);
+        let over = tree(3, 20.0, 10.0 * reserve_cap_g_c(20.0, &p), vec![]);
+        assert_eq!(reserve_status(&over, &p), 0.0);
+    }
+
+    #[test]
+    fn reserve_cap_matches_carbon_form() {
+        // C_max = 2 · D² g C, the same as CarbonParams::default().
+        let p = MortalityParams::default();
+        assert!((reserve_cap_g_c(20.0, &p) - 800.0).abs() < 1e-12);
     }
 
     #[test]
@@ -262,15 +409,15 @@ mod tests {
 
     #[test]
     fn starving_tree_dies_within_reserve_horizon() {
-        // Reserve 1000 g C, deficit 200 g C/yr, so the reserve lasts H = 5 years.
-        // Track 10^4 trees with independent draws. Nearly all must be dead by H.
+        // 20 cm DBH: reserve at its cap, 800 g C. Deficit 200 g C/yr, so the reserve lasts
+        // H = 4 years. Track 10^4 trees with independent draws. Nearly all must be dead by H.
         let p = MortalityParams::default();
         let deficit = 200.0;
-        let horizon = 5;
+        let horizon = 4;
         let n = 10_000u32;
         let mut alive = 0usize;
         for id in 0..n {
-            let mut t = tree(id, 20.0, 1_000.0, vec![-deficit; 5]);
+            let mut t = tree(id, 20.0, reserve_cap_g_c(20.0, &p), vec![-deficit; 5]);
             let mut dead = false;
             for y in 0..horizon {
                 let h = annual_hazards(&t, &p);
@@ -361,5 +508,9 @@ mod tests {
         assert!(MortalityParams::default().validate().is_ok());
         let bad = MortalityParams { background_rate_per_yr: -0.1, ..MortalityParams::default() };
         assert!(bad.validate().is_err());
+        let bad_cap = MortalityParams { reserve_cap_coef: 0.0, ..MortalityParams::default() };
+        assert!(bad_cap.validate().is_err());
+        let bad_maint = MortalityParams { maint_g_c_per_g_dry_yr: -1.0, ..MortalityParams::default() };
+        assert!(bad_maint.validate().is_err());
     }
 }

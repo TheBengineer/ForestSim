@@ -119,15 +119,16 @@ subcommands print "not implemented" and exit 2.
 
 `struct LightResult`
 - `n_trees`, `n_cells`
-- `absorbed: PerPass<Vec<f64>>`: mol PAR per m² of ground per pass, tree-major, index = tree × n_cells + cell
+- `absorbed: PerPass<Vec<f64>>`: absolute mol PAR per pass, per tree cell (not per m²), index = `offsets[tree] + cell`
+- `entering: PerPass<Vec<f64>>`: absolute mol PAR per pass, per tree cell. The inward boundary flux: for each ray, the flux at each point where it enters the cell, summed over separate crossings. Same indexing as `absorbed`.
 - `floor: FloorGrid`
 - `incident: PerPass<f64>`: mol PAR per m² of ground over the pass period
-- `transmitted: PerPass<f64>`: mol PAR·m², sum of floor values × cell area
+- `transmitted: PerPass<f64>`: absolute mol PAR per pass, per block. Sum of floor values (mol PAR per m² of ground) × cell area (m²).
 - `energy_residual() -> PerPass<f64>`
 
 `trait LightModel { fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult; }`
 
-**Energy identity (per pass):** Σ absorbed + transmitted = incident × `floor.area_m2()`.
+**Energy identity (per pass, all in mol):** Σ absorbed + transmitted = incident × `floor.area_m2()`. `incident` is mol PAR per m² of ground, so it is multiplied by the block area in m² to give mol.
 Doc test: `OpenSky` closes it. Light models must close it to 1e-9 per ray (§12 item 2).
 
 `incident_per_pass(&[Direction])` and `OpenSky` (stub) are provided.

@@ -25,9 +25,9 @@
 //! Closure, per substep (g C):
 //! `assimilation + reserve_in + debt = maintenance + turnover + construction + growth + reserve_out`.
 //!
-//! Units: absorbed light is mol PAR per m² of ground over the pass period, taken as
-//! it comes from `light::directions` (the scale is applied there, once). It is
-//! divided by leaf area to give mol PAR per m² leaf. Carbon is in g C; dry mass in
+//! Units: absorbed light is absolute mol PAR per pass per tree cell (see
+//! `light::LightResult`), taken as it comes from the light model. It is divided by
+//! the cell's leaf area to give mol PAR per m² leaf. Carbon is in g C; dry mass in
 //! g; leaf area in m²; DBH in cm.
 //!
 //! Every numeric default in [`CarbonParams::default`] is a placeholder `[ph]`

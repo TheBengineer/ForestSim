@@ -5,11 +5,14 @@
 //! - A [`Direction`] weight is mol PAR per m² of ground, summed over the pass
 //!   period (WAVE2 Q32). A pass's weights sum to its incident light,
 //!   [`LightResult::incident`].
-//! - Absorbed light is mol PAR per pass, per m² of ground (SPEC §12 item 2 segment
-//!   absorption, summed over crown cells). Carbon divides it by leaf area.
-//! - Energy identity, per pass: Σ absorbed + transmitted = incident × area,
-//!   where `transmitted` is the sum of floor values × floor cell area and
-//!   `area` is `FloorGrid::area_m2()`.
+//! - `absorbed` and `entering` are absolute mol PAR per pass, per tree cell
+//!   (SPEC §12 item 2 segment absorption, summed over crown cells). Carbon divides
+//!   `absorbed` by the cell's leaf area.
+//! - `transmitted` is absolute mol PAR per pass, per block.
+//! - Energy identity, per pass: Σ absorbed + transmitted = incident × area, all
+//!   in mol, where `incident` is mol PAR per m² of ground, `area` is
+//!   `FloorGrid::area_m2()` (m²), and `transmitted` is the sum of floor values
+//!   (mol PAR per m² of ground) × floor cell area (m²).
 //!
 //! ```
 //! use ne_beta::light::{Direction, LightConfig, LightModel, OpenSky, Pass};
@@ -167,24 +170,27 @@ pub struct LightResult {
     /// owns `offsets[t]..offsets[t + 1]`, one entry per crown cell, so trees with
     /// different cell counts (hemlock 4, deciduous 12) can share a stand.
     pub offsets: Vec<usize>,
-    /// Absorbed mol PAR per m² of ground per pass. Index = `offsets[tree] + cell`.
+    /// Absolute mol PAR absorbed per pass, per tree cell (not per m²). Index = `offsets[tree] + cell`.
     pub absorbed: PerPass<Vec<f64>>,
-    /// Light entering each tree cell per pass, mol PAR per m² of ground (same indexing as
-    /// `absorbed`). Producers that set `absorbed` must set this too. A real light
-    /// model fills it with the light crossing into the cell; [`OpenSky`] has no
-    /// crowns and sets zeros. Used by [`LightResult::check_cells`]. It is not part
-    /// of the energy identity.
+    /// Inward boundary flux into each tree cell per pass, absolute mol PAR per pass,
+    /// per tree cell (same indexing as `absorbed`). For each ray, it sums the flux at
+    /// every point where the ray enters the cell, across separate crossings.
+    /// Producers that set `absorbed` must set this too. A real light model fills it
+    /// with the light crossing into the cell; [`OpenSky`] has no crowns and sets
+    /// zeros. Used by [`LightResult::check_cells`]. It is not part of the energy
+    /// identity.
     pub entering: PerPass<Vec<f64>>,
     /// Ground light per pass.
     pub floor: FloorGrid,
     /// Incident light per pass, mol PAR per m² of ground (sum of direction weights).
     pub incident: PerPass<f64>,
-    /// Light reaching the ground per pass, mol PAR·m² (floor values × cell area).
+    /// Light reaching the ground per pass, absolute mol PAR per pass, per block
+    /// (floor values × cell area).
     pub transmitted: PerPass<f64>,
 }
 
 impl LightResult {
-    /// Per-pass energy residual: Σ absorbed + transmitted − incident × area.
+    /// Per-pass energy residual in mol: Σ absorbed + transmitted − incident × area.
     /// Zero (to numerical tolerance) when the model closes energy.
     pub fn energy_residual(&self) -> PerPass<f64> {
         let area = self.floor.area_m2();

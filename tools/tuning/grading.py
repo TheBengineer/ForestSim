@@ -26,11 +26,11 @@ NUMERICAL_FRAC = 0.01  # [ph]
 PARAMETER_SIGMA = 0.0
 
 COLUMN_ALIASES = {
-    "tpa5": ("tpa5", "TPA5"),
-    "ba5": ("ba5", "BA5"),
-    "qmd5": ("qmd5", "QMD5"),
-    "ht5": ("mean_ht5", "HT5", "ht5"),
-    "saw": ("saw_ba", "SAW", "saw"),
+    "tpa5": ("tpa5", "TPA5", "tpa5_ac"),
+    "ba5": ("ba5", "BA5", "ba5_ft2_ac"),
+    "qmd5": ("qmd5", "QMD5", "qmd5_in"),
+    "ht5": ("mean_ht5", "HT5", "ht5", "ht5_ft"),
+    "saw": ("saw_ba", "SAW", "saw", "saw_ft2_ac"),
 }
 
 

@@ -112,7 +112,7 @@ def _sim(argv: list[str], timeout) -> str:
 def _common(sim, registry, params_path, seed, years) -> list[str]:
     return ["--registry", str(registry), "--params", str(params_path), "--light", LIGHT,
             "--years", str(int(years)), "--seed", str(int(seed)), "--threads", "1",
-            "--stand", STAND]
+            "--stand", STAND, "--start-year", str(START_YEAR)]
 
 
 def _manifest_hash(path: Path) -> str:
@@ -165,7 +165,8 @@ def run_beta(vector: dict, seed: int, years: int = 1, cache_dir=DEFAULT_CACHE,
 
         pre = work / "export_manifest.json"
         _sim([str(sim), "export-manifest", *common, "--out", str(pre)], timeout)
-        key = _manifest_hash(pre)
+        # manifest.json does not record --start-year or --years, so they go into the key.
+        key = f"{_manifest_hash(pre)}-y{START_YEAR}-n{int(years)}"
         final = cache / key
         if (final / DONE_NAME).is_file():
             return _read_run(key, "cached", final, time.monotonic() - t0)
@@ -174,7 +175,7 @@ def run_beta(vector: dict, seed: int, years: int = 1, cache_dir=DEFAULT_CACHE,
         run_dir.mkdir()
         _sim([str(sim), "run", *common, "--out", str(run_dir)], timeout)
         engine = _manifest_hash(run_dir / "manifest.json")
-        if engine != key:
+        if engine != key.split("-y")[0]:
             raise RuntimeError(f"manifest hash changed between export and run: {key} vs {engine}")
         shutil.copy(params, run_dir / PARAMS_NAME)
         (run_dir / DONE_NAME).write_text(json.dumps(

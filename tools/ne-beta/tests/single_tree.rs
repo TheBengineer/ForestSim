@@ -322,11 +322,14 @@ fn height_diameter_rises_under_a_neighbour() {
 
 #[test]
 fn reserve_stays_within_bounds_through_poor_years() {
-    // Years 2000-2002 are poor (18 % of full sun); 2003-2005 are full sun.
+    // Year 2000 is full sun so the decision light warms up (make_tree starts lagged_light
+    // at zero); 2001-2003 are poor (18 % of full sun); 2004-2005 are full sun. Without the
+    // warm-up year the first poor year sits on a leaf-loss cliff near 16-18 % sun.
+    // The reserve starts at half its cap and rises slowly, so the cap check still applies.
     let mut s = settings(6);
     let tree = make_tree(&s, 0, Species::SugarMaple, 32.0, 32.0, 15.0);
     let mut stand = stand_of(&s, vec![tree]);
-    let model = Screen::by_year(|y| if y < 2003 { 0.18 } else { 1.0 });
+    let model = Screen::by_year(|y| if (2001..=2003).contains(&y) { 0.18 } else { 1.0 });
     let years = grow(&mut stand, &mut s, &model, 0, 6);
     for y in &years {
         assert!(y.alive, "year {}: the tree must survive the poor years", y.year);

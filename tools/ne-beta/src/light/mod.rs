@@ -168,6 +168,12 @@ pub struct LightResult {
     pub offsets: Vec<usize>,
     /// Absorbed FSE·m² per pass. Index = `offsets[tree] + cell`.
     pub absorbed: PerPass<Vec<f64>>,
+    /// Light entering each tree cell per pass, FSE m² (same indexing as
+    /// `absorbed`). Producers that set `absorbed` must set this too. A real light
+    /// model fills it with the light crossing into the cell; [`OpenSky`] has no
+    /// crowns and sets zeros. Used by [`LightResult::check_cells`]. It is not part
+    /// of the energy identity.
+    pub entering: PerPass<Vec<f64>>,
     /// Ground light per pass.
     pub floor: FloorGrid,
     /// Incident light per pass, FSE per m² of ground (sum of direction weights).
@@ -190,6 +196,39 @@ impl LightResult {
             summer: closure(Pass::Summer),
             sky: closure(Pass::Sky),
         }
+    }
+
+    /// Per-cell consistency of `entering` and `absorbed`, for every pass:
+    /// - both vectors have length `offsets[n_trees]`;
+    /// - every value is finite and non-negative;
+    /// - each cell absorbs no more than enters it (`absorbed ≤ entering`, with
+    ///   relative tolerance 1e-9 and absolute tolerance 1e-12 FSE·m²).
+    ///
+    /// Returns the first violation as a message. This does not touch the energy
+    /// identity, which is checked by [`LightResult::energy_residual`].
+    pub fn check_cells(&self) -> Result<(), String> {
+        let len = *self.offsets.last().unwrap_or(&0);
+        for pass in Pass::ALL {
+            let name = format!("{pass:?}");
+            let absorbed = self.absorbed.get(pass);
+            let entering = self.entering.get(pass);
+            if absorbed.len() != len || entering.len() != len {
+                return Err(format!(
+                    "{name}: absorbed has {} and entering {} values, expected {len}",
+                    absorbed.len(),
+                    entering.len()
+                ));
+            }
+            for (i, (&a, &e)) in absorbed.iter().zip(entering.iter()).enumerate() {
+                if !(a.is_finite() && e.is_finite()) || a < 0.0 || e < 0.0 {
+                    return Err(format!("{name} cell {i}: absorbed {a} or entering {e} not finite or negative"));
+                }
+                if a > e * (1.0 + 1e-9) + 1e-12 {
+                    return Err(format!("{name} cell {i}: absorbed {a} exceeds entering {e}"));
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -256,6 +295,12 @@ impl LightModel for OpenSky {
                 summer: vec![0.0; len],
                 sky: vec![0.0; len],
             },
+            // No crowns, so no light enters any cell.
+            entering: PerPass {
+                spring: vec![0.0; len],
+                summer: vec![0.0; len],
+                sky: vec![0.0; len],
+            },
             floor,
             incident,
             transmitted,
@@ -283,6 +328,98 @@ mod tests {
         assert_eq!(res.incident.sky, 0.0);
         let r = res.energy_residual();
         assert!(r.spring.abs() < 1e-9 && r.summer.abs() < 1e-9 && r.sky.abs() < 1e-9);
+    }
+
+    /// A stand with one deciduous tree (12 cells) and one hemlock (4 cells).
+    fn mixed_stand() -> Stand {
+        use crate::species::Species;
+        use crate::state::{CrownCells, Tree};
+        let mk = |id: u32, species: Species| {
+            let cells = CrownCells::for_species(species);
+            let n = cells.n_cells();
+            Tree {
+                id,
+                species,
+                x_m: 10.0 + id as f64,
+                y_m: 20.0,
+                crown_offset_m: [0.0, 0.0],
+                height_m: 12.0,
+                crown_base_m: 4.0,
+                dbh_cm: 15.0,
+                crown_radius_m: 2.5,
+                cells,
+                stem_dry_g: 30_000.0,
+                sapwood_dry_g: 8_000.0,
+                reserve_g_c: 500.0,
+                born_year: 1990,
+                lagged_light: PerPass { spring: vec![0.0; n], summer: vec![0.0; n], sky: vec![0.0; n] },
+                npp_history_g_c: Vec::new(),
+            }
+        };
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.trees = vec![mk(1, Species::SugarMaple), mk(2, Species::EasternHemlock)];
+        stand
+    }
+
+    fn sky_dirs() -> [Direction; 1] {
+        [Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Sky }]
+    }
+
+    #[test]
+    fn open_sky_entering_is_zero_and_checks_pass() {
+        let stand = mixed_stand();
+        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let res = OpenSky.compute(&stand, &sky_dirs(), &cfg);
+        assert_eq!(res.offsets, vec![0, 12, 16]);
+        for pass in Pass::ALL {
+            assert_eq!(res.entering.get(pass).len(), 16);
+            assert!(res.entering.get(pass).iter().all(|&v| v == 0.0));
+        }
+        assert_eq!(res.check_cells(), Ok(()));
+        let r = res.energy_residual();
+        assert!(r.spring.abs() < 1e-9 && r.summer.abs() < 1e-9 && r.sky.abs() < 1e-9);
+    }
+
+    #[test]
+    fn check_cells_rejects_bad_lengths_negatives_and_over_absorption() {
+        let stand = mixed_stand();
+        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let base = OpenSky.compute(&stand, &sky_dirs(), &cfg);
+
+        // Wrong length on one pass.
+        let mut bad = base.clone();
+        bad.entering.summer.pop();
+        assert!(bad.check_cells().unwrap_err().contains("Summer"));
+
+        // Negative entering.
+        let mut bad = base.clone();
+        bad.entering.sky[3] = -0.1;
+        assert!(bad.check_cells().unwrap_err().contains("cell 3"));
+
+        // Absorbed above what enters the cell.
+        let mut bad = base.clone();
+        bad.entering.spring[5] = 1.0;
+        bad.absorbed.spring[5] = 1.5;
+        let msg = bad.check_cells().unwrap_err();
+        assert!(msg.contains("exceeds"), "{msg}");
+
+        // Absorbed equal to entering is fine.
+        let mut ok = base.clone();
+        ok.entering.spring[5] = 1.0;
+        ok.absorbed.spring[5] = 1.0;
+        assert_eq!(ok.check_cells(), Ok(()));
+    }
+
+    #[test]
+    fn check_cells_does_not_change_energy_identity() {
+        let stand = mixed_stand();
+        let cfg = LightConfig { floor_cell_m: 1.0, torus: true };
+        let mut res = OpenSky.compute(&stand, &sky_dirs(), &cfg);
+        res.entering.sky[0] = 0.3;
+        res.absorbed.sky[0] = 0.2;
+        // Entering does not enter the residual; only absorbed + transmitted does.
+        let r = res.energy_residual();
+        assert!((r.sky - (0.2 - res.incident.sky * res.floor.area_m2() + res.transmitted.sky)).abs() < 1e-12);
     }
 
     #[test]

@@ -6,6 +6,117 @@
 //! Chords are exact (quadratic roots, no marching). [`partition`] cuts a chord
 //! at the shell and slice planes, so each [`Segment`] lies in one cell, and the
 //! segment lengths sum to the chord length (closure to rounding).
+//!
+//! [`crown_geometry`] is the one place that turns a [`Tree`] into its crown
+//! volume, and [`Crown::cell_volumes`] gives the volume of each crown cell, so
+//! leaf area density per cell is `leaf_area_m2 / volume`.
+
+use crate::species::Species;
+use crate::state::Tree;
+use std::f64::consts::PI;
+
+/// Crown shape of one tree, in block coordinates (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Crown {
+    /// Deciduous crown: an ellipsoid (all species except hemlock).
+    Ellipsoid(Ellipsoid),
+    /// Hemlock crown: a finite cone with its apex at the tree top.
+    Cone(Cone),
+}
+
+/// Crown geometry of `tree`, or `None` when the crown has no volume (height not
+/// above the crown base, or zero crown radius).
+///
+/// The crown centre is the stem base plus `crown_offset_m`. An ellipsoid spans
+/// `[crown_base, height]` vertically with horizontal semi-axis `crown_radius_m`.
+/// A hemlock cone has its base disc at `crown_base` with radius `crown_radius_m`
+/// and its apex at `height`.
+pub fn crown_geometry(tree: &Tree) -> Option<Crown> {
+    let (cx, cy) = tree.crown_centre_m();
+    let base = tree.crown_base_m;
+    let top = tree.height_m;
+    let r = tree.crown_radius_m;
+    if !(base.is_finite() && top.is_finite() && r.is_finite() && top > base && r > 0.0) {
+        return None;
+    }
+    Some(match tree.species {
+        Species::EasternHemlock => Crown::Cone(Cone::new([cx, cy, top], base, r)),
+        _ => Crown::Ellipsoid(Ellipsoid::new([cx, cy, 0.5 * (base + top)], r, 0.5 * (top - base))),
+    })
+}
+
+impl Crown {
+    /// Crown volume, m³: `4/3 π a² c` for an ellipsoid, `π r² h / 3` for a cone.
+    pub fn volume_m3(&self) -> f64 {
+        match self {
+            Crown::Ellipsoid(e) => 4.0 / 3.0 * PI * e.horiz_m * e.horiz_m * e.vert_m,
+            Crown::Cone(c) => PI * c.base_r_m * c.base_r_m * (c.apex[2] - c.base_z_m) / 3.0,
+        }
+    }
+
+    /// Volume of each crown cell, m³, shell-major (index = `shell * n_slice + slice`,
+    /// the same layout as `CrownCells`).
+    ///
+    /// Ellipsoid shells are the equal-volume shells of [`shell_scale`], and slices
+    /// are equal-height bands as in [`slice_index`]. Cell volumes are computed
+    /// exactly from the cross-section area `π a² (S − u²)`, where `u` is the
+    /// normalised height and `S` the squared shell scale. The values sum to
+    /// [`Crown::volume_m3`] to rounding.
+    ///
+    /// A cone has one shell (`n_shell` must be 1), with equal-height slices. Its
+    /// slice volumes are `V · (t_lo³ − t_hi³)`, where `t` is the normalised
+    /// distance below the apex.
+    ///
+    /// Panics if either count is zero, or if a cone is asked for more than one shell.
+    pub fn cell_volumes(&self, n_shell: usize, n_slice: usize) -> Vec<f64> {
+        assert!(n_shell >= 1 && n_slice >= 1, "shell and slice counts must be >= 1");
+        let n = n_slice as f64;
+        match self {
+            Crown::Ellipsoid(e) => {
+                let scale = PI * e.horiz_m * e.horiz_m * e.vert_m;
+                let mut out = vec![0.0; n_shell * n_slice];
+                for k in 0..n_shell {
+                    let s_out = shell_scale(k, n_shell).powi(2);
+                    let s_in = if k == 0 { 0.0 } else { shell_scale(k - 1, n_shell).powi(2) };
+                    for j in 0..n_slice {
+                        let u1 = -1.0 + 2.0 * j as f64 / n;
+                        let u2 = -1.0 + 2.0 * (j + 1) as f64 / n;
+                        let area_int = clipped_parabola_integral(s_out, u1, u2)
+                            - clipped_parabola_integral(s_in, u1, u2);
+                        out[k * n_slice + j] = scale * area_int;
+                    }
+                }
+                out
+            }
+            Crown::Cone(_) => {
+                assert_eq!(n_shell, 1, "a cone crown has one shell");
+                let total = self.volume_m3();
+                (0..n_slice)
+                    .map(|j| {
+                        // Normalised distance below the apex at the slice bottom and top.
+                        let t_lo = 1.0 - j as f64 / n;
+                        let t_hi = 1.0 - (j + 1) as f64 / n;
+                        total * (t_lo.powi(3) - t_hi.powi(3))
+                    })
+                    .collect()
+            }
+        }
+    }
+}
+
+/// `∫_{u1}^{u2} max(0, s − u²) du` for `s ≥ 0`, exact.
+fn clipped_parabola_integral(s: f64, u1: f64, u2: f64) -> f64 {
+    if s <= 0.0 {
+        return 0.0;
+    }
+    let r = s.sqrt();
+    let lo = u1.max(-r);
+    let hi = u2.min(r);
+    if hi <= lo {
+        return 0.0;
+    }
+    s * (hi - lo) - (hi * hi * hi - lo * lo * lo) / 3.0
+}
 
 /// Ray `p(t) = o + t·d`, with `d` a unit vector (metres along the ray).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -639,5 +750,162 @@ mod tests {
             }
         }
         assert!(hits > 500, "too few hits to test closure ({hits})");
+    }
+
+    /// A tree with the given species and crown, cells from the species default.
+    fn crown_tree(species: crate::species::Species, base: f64, height: f64, radius: f64) -> crate::state::Tree {
+        use crate::state::{CrownCells, Tree};
+        let cells = CrownCells::for_species(species);
+        let n = cells.n_cells();
+        Tree {
+            id: 1,
+            species,
+            x_m: 10.0,
+            y_m: 20.0,
+            crown_offset_m: [0.5, -0.25],
+            height_m: height,
+            crown_base_m: base,
+            dbh_cm: 20.0,
+            crown_radius_m: radius,
+            cells,
+            stem_dry_g: 1.0,
+            sapwood_dry_g: 0.5,
+            reserve_g_c: 0.0,
+            born_year: 1990,
+            lagged_light: crate::light::PerPass {
+                spring: vec![0.0; n],
+                summer: vec![0.0; n],
+                sky: vec![0.0; n],
+            },
+            npp_history_g_c: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn crown_geometry_shape_and_placement() {
+        use crate::species::Species;
+        let maple = crown_tree(Species::SugarMaple, 4.0, 12.0, 2.5);
+        match crown_geometry(&maple) {
+            Some(Crown::Ellipsoid(e)) => {
+                assert!(close(e.centre[0], 10.5, EPS) && close(e.centre[1], 19.75, EPS));
+                assert!(close(e.centre[2], 8.0, EPS));
+                assert!(close(e.horiz_m, 2.5, EPS) && close(e.vert_m, 4.0, EPS));
+            }
+            other => panic!("expected ellipsoid, got {other:?}"),
+        }
+        let hem = crown_tree(Species::EasternHemlock, 6.0, 20.0, 3.5);
+        match crown_geometry(&hem) {
+            Some(Crown::Cone(c)) => {
+                assert!(close(c.apex[2], 20.0, EPS) && close(c.base_z_m, 6.0, EPS));
+                assert!(close(c.base_r_m, 3.5, EPS));
+            }
+            other => panic!("expected cone, got {other:?}"),
+        }
+        // No volume: zero radius or height not above the base.
+        assert_eq!(crown_geometry(&crown_tree(Species::SugarMaple, 4.0, 12.0, 0.0)), None);
+        assert_eq!(crown_geometry(&crown_tree(Species::EasternHemlock, 12.0, 12.0, 2.0)), None);
+    }
+
+    #[test]
+    fn cell_volumes_sum_to_crown_volume() {
+        use crate::species::Species;
+        let cases = [
+            crown_tree(Species::SugarMaple, 4.0, 12.0, 2.5),
+            crown_tree(Species::RedOak, 1.0, 17.0, 4.2),
+            crown_tree(Species::WhitePine, 0.0, 9.0, 1.1),
+            crown_tree(Species::EasternHemlock, 6.0, 20.0, 3.5),
+        ];
+        for tree in &cases {
+            let crown = crown_geometry(tree).expect("crown has volume");
+            let total = crown.volume_m3();
+            let (ns, nl) = (tree.cells.n_shell as usize, tree.cells.n_slice as usize);
+            // Also check other shell and slice counts for ellipsoids.
+            let counts: Vec<(usize, usize)> = match crown {
+                Crown::Ellipsoid(_) => vec![(ns, nl), (1, 1), (3, 4), (5, 7)],
+                Crown::Cone(_) => vec![(1, nl), (1, 1), (1, 9)],
+            };
+            for (n_shell, n_slice) in counts {
+                let v = crown.cell_volumes(n_shell, n_slice);
+                assert_eq!(v.len(), n_shell * n_slice);
+                assert!(v.iter().all(|&x| x >= 0.0 && x.is_finite()));
+                let sum: f64 = v.iter().sum();
+                assert!(
+                    (sum - total).abs() <= 1e-6 * total,
+                    "{:?} shells {n_shell} slices {n_slice}: sum {sum} vs volume {total}",
+                    tree.species
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ellipsoid_cell_volumes_match_numerical_integration() {
+        use crate::species::Species;
+        let tree = crown_tree(Species::RedOak, 1.0, 17.0, 4.2);
+        let crown = crown_geometry(&tree).unwrap();
+        let Crown::Ellipsoid(e) = crown else { panic!("expected ellipsoid") };
+        let (n_shell, n_slice) = (3usize, 4usize);
+        let v = crown.cell_volumes(n_shell, n_slice);
+        // Midpoint rule in height over the crown, counting the shell by level.
+        let steps = 200_000usize;
+        let du = 2.0 / steps as f64;
+        let mut num = vec![0.0; n_shell * n_slice];
+        for i in 0..steps {
+            let u = -1.0 + (i as f64 + 0.5) * du;
+            let z = e.centre[2] + e.vert_m * u;
+            let j = slice_index(z, e.z_range().0, e.z_range().1, n_slice as u8) as usize;
+            for k in 0..n_shell {
+                let s = shell_scale(k, n_shell);
+                let hi = (s * s - u * u).max(0.0);
+                let lo = if k == 0 {
+                    0.0
+                } else {
+                    let s0 = shell_scale(k - 1, n_shell);
+                    (s0 * s0 - u * u).max(0.0)
+                };
+                num[k * n_slice + j] += std::f64::consts::PI * e.horiz_m * e.horiz_m * e.vert_m * (hi - lo) * du;
+            }
+        }
+        for (a, b) in v.iter().zip(&num) {
+            assert!((a - b).abs() <= 1e-6 * v.iter().sum::<f64>(), "analytic {a} vs numeric {b}");
+        }
+    }
+
+    #[test]
+    fn ellipsoid_shells_have_equal_volume() {
+        use crate::species::Species;
+        let crown = crown_geometry(&crown_tree(Species::SugarMaple, 4.0, 12.0, 2.5)).unwrap();
+        let (n_shell, n_slice) = (3usize, 4usize);
+        let v = crown.cell_volumes(n_shell, n_slice);
+        let per_shell = crown.volume_m3() / n_shell as f64;
+        for k in 0..n_shell {
+            let shell_sum: f64 = v[k * n_slice..(k + 1) * n_slice].iter().sum();
+            assert!((shell_sum - per_shell).abs() <= 1e-9 * per_shell, "shell {k}: {shell_sum}");
+        }
+    }
+
+    #[test]
+    fn hemlock_cone_volume_matches_formula() {
+        use crate::species::Species;
+        // Apex at 20 m, base at 6 m, base radius 3.5 m: V = π · 3.5² · 14 / 3.
+        let tree = crown_tree(Species::EasternHemlock, 6.0, 20.0, 3.5);
+        let crown = crown_geometry(&tree).unwrap();
+        let expected = PI * 3.5 * 3.5 * 14.0 / 3.0;
+        assert!((crown.volume_m3() - expected).abs() <= 1e-9 * expected);
+        // Four slices: the top slice is the small cone above 3/4 of the height, V/64.
+        let v = crown.cell_volumes(1, 4);
+        assert!((v[3] - expected / 64.0).abs() <= 1e-9 * expected);
+        // Bottom slice: V (1 − (3/4)³) = 37/64 V.
+        assert!((v[0] - expected * 37.0 / 64.0).abs() <= 1e-9 * expected);
+        let sum: f64 = v.iter().sum();
+        assert!((sum - expected).abs() <= 1e-6 * expected);
+    }
+
+    #[test]
+    #[should_panic(expected = "one shell")]
+    fn cone_rejects_multiple_shells() {
+        use crate::species::Species;
+        let crown = crown_geometry(&crown_tree(Species::EasternHemlock, 6.0, 20.0, 3.5)).unwrap();
+        let _ = crown.cell_volumes(3, 4);
     }
 }

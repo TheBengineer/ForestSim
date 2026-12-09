@@ -495,6 +495,55 @@ impl Sums {
             }
         }
     }
+
+    /// Length of the flat form of sums for `n_floor` floor cells and `n_cells` tree cells.
+    pub fn flat_len(n_floor: usize, n_cells: usize) -> usize {
+        3 * n_floor + 6 * n_cells
+    }
+
+    /// The sums as one flat vector, in the order floor.spring, floor.summer, floor.sky,
+    /// absorbed.spring, absorbed.summer, absorbed.sky, entering.spring, entering.summer,
+    /// entering.sky. Each vector is in index order.
+    pub fn to_flat(&self) -> Vec<f64> {
+        let mut out = Vec::with_capacity(Self::flat_len(self.floor.spring.len(), self.absorbed.spring.len()));
+        for v in [
+            &self.floor.spring,
+            &self.floor.summer,
+            &self.floor.sky,
+            &self.absorbed.spring,
+            &self.absorbed.summer,
+            &self.absorbed.sky,
+            &self.entering.spring,
+            &self.entering.summer,
+            &self.entering.sky,
+        ] {
+            out.extend_from_slice(v);
+        }
+        out
+    }
+
+    /// The exact inverse of [`Sums::to_flat`] for a floor of `n_floor` cells and
+    /// `n_cells` tree cells. Panics unless `flat` has [`Sums::flat_len`] values.
+    pub fn from_flat(n_floor: usize, n_cells: usize, flat: &[f64]) -> Sums {
+        assert_eq!(
+            flat.len(),
+            Self::flat_len(n_floor, n_cells),
+            "flat sums have {} values, expected {}",
+            flat.len(),
+            Self::flat_len(n_floor, n_cells)
+        );
+        let mut pos = 0;
+        let mut take = |n: usize| {
+            let v = flat[pos..pos + n].to_vec();
+            pos += n;
+            v
+        };
+        Sums {
+            floor: PerPass { spring: take(n_floor), summer: take(n_floor), sky: take(n_floor) },
+            absorbed: PerPass { spring: take(n_cells), summer: take(n_cells), sky: take(n_cells) },
+            entering: PerPass { spring: take(n_cells), summer: take(n_cells), sky: take(n_cells) },
+        }
+    }
 }
 
 /// Start index of each tree's cells in the absorbed arrays, length `n + 1`.

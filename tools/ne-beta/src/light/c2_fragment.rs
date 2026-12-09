@@ -408,6 +408,20 @@ impl LightModel for C2Fragment {
     }
 }
 
+/// Sums of one work unit (a block of directions, [`C2_UNIT`] = 1 in production), as
+/// `compute_threads` computes them for that unit. Used to run one year's light
+/// distributed across callers; fold the results in direction order and pass the total
+/// to [`finish_light`].
+pub fn unit_sums(stand: &Stand, cfg: &LightConfig, dirs: &[Direction]) -> Sums {
+    let prep = Prep::new(stand, cfg);
+    SCRATCH.with(|sc| prep.block_sums(dirs, &mut sc.borrow_mut()))
+}
+
+/// The light result from summed work units: the same finish step as `compute_threads`.
+/// `dirs` are all the year's directions, in the order they were summed.
+pub fn finish_light(stand: &Stand, cfg: &LightConfig, dirs: &[Direction], sums: Sums) -> LightResult {
+    Prep::new(stand, cfg).finish(dirs, sums)
+}
 
 #[cfg(test)]
 mod tests {
@@ -623,6 +637,80 @@ mod tests {
         assert_eq!(result_bits(&one), result_bits(&eight), "C2 bytes differ between 1 and 8 threads");
         assert_eq!(result_bits(&one), result_bits(&C2Fragment.compute(&stand, &dirs, &cfg)), "threaded and serial C2 differ");
         assert!(one.energy_residual().summer.abs() < 1e-9);
+    }
+
+    /// The 40-direction scene of the test above, shared with the distributed path.
+    fn scene_40() -> Vec<Direction> {
+        (0..40)
+            .map(|i| {
+                let az = (i as f64 * 37.0).to_radians();
+                let alt = (8.0 + (i % 7) as f64 * 12.0).to_radians();
+                let pass = match i % 3 {
+                    0 => Pass::Spring,
+                    1 => Pass::Summer,
+                    _ => Pass::Sky,
+                };
+                Direction {
+                    dir: [alt.cos() * az.cos(), alt.cos() * az.sin(), alt.sin()],
+                    weight: 0.1 + (i % 5) as f64 * 0.05,
+                    pass,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn flat_len_matches_to_flat_and_round_trips() {
+        let stand = twenty_crown_stand();
+        let cfg = LightConfig::with_defaults(1.0, true);
+        let dirs = scene_40();
+        let n = FloorGrid::new(stand.site.block_side_m, cfg.floor_cell_m).n;
+        let n_floor = n * n;
+        let n_cells = *cell_offsets(&stand.trees).last().unwrap();
+        let sums = unit_sums(&stand, &cfg, &dirs[..3]);
+        let flat = sums.to_flat();
+        assert_eq!(flat.len(), Sums::flat_len(n_floor, n_cells));
+        assert_eq!(Sums::flat_len(n_floor, n_cells), 3 * n_floor + 6 * n_cells);
+        let back = Sums::from_flat(n_floor, n_cells, &flat);
+        assert_eq!(back.to_flat(), flat);
+        let bits = |s: &Sums| s.to_flat().iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
+        assert_eq!(bits(&back), bits(&sums));
+    }
+
+    #[test]
+    #[should_panic(expected = "flat sums")]
+    fn from_flat_rejects_wrong_length() {
+        let _ = Sums::from_flat(4, 2, &[0.0; 5]);
+    }
+
+    #[test]
+    fn distributed_units_match_compute_threads_bits() {
+        let stand = twenty_crown_stand();
+        let dirs = scene_40();
+        let cfg = LightConfig::with_defaults(1.0, true);
+        let n = FloorGrid::new(stand.site.block_side_m, cfg.floor_cell_m).n;
+        let n_floor = n * n;
+        let n_cells = *cell_offsets(&stand.trees).last().unwrap();
+
+        // Fold one direction at a time, in order, through the flat form.
+        let mut total: Option<Sums> = None;
+        for d in &dirs {
+            let unit = unit_sums(&stand, &cfg, std::slice::from_ref(d));
+            let unit = Sums::from_flat(n_floor, n_cells, &unit.to_flat());
+            total = Some(match total {
+                None => unit,
+                Some(mut acc) => {
+                    acc.add(&unit);
+                    acc
+                }
+            });
+        }
+        let distributed = finish_light(&stand, &cfg, &dirs, total.expect("directions"));
+
+        let one = C2Fragment.compute_threads(&stand, &dirs, &cfg, 1);
+        let eight = C2Fragment.compute_threads(&stand, &dirs, &cfg, 8);
+        assert_eq!(result_bits(&distributed), result_bits(&one), "distributed C2 differs from 1 thread");
+        assert_eq!(result_bits(&distributed), result_bits(&eight), "distributed C2 differs from 8 threads");
     }
 
     #[test]

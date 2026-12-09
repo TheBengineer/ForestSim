@@ -8,7 +8,9 @@
 
 use std::cell::RefCell;
 
-use crate::light::{LightConfig, LightModel};
+use crate::light::c2_fragment::{finish_light, unit_sums};
+use crate::light::directions::year_directions;
+use crate::light::{cell_offsets, Direction, FloorGrid, LightConfig, LightModel, Sums};
 use crate::output::{self, StandAnnual};
 use crate::params::{Params, Registry};
 use crate::sim::{self, LightKind, RunOptions, Settings, LIGHT_CELL_M};
@@ -61,6 +63,30 @@ struct Live {
     lcfg: LightConfig,
     /// Summary of the stand after the last year run (or of the start, before any year).
     last: StandAnnual,
+    /// A year begun with `ne_year_begin` and not yet applied with `ne_year_apply`.
+    pending: Option<PendingYear>,
+}
+
+/// One year whose light is summed by the page (in Web Workers or on the main thread) and
+/// then applied here. The buffers are allocated once in `ne_year_begin` and never resized,
+/// so the pointers handed out stay valid until the year is applied.
+struct PendingYear {
+    /// Year label of the pending year (the stand's year + 1 when it began).
+    year: i32,
+    /// All directions of the year, in the order they are summed.
+    dirs: Vec<Direction>,
+    /// Flat sums of the last unit computed by `ne_year_unit`, `flat_len` values.
+    unit: Vec<f64>,
+    /// The combined flat sums the page writes, `flat_len` values.
+    input: Vec<f64>,
+}
+
+/// Flat length of the sums for the current stand: (floor cells, tree cells, flat values).
+fn flat_dims(live: &Live) -> (usize, usize, usize) {
+    let n = FloorGrid::new(live.stand.site.block_side_m, live.lcfg.floor_cell_m).n;
+    let n_floor = n * n;
+    let n_cells = *cell_offsets(&live.stand.trees).last().unwrap_or(&0);
+    (n_floor, n_cells, Sums::flat_len(n_floor, n_cells))
 }
 
 thread_local! {
@@ -93,7 +119,7 @@ fn build(pasture: bool, start_age: u32) -> Result<Live, String> {
         torus: stand.site.torus,
     };
     let last = sim::stand_summary(&stand, settings.options.seed);
-    Ok(Live { stand, settings, model, lcfg, last })
+    Ok(Live { stand, settings, model, lcfg, last, pending: None })
 }
 
 /// Start a fresh run. `pasture` = 1 starts a field: no trees, only what establishes. Otherwise
@@ -246,6 +272,112 @@ pub extern "C" fn ne_sim_frame_ptr() -> *const u8 {
     FRAME.with(|b| b.borrow().as_ptr())
 }
 
+// ---- distributed year: the page sums one year's light over its directions ----
+//
+// Sequence for one year, the same result as `ne_sim_step` (bit for bit, any number of workers):
+//   1. ne_year_begin(total) -> n directions (0 if the run has reached `total`).
+//   2. ne_year_len() = flat length L of the sums. ne_year_in_ptr() is an L-value f64 buffer, zeroed.
+//   3. For each u in 0..n: ne_year_unit(u) computes the sums of direction u into the unit buffer
+//      (ne_year_unit_ptr(), returns L). The page adds those L values into its combined buffer,
+//      in order u = 0, 1, …, n − 1, starting from the first unit (no zero start).
+//   4. Copy the combined L values into ne_year_in_ptr(), then ne_year_apply() -> 1.
+// Light must be C2 (the production model). The buffers are not resized between calls.
+
+/// Begin the next year, if the stand is before `total`. Returns the number of directions
+/// (work units) the page must sum, or 0 if there is no stand or it has reached `total`.
+/// Panics if the run's light model is not C2.
+#[no_mangle]
+pub extern "C" fn ne_year_begin(total: u32) -> u32 {
+    LIVE.with(|l| {
+        let mut guard = l.borrow_mut();
+        let Some(live) = guard.as_mut() else { return 0 };
+        live.pending = None;
+        let year = live.stand.year;
+        if year >= total as i32 {
+            return 0;
+        }
+        if live.settings.options.light != LightKind::C2 {
+            panic!(
+                "ne_year_begin: the distributed year needs the C2 light model, not {}",
+                live.settings.options.light.name()
+            );
+        }
+        let next = year + 1;
+        let dirs = year_directions(&live.settings.dir, live.settings.options.seed, next);
+        let (_, _, len) = flat_dims(live);
+        let n = dirs.len() as u32;
+        live.pending = Some(PendingYear { year: next, dirs, unit: vec![0.0; len], input: vec![0.0; len] });
+        n
+    })
+}
+
+/// Flat length of the sums for the current stand (`ne_year_unit` and `ne_year_in_ptr` hold this many).
+#[no_mangle]
+pub extern "C" fn ne_year_len() -> u32 {
+    LIVE.with(|l| l.borrow().as_ref().map_or(0, |live| flat_dims(live).2 as u32))
+}
+
+/// Sums of direction `u` of the pending year, written to the unit buffer. Returns its length.
+/// Panics if no year is begun or `u` is out of range.
+#[no_mangle]
+pub extern "C" fn ne_year_unit(u: u32) -> u32 {
+    LIVE.with(|l| {
+        let mut guard = l.borrow_mut();
+        let live = guard.as_mut().expect("ne_year_unit: no stand");
+        let u = u as usize;
+        let Some(pending) = live.pending.as_mut() else {
+            panic!("ne_year_unit: no year begun");
+        };
+        assert!(u < pending.dirs.len(), "ne_year_unit: unit {u} of {} directions", pending.dirs.len());
+        let flat = unit_sums(&live.stand, &live.lcfg, &pending.dirs[u..u + 1]).to_flat();
+        assert_eq!(flat.len(), pending.unit.len(), "ne_year_unit: the stand changed during a year");
+        pending.unit.copy_from_slice(&flat);
+        flat.len() as u32
+    })
+}
+
+/// Pointer to the unit buffer written by the last `ne_year_unit` (null if no year is begun).
+#[no_mangle]
+pub extern "C" fn ne_year_unit_ptr() -> *const f64 {
+    LIVE.with(|l| {
+        l.borrow()
+            .as_ref()
+            .and_then(|live| live.pending.as_ref())
+            .map_or(std::ptr::null(), |p| p.unit.as_ptr())
+    })
+}
+
+/// Pointer to the combined input buffer of the pending year (null if no year is begun).
+/// It holds `ne_year_len` values, zeroed by `ne_year_begin`.
+#[no_mangle]
+pub extern "C" fn ne_year_in_ptr() -> *mut f64 {
+    LIVE.with(|l| {
+        l.borrow_mut()
+            .as_mut()
+            .and_then(|live| live.pending.as_mut())
+            .map_or(std::ptr::null_mut(), |p| p.input.as_mut_ptr())
+    })
+}
+
+/// Apply the pending year from the input buffer: the light is finished from the flat sums,
+/// the year is stepped and its summary stored (as `ne_sim_step` does). Returns 1, or 0 if no
+/// year is pending. Panics if there is no stand or the year fails.
+#[no_mangle]
+pub extern "C" fn ne_year_apply() -> u32 {
+    LIVE.with(|l| {
+        let mut guard = l.borrow_mut();
+        let live = guard.as_mut().expect("ne_year_apply: no stand");
+        let Some(pending) = live.pending.take() else { return 0 };
+        let (n_floor, n_cells, _) = flat_dims(live);
+        let sums = Sums::from_flat(n_floor, n_cells, &pending.input);
+        let light = finish_light(&live.stand, &live.lcfg, &pending.dirs, sums);
+        let out = sim::step_year_with_light(&mut live.stand, &live.settings, light, pending.year)
+            .unwrap_or_else(|e| panic!("ne_year_apply: {e}"));
+        live.last = out.stand;
+        1
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,6 +421,50 @@ mod tests {
             assert_eq!(sp_st >> 6, 0);
             assert!((sp_st & 63) < SPECIES_ROWS.len() as u16);
         }
+    }
+
+    /// The summaries and frame bytes of the current state, as bit patterns and bytes.
+    fn state_bits() -> (Vec<u64>, Vec<u8>) {
+        let summary: Vec<u64> = (0..5).map(|w| ne_sim_summary(w).to_bits()).collect();
+        let n = ne_sim_frame();
+        (summary, frame_bytes(n))
+    }
+
+    #[test]
+    fn distributed_years_match_ne_sim_step_bit_for_bit() {
+        // Direct: two years through ne_sim_step.
+        ne_sim_new(0, 100);
+        assert_eq!(ne_sim_step(102), 1);
+        assert_eq!(ne_sim_step(102), 1);
+        let direct = state_bits();
+
+        // Distributed: each year summed unit by unit, folded in direction order from the first unit.
+        ne_sim_new(0, 100);
+        for k in 1..=2 {
+            let n = ne_year_begin(102);
+            assert!(n > 0, "no directions for year {k}");
+            let len = ne_year_len() as usize;
+            let mut total: Vec<f64> = Vec::new();
+            for u in 0..n {
+                assert_eq!(ne_year_unit(u) as usize, len);
+                // SAFETY: the unit buffer holds exactly `len` values until the next ne_year_unit.
+                let unit = unsafe { std::slice::from_raw_parts(ne_year_unit_ptr(), len) };
+                if u == 0 {
+                    total = unit.to_vec();
+                } else {
+                    for (a, b) in total.iter_mut().zip(unit) {
+                        *a += b;
+                    }
+                }
+            }
+            // SAFETY: the input buffer holds exactly `len` values, zeroed by ne_year_begin.
+            let input = unsafe { std::slice::from_raw_parts_mut(ne_year_in_ptr(), len) };
+            input.copy_from_slice(&total);
+            assert_eq!(ne_year_apply(), 1);
+            assert_eq!(ne_sim_year(), 100 + k);
+        }
+        assert_eq!(ne_year_begin(102), 0, "the run has reached its last year");
+        assert_eq!(state_bits(), direct);
     }
 
     #[test]

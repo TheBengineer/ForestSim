@@ -662,47 +662,241 @@ function yieldToPaint() { return new Promise(function (r) { setTimeout(r, 0); })
 // The worker body is written as a function and sent as text.
 var SIM_MODE = window.FS_MODE === 'sim';
 function simWorkerMain() {
-  var ex = null, stop = false;
+  // One body for every worker. The page starts the coordinator (role 'coordinator'); the
+  // coordinator starts its helpers from the same source (role 'helper'). Each worker holds its
+  // own engine replica (its own wasm memory; nothing is shared). Helpers only answer requests,
+  // in order, so an apply always lands before the next light request.
+  var ex = null, stop = false, helpers = [], helperUrl = null, wasmBytes = null, chain = Promise.resolve();
   var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
   var text = function (which) {
     var n = ex.ne_text(which);
     return new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ex.ne_text_ptr(), n));
   };
-  self.onmessage = async function (e) {
-    var m = e.data;
-    if (m.type === 'init') {
-      var inst = await WebAssembly.instantiate(m.bytes, {});
-      ex = inst.instance.exports;
-      self.postMessage({ type: 'ready', species: text(0), setup: text(1) });
-    } else if (m.type === 'stop') {
-      stop = true;
-    } else if (m.type === 'run') {
-      stop = false;
-      var total = m.years;
-      // one message per simulated year: the year's frame (moved, not copied) and its summary
-      var sendYear = function () {
-        var n = ex.ne_sim_frame();
-        var bytes = new Uint8Array(n);
-        bytes.set(new Uint8Array(ex.memory.buffer, ex.ne_sim_frame_ptr(), n));
-        self.postMessage({ type: 'year', year: ex.ne_sim_year(), total: total,
-          tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2),
-          saw: ex.ne_sim_summary(3), ht: ex.ne_sim_summary(4), frame: bytes.buffer }, [bytes.buffer]);
-      };
+  // 32-bit FNV-1a over a year's frame bytes (the page keeps these for tests only)
+  var fnv1a = function (bytes) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+    return h >>> 0;
+  };
+  var errText = function (err) { return err && err.message ? err.message : String(err); };
+  // coordinator side: one request to a helper, one reply, in the order sent
+  var ask = function (h, msg, transfer) {
+    return new Promise(function (resolve, reject) {
+      if (h.dead) { reject(new Error('a light worker has stopped')); return; }
+      // one request in flight per helper: a second would overwrite the first one's resolver
+      if (h.pend) { reject(new Error('a light worker is busy')); return; }
+      h.pend = { resolve: resolve, reject: reject };
+      h.w.postMessage(msg, transfer || []);
+    });
+  };
+  var hook = function (h) {
+    h.w.onmessage = function (e) {
+      var p = h.pend; h.pend = null;
+      if (!p) return;
+      if (e.data.type === 'error') p.reject(new Error(e.data.message)); else p.resolve(e.data);
+    };
+    h.w.onerror = function (e) {
+      h.dead = true;
+      var p = h.pend; h.pend = null;
+      if (p) p.reject(new Error('a light worker stopped: ' + (e.message || 'error')));
+    };
+  };
+  var startHelpers = function (count) {
+    var list = [];
+    for (var i = 0; i < count; i++) {
+      var h = { w: new Worker(helperUrl), pend: null, dead: false };
+      hook(h);
+      list.push(h);
+    }
+    var timeout = new Promise(function (_, reject) {
+      setTimeout(function () { reject(new Error('a light worker did not start in time')); }, 20000);
+    });
+    var starts = list.map(function (h) {
+      var b = wasmBytes.slice(0);
+      return ask(h, { type: 'init', role: 'helper', bytes: b }, [b]);
+    });
+    return Promise.race([Promise.all(starts), timeout]).then(function () { return list; }, function (err) {
+      list.forEach(function (h) { h.w.terminate(); });
+      throw err;
+    });
+  };
+  // the helpers are gone (one failed, or the year could not be applied on all of them): the
+  // coordinator alone runs the rest of the run. Its stand is at the last applied year, so the
+  // bytes are the same as with the helpers (the year's sums are computed here instead).
+  var dropHelpers = function (err) {
+    var why = 'stopped at year ' + ex.ne_sim_year() + ', coordinator alone: ' + errText(err);
+    helpers.forEach(function (h) { h.dead = true; h.w.terminate(); });
+    helpers = [];
+    self.postMessage({ type: 'lights', lights: 1, note: why });
+  };
+  var sendYear = function (total, ms, run) {
+    var n = ex.ne_sim_frame();
+    var ptr = ex.ne_sim_frame_ptr();
+    var bytes = new Uint8Array(n);
+    bytes.set(new Uint8Array(ex.memory.buffer, ptr, n));
+    self.postMessage({ type: 'year', run: run, year: ex.ne_sim_year(), total: total, ms: ms,
+      tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2),
+      saw: ex.ne_sim_summary(3), ht: ex.ne_sim_summary(4), hash: fnv1a(bytes), frame: bytes.buffer }, [bytes.buffer]);
+  };
+  // one year split over the workers: unit u goes to participant u mod (H+1); 0 is this coordinator
+  var distributedYear = async function (total) {
+    var n = ex.ne_year_begin(total);
+    if (n === 0) return false;
+    var S = ex.ne_year_len();
+    var P = helpers.length + 1;
+    var lists = [];
+    for (var p = 0; p < P; p++) lists.push([]);
+    for (var u = 0; u < n; u++) lists[u % P].push(u);
+    // Units arrive in any order. Unit k is held in waiting[k] until units 0..k-1 are all in, then
+    // it is added into acc, so the sum is in unit order from the first unit (no zero start), as
+    // the native engine does. Only the units that arrived early are held, not all n of them.
+    var acc = null, next = 0, waiting = new Array(n);
+    var fold = function () {
+      while (next < n && waiting[next]) {
+        var part = waiting[next];
+        waiting[next] = null;
+        if (acc === null) acc = part;  // a fresh copy, so it can be the accumulator
+        else for (var i = 0; i < S; i++) acc[i] += part[i];
+        next++;
+      }
+    };
+    lists[0].forEach(function (k) {
+      var L = ex.ne_year_unit(k);
+      if (L !== S) throw new Error('the year has ' + L + ' sums, not ' + S);
+      waiting[k] = new Float64Array(ex.memory.buffer, ex.ne_year_unit_ptr(), L).slice();
+    });
+    fold();
+    var failure = null;
+    var jobs = helpers.map(function (h, i) {
+      return ask(h, { type: 'light', total: total, n: n, units: lists[i + 1] }).then(function (r) {
+        r.parts.forEach(function (pt) {
+          if (pt.buf.length !== S) throw new Error('a light worker sent ' + pt.buf.length + ' sums, not ' + S);
+          waiting[pt.u] = pt.buf;
+        });
+        fold();
+      }).catch(function (err) { failure = failure || err; });
+    });
+    await Promise.all(jobs);
+    if (failure) {
+      // a helper failed: its units are computed here, and the helpers are not used again
+      dropHelpers(failure);
+      for (var v = next; v < n; v++) {
+        if (waiting[v]) continue;
+        var Lv = ex.ne_year_unit(v);
+        if (Lv !== S) throw new Error('the year has ' + Lv + ' sums, not ' + S);
+        waiting[v] = new Float64Array(ex.memory.buffer, ex.ne_year_unit_ptr(), Lv).slice();
+      }
+      fold();
+    }
+    if (next !== n) throw new Error('the year has ' + (n - next) + ' directions without sums');
+    var inPtr = ex.ne_year_in_ptr();
+    if (!inPtr) throw new Error('no year is pending');
+    new Float64Array(ex.memory.buffer, inPtr, S).set(acc);
+    // each helper gets its own copy, taken before ne_year_apply, which frees the input buffer
+    var applyFailure = null;
+    var applies = helpers.map(function (h) {
+      var copy = new Float64Array(acc);
+      return ask(h, { type: 'apply', sums: copy }, [copy.buffer]).catch(function (err) { applyFailure = applyFailure || err; });
+    });
+    if (ex.ne_year_apply() !== 1) throw new Error('the year did not apply');
+    await Promise.all(applies);
+    if (applyFailure) dropHelpers(applyFailure);  // the year is applied here; the helpers are out of step
+    return true;
+  };
+  var runBody = async function (m) {
+    stop = false;
+    var total = m.years, run = m.id;
+    try {
       if (m.fresh) {
         ex.ne_sim_new(m.pasture ? 1 : 0, m.start);
-        sendYear();
+        await Promise.all(helpers.map(function (h) {
+          return ask(h, { type: 'new', pasture: m.pasture ? 1 : 0, start: m.start });
+        }));
+        sendYear(total, 0, run);
       }
-      self.postMessage({ type: 'start', year: ex.ne_sim_year(), total: total });
-      while (!stop && ex.ne_sim_year() < total && ex.ne_sim_step(total)) {
-        sendYear();
+      self.postMessage({ type: 'start', run: run, year: ex.ne_sim_year(), total: total });
+      while (!stop) {
+        var t0 = performance.now();
+        var ok = helpers.length ? await distributedYear(total)
+          : (ex.ne_sim_year() < total && ex.ne_sim_step(total) === 1);
+        if (!ok) break;
+        sendYear(total, performance.now() - t0, run);
         await tick();  // lets a stop message in
       }
-      self.postMessage({ type: stop ? 'paused' : 'done', year: ex.ne_sim_year() });
+      self.postMessage({ type: stop ? 'paused' : 'done', run: run, year: ex.ne_sim_year() });
+    } catch (err) {
+      helpers.forEach(function (h) { h.w.terminate(); });
+      helpers = [];
+      self.postMessage({ type: 'error', run: run, message: errText(err) });
+    }
+  };
+  var coordinatorInit = async function (m) {
+    wasmBytes = m.bytes;
+    var inst = await WebAssembly.instantiate(wasmBytes, {});
+    ex = inst.instance.exports;
+    var note = '', count = Math.max(0, Math.min(15, m.helpers | 0));
+    if (count > 0) {
+      try {
+        helperUrl = URL.createObjectURL(new Blob([m.src], { type: 'text/javascript' }));
+        helpers = await startHelpers(count);
+      } catch (err) {
+        helpers = [];
+        note = 'the other light workers are unavailable: ' + errText(err);
+      } finally {
+        // the workers have their script once they are constructed; the URL is no longer needed
+        URL.revokeObjectURL(helperUrl);
+      }
+    }
+    self.postMessage({ type: 'ready', species: text(0), setup: text(1), lights: helpers.length + 1, note: note });
+  };
+  self.onmessage = async function (e) {
+    var m = e.data;
+    try {
+      if (m.type === 'init' && m.role === 'helper') {
+        var hi = await WebAssembly.instantiate(m.bytes, {});
+        ex = hi.instance.exports;
+        self.postMessage({ type: 'ready' });
+      } else if (m.type === 'init') {
+        await coordinatorInit(m);
+      } else if (m.type === 'new') {
+        ex.ne_sim_new(m.pasture, m.start);
+        self.postMessage({ type: 'ok' });
+      } else if (m.type === 'light') {
+        if (ex.ne_year_begin(m.total) !== m.n) throw new Error('the workers disagree on the number of directions');
+        var parts = [], moved = [];
+        m.units.forEach(function (u) {
+          var L = ex.ne_year_unit(u);
+          var ptr = ex.ne_year_unit_ptr();
+          var buf = new Float64Array(ex.memory.buffer, ptr, L).slice();
+          parts.push({ u: u, buf: buf });
+          moved.push(buf.buffer);
+        });
+        self.postMessage({ type: 'parts', parts: parts }, moved);
+      } else if (m.type === 'apply') {
+        var S = ex.ne_year_len(), inPtr = ex.ne_year_in_ptr();
+        if (!inPtr || m.sums.length !== S) throw new Error('the combined sums do not fit the year');
+        new Float64Array(ex.memory.buffer, inPtr, S).set(m.sums);
+        if (ex.ne_year_apply() !== 1) throw new Error('the year did not apply');
+        self.postMessage({ type: 'ok' });
+      } else if (m.type === 'stop') {
+        stop = true;
+      } else if (m.type === 'run') {
+        chain = chain.then(function () { return runBody(m); });  // runs queue; a reset run ends first
+      }
+    } catch (err) {
+      self.postMessage({ type: 'error', message: errText(err) });
     }
   };
 }
+// the worker source, the same text for the coordinator and each helper (a Blob URL of it)
+var SIM_WORKER_SRC = '(' + simWorkerMain.toString() + ')();';
+// light workers: H = max(0, min(15, hardwareConcurrency - 2)); threads=1 in the page URL means none
+function simHelperCount() {
+  if (new URLSearchParams(window.location.search).get('threads') === '1') return 0;
+  return Math.max(0, Math.min(15, (navigator.hardwareConcurrency || 1) - 2));
+}
 var SIM = {
-  worker: null, bytes: null, ready: false, running: false, bytesPromise: null,
+  worker: null, bytes: null, ready: false, initPosted: false, running: false, bytesPromise: null,
   fresh: true,       // no run yet, or reset: the next run starts a new stand
   complete: false,   // the run reached its target years; Play at the end adds more
   years: 250,        // the run's target year
@@ -713,8 +907,12 @@ var SIM = {
   base: null,        // species tables (finishTrees) for the engine's species
   cap: 1024,         // tree slots allocated for the 3D view (grows by doubling; the mesh is rebuilt on growth)
   shown: -1,         // index of the frame on screen
-  framed: false, userScrub: false
+  framed: false, userScrub: false,
+  runId: 0,          // counts the runs; messages of a reset run are ignored
+  lights: 1, lightNote: '',  // light workers (coordinator + helpers) and why there are fewer
+  yearMs: []         // the last years' compute time in ms (for the status)
 };
+window.simHashes = [];  // FNV-1a of each year frame, in order (for tests); reset on a fresh run
 var FRAME_REC = 20;
 function simBytes() {
   if (SIM.bytes) return Promise.resolve(SIM.bytes);
@@ -738,12 +936,29 @@ function simBytes() {
 }
 function simWorker() {
   if (!SIM.worker) {
-    var url = URL.createObjectURL(new Blob(['(' + simWorkerMain.toString() + ')();'], { type: 'text/javascript' }));
-    SIM.worker = new Worker(url);
-    SIM.worker.onmessage = onSimMessage;
-    SIM.worker.onerror = function (e) { simDone('The engine stopped with an error: ' + (e.message || 'unknown'), true); };
+    var url = URL.createObjectURL(new Blob([SIM_WORKER_SRC], { type: 'text/javascript' }));
+    var w = SIM.worker = new Worker(url);
+    w.onmessage = onSimMessage;
+    w.onerror = function (e) { if (SIM.worker === w) simFail('The engine stopped with an error: ' + (e.message || 'unknown')); };
   }
   return SIM.worker;
+}
+// the worker is replaced after an error: the next Play starts a new run from the start settings
+function simFail(msg) {
+  if (SIM.worker) { SIM.worker.terminate(); SIM.worker = null; }
+  SIM.ready = false; SIM.initPosted = false; SIM.fresh = true; SIM.complete = false;
+  SIM.runId++;
+  simDone(msg, true);
+}
+function simPerfText() {
+  var t = SIM.lights + ' light worker' + (SIM.lights === 1 ? '' : 's');
+  if (SIM.lightNote) t += ' (' + SIM.lightNote + ')';
+  if (SIM.yearMs.length) {
+    var sum = 0;
+    SIM.yearMs.forEach(function (v) { sum += v; });
+    t += ', ' + (sum / SIM.yearMs.length / 1000).toFixed(2) + ' s per simulated year';
+  }
+  return t;
 }
 function simSetButtons() {
   var start = document.getElementById('simStart');
@@ -758,7 +973,7 @@ function simDone(msg, isErr) {
   if (isErr) S.playing = false;
   simSetButtons();
   var st = document.getElementById('simStatus');
-  st.textContent = msg;
+  st.textContent = isErr ? msg : msg + ' (' + simPerfText() + ')';
   st.className = isErr ? 'err' : 'muted';
   S.dirty = true;
 }
@@ -835,24 +1050,31 @@ function simLastYear() { return SIM.frames.length ? SIM.frames[SIM.frames.length
 function onSimMessage(e) {
   var m = e.data;
   var bar = document.getElementById('simBar');
+  if (m.type === 'lights') { SIM.lights = m.lights; SIM.lightNote = m.note || ''; return; }  // helpers dropped mid-run
+  if (m.type === 'error') { simFail('The engine stopped with an error: ' + m.message); return; }
+  if (m.type !== 'ready' && m.run !== SIM.runId) return;  // a run that was reset
   if (m.type === 'ready') {
     SIM.ready = true;
+    SIM.lights = m.lights; SIM.lightNote = m.note || '';
     // species names and codes, and the stand setup, from the engine
     loadSpeciesCsv(m.species);
     SIM.base = finishTrees({ spCodes: m.species.trim().split('\n').slice(1).map(function (l) { return l.split(',')[0]; }) });
     var setup = m.setup.trim().split('\n')[1].split(',');
     SIM.bt = +setup[0]; SIM.si = +setup[1];
     buildLegend();
-    simSendRun();
+    // a Reset while the engine loaded cancels the start: the run starts only if one is wanted
+    if (SIM.running) simSendRun();
   }
-  else if (m.type === 'start') { bar.max = m.total; bar.value = m.year; document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' …'; }
+  else if (m.type === 'start') { bar.max = m.total; bar.value = m.year; document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' … (' + simPerfText() + ')'; }
   else if (m.type === 'year') {
     SIM.frames.push({ year: m.year, bytes: new Uint8Array(m.frame), maxTid: -1 });
+    window.simHashes.push(m.hash);
+    if (m.ms) { SIM.yearMs.push(m.ms); if (SIM.yearMs.length > 10) SIM.yearMs.shift(); }
     SIM.rows.push({ id: 0, ox: 0, oy: 0, bt: SIM.bt, si: SIM.si, yr: m.year, tpa: m.tpa, ba: m.ba, saw: m.saw, qmd: m.qmd, ht: m.ht });
     S.stands = new Map([[0, SIM.rows]]);
     fillStandSelect();
     bar.max = m.total; bar.value = m.year;
-    document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' …';
+    document.getElementById('simStatus').textContent = 'Running, year ' + m.year + ' of ' + m.total + ' … (' + simPerfText() + ')';
     if (m.year % 10 === 0 || m.year === m.total) simAddRow(m.year, m.tpa, m.ba, m.qmd);
     // the timeline grows with the run; when it is not playing, the view follows the newest year
     updateTimeline();
@@ -869,7 +1091,8 @@ function simSendRun() {
   simSetButtons();
   var fresh = SIM.fresh;
   SIM.fresh = false;  // a run that is started is never fresh again, until Reset
-  simWorker().postMessage({ type: 'run', years: SIM.years, fresh: fresh, pasture: SIM.pasture, start: SIM.start });
+  SIM.runId++;
+  simWorker().postMessage({ type: 'run', id: SIM.runId, years: SIM.years, fresh: fresh, pasture: SIM.pasture, start: SIM.start });
 }
 // start, resume or extend the run. A new run (after Reset) reads the start settings; a finished
 // run gets the years again, from its last year.
@@ -887,6 +1110,7 @@ async function simStart() {
     SIM.pasture = pasture; SIM.start = pasture ? 0 : age;
     SIM.years = SIM.start + yrs;
     SIM.frames = []; SIM.rows = []; SIM.shown = -1; SIM.framed = false; SIM.userScrub = false; SIM.complete = false;
+    window.simHashes = []; SIM.yearMs = [];
   } else if (SIM.complete) {
     SIM.years = simLastYear() + yrs; SIM.complete = false;
   }
@@ -895,7 +1119,11 @@ async function simStart() {
   try {
     var bytes = await simBytes();
     if (!SIM.ready) {
-      simWorker().postMessage({ type: 'init', bytes: bytes.slice(0) });
+      // one init per worker: a Play during the load (after a Reset) waits for the first one's ready
+      if (!SIM.initPosted) {
+        SIM.initPosted = true;
+        simWorker().postMessage({ type: 'init', role: 'coordinator', bytes: bytes.slice(0), src: SIM_WORKER_SRC, helpers: simHelperCount() });
+      }
       // the run starts when the worker reports ready (onSimMessage)
     } else {
       simSendRun();
@@ -909,6 +1137,7 @@ function simReset() {
   if (SIM.worker) SIM.worker.postMessage({ type: 'stop' });
   S.playing = false;
   SIM.fresh = true; SIM.complete = false; SIM.running = false; SIM.frames = []; SIM.rows = []; SIM.shown = -1; SIM.framed = false; SIM.userScrub = false;
+  SIM.runId++; window.simHashes = []; SIM.yearMs = [];
   var tb = document.querySelector('#simTable tbody');
   if (tb) tb.innerHTML = '';
   document.getElementById('simBar').value = 0;

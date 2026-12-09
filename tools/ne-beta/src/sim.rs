@@ -812,6 +812,19 @@ pub fn step_year(
     stand.year = year;
     let dirs = year_directions(&s.dir, s.options.seed, year);
     let light = model.compute_threads(&*stand, &dirs, lcfg, s.options.threads);
+    step_year_with_light(stand, s, light, year)
+}
+
+/// The part of [`step_year`] after the light is known: checks the light, updates the
+/// trees, applies recruitment and summarises the year. `light` must be the light for
+/// `year` on the stand as it is on entry. Sets `stand.year` to `year` first.
+pub fn step_year_with_light(
+    stand: &mut Stand,
+    s: &Settings,
+    light: LightResult,
+    year: i32,
+) -> Result<YearOutput, String> {
+    stand.year = year;
     check_light(&light)?;
 
     let ctx = Ctx { s, light: &light, year, seed: s.options.seed };

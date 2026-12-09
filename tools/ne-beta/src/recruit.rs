@@ -1,1 +1,835 @@
-//! Stub for T25 (recruitment). Wave 1 leaves this module empty.
+//! Recruitment (T25): seed arrival, germination, seedling survival on light,
+//! seedling cohorts, and handover of seedlings to trees at 1.37 m (SPEC §8,
+//! PLAN_V4 §6.5).
+//!
+//! Order within one simulation year ([`step`]):
+//! 1. Seed arrival. The seed input is distributed by a torus kernel from seed
+//!    trees (boundary rule R6, option A). Germination is not light-limited, so
+//!    every arriving seed becomes a seedling at its position. Germination is
+//!    already folded into the effective seed input (WAVE1_DECISIONS Q6).
+//! 2. Survival. Each seedling survives this year with probability
+//!    `S_spring(r_spring) · S_summer(r_summer)`, where `r` is the relative floor
+//!    light at its position (`FloorGrid::sample` ÷ incident light, per pass).
+//! 3. Growth of surviving seedlings, by a placeholder rule.
+//! 4. Handover. A cohort whose mean height reaches
+//!    [`RecruitParams::handover_height_m`] becomes trees at its positions.
+//!
+//! Random draws use [`Stream::SeedArrival`] (arrival, survival) and
+//! [`Stream::Mast`] (mast year). Each draw is keyed by a counter, so the
+//! result does not depend on iteration order or thread count.
+//!
+//! **Placeholders.** Every value in [`RecruitParams::default`] is `[ph]` (a
+//! placeholder). No row in `tools/tuning/registry.csv` covers the seedling
+//! survival curve, dispersal scale, mast frequency or seedling allometry, and
+//! PLAN_V4 §5 drops seedling survival from `params.rs`. The values are therefore
+//! passed in through this struct until registry rows exist.
+
+use crate::light::{LightResult, Pass, PerPass};
+use crate::rng::{u01, Stream};
+use crate::species::Species;
+use crate::state::{Cohort, CrownCells, Stand, Tree, HISTORY_YEARS};
+
+/// Number of species; must equal `Species::ALL.len()`.
+pub const N_SPECIES: usize = 8;
+
+/// Seedling survival as a saturating function of relative light.
+///
+/// `S(r) = s_max · r / (r + half)`, with `r` clamped to `[0, 1]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SurvivalCurve {
+    /// Survival at full relative light, dimensionless in `[0, 1]`. `[ph]`
+    pub s_max: f64,
+    /// Relative light at half of `s_max`, dimensionless, > 0. `[ph]`
+    pub half_rel_light: f64,
+}
+
+impl SurvivalCurve {
+    /// Survival probability for one year at relative light `rel`.
+    pub fn at(&self, rel: f64) -> f64 {
+        let r = if rel.is_finite() { rel.clamp(0.0, 1.0) } else { 0.0 };
+        self.s_max * r / (r + self.half_rel_light)
+    }
+}
+
+/// Seed-boundary rule (WAVE1 / BUILD_PLAN R6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BoundaryRule {
+    /// Option A (default): the block is a torus. Each seed tree contributes to
+    /// every point through its nearest periodic image, so trees just outside
+    /// the block are represented by their images inside it.
+    Torus,
+}
+
+/// Recruitment parameters. Every default is a placeholder (`[ph]`); see the
+/// module docs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RecruitParams {
+    /// Seed-boundary rule (R6).
+    pub boundary: BoundaryRule,
+    /// Dispersal kernel scale λ, m. The kernel is `exp(−d/λ) / (2πλ²)`. `[ph]`
+    pub dispersal_scale_m: f64,
+    /// Smallest DBH of a seed source, cm. `[ph]`
+    pub seed_source_min_dbh_cm: f64,
+    /// Probability that a year is a mast year, in `[0, 1)`. `[ph]`
+    pub mast_probability: f64,
+    /// Seed-input multiplier in a mast year, ≥ 0. Non-mast years take the
+    /// multiplier that makes the long-run mean 1. Requires
+    /// `mast_probability · mast_multiplier ≤ 1`. `[ph]`
+    pub mast_multiplier: f64,
+    /// Target seed-field cell size, m. The block is divided into
+    /// `round(side / target)` cells per side, so the cell is exact. `[ph]`
+    pub grid_cell_target_m: f64,
+    /// Survival on spring leaf-off light (SPEC §2.1). `[ph]`
+    pub spring_survival: SurvivalCurve,
+    /// Survival on summer leaf-on light (SPEC §2.2). `[ph]`
+    pub summer_survival: SurvivalCurve,
+    /// Height of a new seedling, m. `[ph]`
+    pub seedling_height_m: f64,
+    /// Maximum height growth per year, m. Scaled by `r / (r + half)`, where `r`
+    /// is the cohort's mean relative summer light. `[ph]`
+    pub height_growth_max_m_per_yr: f64,
+    /// Relative light at half of maximum growth. `[ph]`
+    pub height_growth_half_rel_light: f64,
+    /// Height at which a seedling becomes a tree, m (1.37 m, DBH height). Fixed by definition.
+    pub handover_height_m: f64,
+    /// Height-to-DBH ratio, cm of height per cm of DBH, > 0. `[ph]`
+    pub hd_ratio: f64,
+    /// Leaf area per metre of height, m² m⁻¹, ≥ 0. `[ph]`
+    pub leaf_area_per_height_m: f64,
+    /// Stem dry mass per metre of height, g m⁻¹, ≥ 0. `[ph]`
+    pub stem_g_per_height_m: f64,
+    /// Extinction per crown cell, m⁻¹, ≥ 0. Placeholder for k = 0.5·Ω·LAD (SPEC §12 item 1). `[ph]`
+    pub extinction_per_m: f64,
+    /// Crown radius per metre of height, dimensionless, ≥ 0. `[ph]`
+    pub crown_radius_per_height: f64,
+    /// Crown base height as a fraction of height, in `[0, 1]`. `[ph]`
+    pub crown_base_per_height: f64,
+}
+
+impl Default for RecruitParams {
+    fn default() -> Self {
+        RecruitParams {
+            boundary: BoundaryRule::Torus,
+            dispersal_scale_m: 20.0,
+            seed_source_min_dbh_cm: 10.0,
+            mast_probability: 0.2,
+            mast_multiplier: 4.0,
+            grid_cell_target_m: 1.0,
+            spring_survival: SurvivalCurve { s_max: 0.9, half_rel_light: 0.05 },
+            summer_survival: SurvivalCurve { s_max: 0.9, half_rel_light: 0.05 },
+            seedling_height_m: 0.05,
+            height_growth_max_m_per_yr: 0.5,
+            height_growth_half_rel_light: 0.2,
+            handover_height_m: 1.37,
+            hd_ratio: 80.0,
+            leaf_area_per_height_m: 1.0,
+            stem_g_per_height_m: 1000.0,
+            extinction_per_m: 0.5,
+            crown_radius_per_height: 0.3,
+            crown_base_per_height: 0.5,
+        }
+    }
+}
+
+impl RecruitParams {
+    /// Check every field against its domain. Called by [`step`].
+    pub fn validate(&self) -> Result<(), String> {
+        let fin = |v: f64| v.is_finite();
+        let pos = |v: f64| fin(v) && v > 0.0;
+        let nonneg = |v: f64| fin(v) && v >= 0.0;
+        if !pos(self.dispersal_scale_m) {
+            return Err("dispersal scale must be finite and > 0".into());
+        }
+        if !nonneg(self.seed_source_min_dbh_cm) {
+            return Err("seed source DBH threshold must be finite and ≥ 0".into());
+        }
+        if !(fin(self.mast_probability) && (0.0..1.0).contains(&self.mast_probability)) {
+            return Err("mast probability must lie in [0, 1)".into());
+        }
+        if !nonneg(self.mast_multiplier) || self.mast_probability * self.mast_multiplier > 1.0 {
+            return Err("mast multiplier must be ≥ 0 and p·multiplier ≤ 1".into());
+        }
+        if !pos(self.grid_cell_target_m) {
+            return Err("grid cell target must be finite and > 0".into());
+        }
+        for (name, c) in [("spring", &self.spring_survival), ("summer", &self.summer_survival)] {
+            if !(fin(c.s_max) && (0.0..=1.0).contains(&c.s_max)) {
+                return Err(format!("{name} survival s_max must lie in [0, 1]"));
+            }
+            if !pos(c.half_rel_light) {
+                return Err(format!("{name} survival half-light must be finite and > 0"));
+            }
+        }
+        if !pos(self.seedling_height_m) {
+            return Err("seedling height must be finite and > 0".into());
+        }
+        if !nonneg(self.height_growth_max_m_per_yr) {
+            return Err("height growth must be finite and ≥ 0".into());
+        }
+        if !pos(self.height_growth_half_rel_light) {
+            return Err("height growth half-light must be finite and > 0".into());
+        }
+        if !pos(self.handover_height_m) {
+            return Err("handover height must be finite and > 0".into());
+        }
+        if !pos(self.hd_ratio) {
+            return Err("height:DBH ratio must be finite and > 0".into());
+        }
+        if !nonneg(self.leaf_area_per_height_m)
+            || !nonneg(self.stem_g_per_height_m)
+            || !nonneg(self.extinction_per_m)
+            || !nonneg(self.crown_radius_per_height)
+        {
+            return Err("handover allometry values must be finite and ≥ 0".into());
+        }
+        if !(fin(self.crown_base_per_height) && (0.0..=1.0).contains(&self.crown_base_per_height)) {
+            return Err("crown base fraction must lie in [0, 1]".into());
+        }
+        Ok(())
+    }
+}
+
+/// Mast multiplier for one year. Drawn from [`Stream::Mast`], entity 0, draw 0.
+///
+/// Mast years take `mast_multiplier`. Other years take the value that makes
+/// the long-run mean 1.
+pub fn mast_factor(seed: u64, year: i32, p: &RecruitParams) -> f64 {
+    let u = u01(seed, Stream::Mast, year, 0, 0);
+    let off = (1.0 - p.mast_probability * p.mast_multiplier) / (1.0 - p.mast_probability);
+    if u < p.mast_probability {
+        p.mast_multiplier
+    } else {
+        off
+    }
+}
+
+/// Spatial seed shares on the seed grid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeedShares {
+    /// Cells per side.
+    pub n: usize,
+    /// Cell size, m (`block side / n`).
+    pub cell_m: f64,
+    /// Per cell (row-major, `iy * n + ix`), per species share. The mean over
+    /// cells of the sum over species is 1, so `seed_input · shares` is the
+    /// block-mean density.
+    pub shares: Vec<[f64; N_SPECIES]>,
+}
+
+/// Index of a species in [`Species::ALL`].
+pub fn species_index(s: Species) -> usize {
+    Species::ALL
+        .iter()
+        .position(|&x| x == s)
+        .expect("every species is in Species::ALL")
+}
+
+/// Minimum-image offset on a torus of side `side`, m.
+fn min_image(d: f64, side: f64) -> f64 {
+    d - side * (d / side).round()
+}
+
+/// Seed shares from the seed trees in the block, via the torus kernel.
+///
+/// Returns `None` when there are no seed sources. In that case there is no
+/// seed rain and no arrivals. Seed trees are weighted by DBH².
+pub fn seed_shares(stand: &Stand, p: &RecruitParams) -> Option<SeedShares> {
+    let side = stand.site.block_side_m;
+    let n = ((side / p.grid_cell_target_m).round() as usize).max(1);
+    let cell = side / n as f64;
+    let sources: Vec<(f64, f64, f64, usize)> = stand
+        .trees
+        .iter()
+        .filter(|t| t.dbh_cm >= p.seed_source_min_dbh_cm && t.dbh_cm > 0.0)
+        .map(|t| (t.x_m, t.y_m, t.dbh_cm * t.dbh_cm, species_index(t.species)))
+        .collect();
+    if sources.is_empty() {
+        return None;
+    }
+    let lam = p.dispersal_scale_m;
+    let norm = 1.0 / (2.0 * std::f64::consts::PI * lam * lam);
+    let mut field = vec![[0.0f64; N_SPECIES]; n * n];
+    for iy in 0..n {
+        for ix in 0..n {
+            let cx = (ix as f64 + 0.5) * cell;
+            let cy = (iy as f64 + 0.5) * cell;
+            let cell_field = &mut field[iy * n + ix];
+            for &(x, y, w, s) in &sources {
+                let (dx, dy) = match p.boundary {
+                    BoundaryRule::Torus => (min_image(cx - x, side), min_image(cy - y, side)),
+                };
+                let d = (dx * dx + dy * dy).sqrt();
+                cell_field[s] += w * norm * (-d / lam).exp();
+            }
+        }
+    }
+    let total: f64 = field.iter().map(|f| f.iter().sum::<f64>()).sum();
+    let mean = total / (n * n) as f64;
+    if !(mean.is_finite() && mean > 0.0) {
+        return None;
+    }
+    for f in &mut field {
+        for v in f.iter_mut() {
+            *v /= mean;
+        }
+    }
+    Some(SeedShares { n, cell_m: cell, shares: field })
+}
+
+/// Seed arrivals for one year, grouped by species index.
+///
+/// Germination is everywhere, so each arriving seed is a seedling at its
+/// position. Per (cell, species), the expected count is
+/// `seed_input · mast · cell_area · share`. The integer part is taken whole,
+/// and the fraction is a Bernoulli draw.
+pub fn arrivals(stand: &Stand, p: &RecruitParams, seed: u64) -> Vec<Vec<[f64; 2]>> {
+    let mut out: Vec<Vec<[f64; 2]>> = vec![Vec::new(); N_SPECIES];
+    let Some(shares) = seed_shares(stand, p) else {
+        return out;
+    };
+    let year = stand.year;
+    let mast = mast_factor(seed, year, p);
+    let cell = shares.cell_m;
+    let rate = stand.seed_input_per_m2_yr * mast * cell * cell;
+    if !(rate > 0.0) {
+        return out;
+    }
+    let side = stand.site.block_side_m;
+    let n = shares.n;
+    for c in 0..n * n {
+        let (ix, iy) = (c % n, c / n);
+        for s in 0..N_SPECIES {
+            let mu = rate * shares.shares[c][s];
+            if !(mu > 0.0) {
+                continue;
+            }
+            let entity = (c * N_SPECIES + s) as u64;
+            let base = mu.floor();
+            let extra = u01(seed, Stream::SeedArrival, year, entity, 0) < mu - base;
+            let count = base as u64 + extra as u64;
+            for k in 0..count {
+                let ux = u01(seed, Stream::SeedArrival, year, entity, 1 + 2 * k);
+                let uy = u01(seed, Stream::SeedArrival, year, entity, 2 + 2 * k);
+                let x = ((ix as f64 + ux) * cell).min(side - 1e-9);
+                let y = ((iy as f64 + uy) * cell).min(side - 1e-9);
+                out[s].push([x, y]);
+            }
+        }
+    }
+    out
+}
+
+/// Floor relative light for one pass at (x, y), clamped to `[0, 1]`.
+fn rel_light(light: &LightResult, pass: Pass, x: f64, y: f64) -> f64 {
+    let inc = *light.incident.get(pass);
+    if !(inc > 0.0) {
+        return 0.0;
+    }
+    (light.floor.sample(x, y, pass) / inc).clamp(0.0, 1.0)
+}
+
+/// Survival and growth for every cohort. Returns the number of seedlings that died.
+///
+/// Survival is keyed by cohort id and seedling index, so it does not depend
+/// on iteration order. Cohorts with no survivors are removed. Each cohort
+/// records its mean floor light for the year, capped at [`HISTORY_YEARS`].
+/// This is O(seedlings) with one floor sample per seedling per pass.
+pub fn survive_and_grow(stand: &mut Stand, light: &LightResult, p: &RecruitParams, seed: u64) -> u64 {
+    let year = stand.year;
+    let mut died = 0u64;
+    for cohort in stand.cohorts.iter_mut() {
+        let key = (cohort.id as u64 + 1) << 32;
+        let before = cohort.positions_m.len();
+        let mut kept = Vec::with_capacity(before);
+        let (mut sum_sp, mut sum_su, mut rel_su_sum) = (0.0f64, 0.0f64, 0.0f64);
+        for (k, &pos) in cohort.positions_m.iter().enumerate() {
+            let (x, y) = (pos[0], pos[1]);
+            let rs = rel_light(light, Pass::Spring, x, y);
+            let ru = rel_light(light, Pass::Summer, x, y);
+            let prob = p.spring_survival.at(rs) * p.summer_survival.at(ru);
+            if u01(seed, Stream::SeedArrival, year, key | k as u64, 0) < prob {
+                kept.push(pos);
+                sum_sp += light.floor.sample(x, y, Pass::Spring);
+                sum_su += light.floor.sample(x, y, Pass::Summer);
+                rel_su_sum += ru;
+            }
+        }
+        died += (before - kept.len()) as u64;
+        let n = kept.len();
+        cohort.positions_m = kept;
+        cohort.count = n as u32;
+        if n == 0 {
+            continue;
+        }
+        let nf = n as f64;
+        cohort.light_history.push([sum_sp / nf, sum_su / nf]);
+        if cohort.light_history.len() > HISTORY_YEARS {
+            let drop = cohort.light_history.len() - HISTORY_YEARS;
+            cohort.light_history.drain(0..drop);
+        }
+        let r = rel_su_sum / nf;
+        cohort.mean_height_m +=
+            p.height_growth_max_m_per_yr * r / (r + p.height_growth_half_rel_light);
+    }
+    stand.cohorts.retain(|c| c.count > 0);
+    died
+}
+
+/// Build a tree from a seedling at the handover height.
+///
+/// The tree stands on the seedling's position. Its per-cell lagged light is
+/// the floor sample at that position times the cell's leaf area. Light per
+/// unit leaf area is therefore the same field value the seedling received, so
+/// light is continuous across the handover (PLAN_V4 §6.1, Level 1).
+fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year: i32, light: &LightResult, p: &RecruitParams) -> Tree {
+    let (x, y) = (pos[0], pos[1]);
+    let mut cells = CrownCells::for_species(species);
+    let n = cells.n_cells();
+    let la_cell = p.leaf_area_per_height_m * height / n as f64;
+    for c in 0..n {
+        cells.leaf_area_m2[c] = la_cell;
+        cells.k_per_m[c] = p.extinction_per_m;
+    }
+    let lagged = |pass: Pass| vec![light.floor.sample(x, y, pass) * la_cell; n];
+    let stem = p.stem_g_per_height_m * height;
+    Tree {
+        id,
+        species,
+        x_m: x,
+        y_m: y,
+        crown_offset_m: [0.0, 0.0],
+        height_m: height,
+        crown_base_m: p.crown_base_per_height * height,
+        dbh_cm: height * 100.0 / p.hd_ratio,
+        crown_radius_m: p.crown_radius_per_height * height,
+        cells,
+        stem_dry_g: stem,
+        sapwood_dry_g: stem,
+        reserve_g_c: 0.0,
+        born_year: year,
+        lagged_light: PerPass {
+            spring: lagged(Pass::Spring),
+            summer: lagged(Pass::Summer),
+            sky: lagged(Pass::Sky),
+        },
+        npp_history_g_c: Vec::new(),
+    }
+}
+
+/// Convert every cohort at or above the handover height into trees. Returns the number of trees created.
+///
+/// Cohort heights are shared (the cohort mean), so a converted cohort turns
+/// into trees at its surviving positions. Per-seedling heights are not stored
+/// in [`Cohort`] (see the questions in the report).
+pub fn handover(stand: &mut Stand, light: &LightResult, p: &RecruitParams) -> u64 {
+    let year = stand.year;
+    let mut next_id = stand.trees.iter().map(|t| t.id).max().map_or(0, |m| m + 1);
+    let mut created = 0u64;
+    let cohorts = std::mem::take(&mut stand.cohorts);
+    let mut remaining = Vec::with_capacity(cohorts.len());
+    for c in cohorts {
+        if c.count > 0 && c.mean_height_m >= p.handover_height_m {
+            for &pos in &c.positions_m {
+                let tree = seedling_to_tree(next_id, c.species, pos, c.mean_height_m, year, light, p);
+                stand.trees.push(tree);
+                next_id += 1;
+                created += 1;
+            }
+        } else {
+            remaining.push(c);
+        }
+    }
+    stand.cohorts = remaining;
+    created
+}
+
+/// Counts from one recruitment year.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RecruitReport {
+    /// Seedlings that arrived and germinated this year.
+    pub seeds_arrived: u64,
+    /// Seedlings that died on this year's light.
+    pub seedlings_died: u64,
+    /// Trees created by handover.
+    pub trees_created: u64,
+}
+
+/// One recruitment year: arrival, survival and growth, then handover.
+///
+/// `light` must be this year's light result for `stand`. The function uses
+/// only its floor and incident fields. Arrivals take the next free cohort id.
+/// Returns an error if the parameters are invalid.
+pub fn step(stand: &mut Stand, light: &LightResult, p: &RecruitParams, seed: u64) -> Result<RecruitReport, String> {
+    p.validate()?;
+    let mut report = RecruitReport::default();
+    let mut next_cohort = stand.cohorts.iter().map(|c| c.id).max().map_or(0, |m| m + 1);
+    for (s, positions) in arrivals(stand, p, seed).into_iter().enumerate() {
+        if positions.is_empty() {
+            continue;
+        }
+        report.seeds_arrived += positions.len() as u64;
+        stand.cohorts.push(Cohort {
+            id: next_cohort,
+            species: Species::ALL[s],
+            count: positions.len() as u32,
+            positions_m: positions,
+            mean_height_m: p.seedling_height_m,
+            light_history: Vec::new(),
+        });
+        next_cohort += 1;
+    }
+    report.seedlings_died = survive_and_grow(stand, light, p, seed);
+    report.trees_created = handover(stand, light, p);
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::light::{Direction, LightConfig, LightModel, OpenSky};
+    use crate::state::{Site, Stand};
+
+    fn seed_tree(id: u32, x: f64, y: f64, dbh_cm: f64, species: Species) -> Tree {
+        let mut cells = CrownCells::for_species(species);
+        for c in 0..cells.n_cells() {
+            cells.leaf_area_m2[c] = 2.0;
+            cells.k_per_m[c] = 0.5;
+        }
+        let n = cells.n_cells();
+        Tree {
+            id,
+            species,
+            x_m: x,
+            y_m: y,
+            crown_offset_m: [0.0, 0.0],
+            height_m: 15.0,
+            crown_base_m: 5.0,
+            dbh_cm,
+            crown_radius_m: 3.0,
+            cells,
+            stem_dry_g: 50_000.0,
+            sapwood_dry_g: 10_000.0,
+            reserve_g_c: 100.0,
+            born_year: 1950,
+            lagged_light: PerPass { spring: vec![1.0; n], summer: vec![1.0; n], sky: vec![1.0; n] },
+            npp_history_g_c: Vec::new(),
+        }
+    }
+
+    fn open_light(stand: &Stand) -> LightResult {
+        let dirs = [
+            Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Spring },
+            Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Summer },
+        ];
+        OpenSky.compute(stand, &dirs, &LightConfig { floor_cell_m: 1.0, torus: true })
+    }
+
+    /// Set every floor cell of every pass from `f(x, y, pass)`.
+    fn paint(light: &mut LightResult, f: impl Fn(f64, f64, Pass) -> f64) {
+        let n = light.floor.n;
+        let cell = light.floor.cell_m;
+        for pass in Pass::ALL {
+            for iy in 0..n {
+                for ix in 0..n {
+                    let v = f((ix as f64 + 0.5) * cell, (iy as f64 + 0.5) * cell, pass);
+                    let idx = iy * n + ix;
+                    match pass {
+                        Pass::Spring => light.floor.values.spring[idx] = v,
+                        Pass::Summer => light.floor.values.summer[idx] = v,
+                        Pass::Sky => light.floor.values.sky[idx] = v,
+                    }
+                }
+            }
+        }
+    }
+
+    fn cohort(id: u32, species: Species, pts: Vec<[f64; 2]>, height: f64) -> Cohort {
+        Cohort {
+            id,
+            species,
+            count: pts.len() as u32,
+            positions_m: pts,
+            mean_height_m: height,
+            light_history: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn survival_curve_is_bounded_and_monotone() {
+        let c = SurvivalCurve { s_max: 0.8, half_rel_light: 0.1 };
+        assert_eq!(c.at(0.0), 0.0);
+        assert!((c.at(1.0) - 0.8 / 1.1).abs() < 1e-12);
+        let mut prev = -1.0;
+        for i in 0..=100 {
+            let v = c.at(i as f64 / 100.0);
+            assert!((0.0..=0.8).contains(&v));
+            assert!(v >= prev);
+            prev = v;
+        }
+        assert_eq!(c.at(f64::NAN), 0.0);
+    }
+
+    #[test]
+    fn mast_factor_takes_two_values_with_mean_one() {
+        let p = RecruitParams::default();
+        let off = (1.0 - p.mast_probability * p.mast_multiplier) / (1.0 - p.mast_probability);
+        let n = 20_000;
+        let mut sum = 0.0;
+        let mut mast_years = 0;
+        for y in 0..n {
+            let f = mast_factor(42, y, &p);
+            assert!(f == p.mast_multiplier || (f - off).abs() < 1e-12);
+            if f == p.mast_multiplier {
+                mast_years += 1;
+            }
+            sum += f;
+        }
+        assert!((sum / n as f64 - 1.0).abs() < 0.02, "mean {}", sum / n as f64);
+        let frac = mast_years as f64 / n as f64;
+        assert!((frac - p.mast_probability).abs() < 0.01);
+    }
+
+    #[test]
+    fn no_seed_means_no_recruits() {
+        let p = RecruitParams::default();
+        // Seed trees present, but input is zero.
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.trees.push(seed_tree(1, 32.0, 32.0, 40.0, Species::SugarMaple));
+        stand.seed_input_per_m2_yr = 0.0;
+        let light = open_light(&stand);
+        let r = step(&mut stand, &light, &p, 7).unwrap();
+        assert_eq!(r.seeds_arrived, 0);
+        assert!(stand.cohorts.is_empty());
+
+        // Input positive, but no seed source in the block (torus, empty pasture).
+        let mut pasture = Stand::empty(Site::default_ne(), 2000);
+        pasture.seed_input_per_m2_yr = 2.0;
+        let light = open_light(&pasture);
+        let r = step(&mut pasture, &light, &p, 7).unwrap();
+        assert_eq!(r.seeds_arrived, 0);
+        assert!(pasture.cohorts.is_empty());
+
+        // Trees below the seed-source DBH threshold do not seed.
+        let mut small = Stand::empty(Site::default_ne(), 2000);
+        small.trees.push(seed_tree(1, 10.0, 10.0, p.seed_source_min_dbh_cm - 1.0, Species::RedMaple));
+        small.seed_input_per_m2_yr = 2.0;
+        let light = open_light(&small);
+        assert_eq!(step(&mut small, &light, &p, 7).unwrap().seeds_arrived, 0);
+    }
+
+    #[test]
+    fn arrivals_match_the_input_rate_and_fall_off_with_distance() {
+        let mut p = RecruitParams::default();
+        p.mast_probability = 0.0; // mast factor is exactly 1
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.trees.push(seed_tree(1, 32.0, 32.0, 30.0, Species::SugarMaple));
+        stand.seed_input_per_m2_yr = 0.5;
+
+        // Mean density over the block equals the input rate (expected total = 0.5 × 4096).
+        let arr = arrivals(&stand, &p, 11);
+        let total: usize = arr.iter().map(|v| v.len()).sum();
+        let expected = 0.5 * 64.0 * 64.0;
+        assert!(((total as f64) - expected).abs() / expected < 0.05, "total {total}");
+
+        // Seedlings cluster near the seed tree (the single seed tree at (32, 32)).
+        let shares = seed_shares(&stand, &p).unwrap();
+        let near = shares.shares[32 * shares.n + 32][species_index(Species::SugarMaple)];
+        let far = shares.shares[2 * shares.n + 2][species_index(Species::SugarMaple)];
+        assert!(near > 5.0 * far, "near {near} far {far}");
+
+        // Every arrival is inside the block.
+        for s in &arr {
+            for pos in s {
+                assert!(pos[0] >= 0.0 && pos[0] < 64.0 && pos[1] >= 0.0 && pos[1] < 64.0);
+            }
+        }
+    }
+
+    #[test]
+    fn torus_kernel_wraps_across_the_block_edge() {
+        // A seed tree at the corner (0.5, 0.5) reaches the opposite corner through the torus.
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.trees.push(seed_tree(1, 0.5, 0.5, 30.0, Species::RedOak));
+        let shares = seed_shares(&stand, &p).unwrap();
+        let s = species_index(Species::RedOak);
+        let wrapped = shares.shares[63 * shares.n + 63][s]; // (63.5, 63.5): 1.4 m away through the corner
+        let across = shares.shares[32 * shares.n + 32][s]; // about 44 m away
+        // Unwrapped, the corner would be about 88 m away (kernel ratio about 0.01); wrapped it is about 1.4 m.
+        assert!(wrapped > across * 5.0, "wrapped {wrapped} across {across}");
+    }
+
+    #[test]
+    fn survival_in_shade_is_zero_and_in_sun_matches_the_curve() {
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        let n = 10_000;
+        let pts: Vec<[f64; 2]> = (0..n)
+            .map(|k| [((k * 37) % 6400) as f64 / 100.0, ((k * 91) % 6400) as f64 / 100.0])
+            .collect();
+        stand.cohorts.push(cohort(1, Species::SugarMaple, pts.clone(), 0.1));
+
+        // Deep shade: relative light 0 on both passes, so every seedling dies.
+        let mut shade = open_light(&stand);
+        paint(&mut shade, |_, _, _| 0.0);
+        let mut dark = stand.clone();
+        let died = survive_and_grow(&mut dark, &shade, &p, 5);
+        assert_eq!(died, n as u64);
+        assert!(dark.cohorts.is_empty());
+
+        // Full sun: survival fraction equals the product of the curves at r = 1.
+        let sun = open_light(&stand);
+        let mut lit = stand.clone();
+        let died = survive_and_grow(&mut lit, &sun, &p, 5);
+        let survived = (n as u64 - died) as f64;
+        let expected = p.spring_survival.at(1.0) * p.summer_survival.at(1.0);
+        let frac = survived / n as f64;
+        assert!((frac - expected).abs() < 0.02, "frac {frac} expected {expected}");
+    }
+
+    #[test]
+    fn handover_keeps_light_continuous() {
+        // Level 1: a seedling at the 1.37 m threshold gets the same light as the tree it becomes.
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        let pts = vec![[10.3, 20.7], [41.9, 3.2], [63.5, 63.5]];
+        stand.cohorts.push(cohort(4, Species::EasternHemlock, pts.clone(), p.handover_height_m));
+        let mut light = open_light(&stand);
+        // A patterned, non-uniform field, so a misplaced sample would show.
+        paint(&mut light, |x, y, pass| {
+            let base = match pass {
+                Pass::Spring => 0.3,
+                Pass::Summer => 0.5,
+                Pass::Sky => 0.2,
+            };
+            base + 0.4 * ((x * 0.37 + y * 0.11).sin() * 0.5 + 0.5)
+        });
+
+        let created = handover(&mut stand, &light, &p);
+        assert_eq!(created, 3);
+        assert!(stand.cohorts.is_empty());
+        stand.validate().expect("stand with handed-over trees validates");
+
+        for (tree, pos) in stand.trees.iter().zip(&pts) {
+            assert_eq!((tree.x_m, tree.y_m), (pos[0], pos[1]));
+            assert!((tree.height_m - p.handover_height_m).abs() < 1e-12);
+            // Light per unit leaf area equals the seedling's floor light at its position, per pass.
+            for pass in Pass::ALL {
+                let seedling_light = light.floor.sample(pos[0], pos[1], pass);
+                let lagged = tree.lagged_light.get(pass);
+                for c in 0..tree.cells.n_cells() {
+                    let per_leaf = lagged[c] / tree.cells.leaf_area_m2[c];
+                    assert!(
+                        (per_leaf - seedling_light).abs() < 1e-12,
+                        "pass {pass:?} cell {c}: tree {per_leaf} seedling {seedling_light}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn seedling_below_threshold_is_not_handed_over() {
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.cohorts.push(cohort(1, Species::YellowBirch, vec![[5.0, 5.0]], p.handover_height_m - 0.01));
+        let light = open_light(&stand);
+        assert_eq!(handover(&mut stand, &light, &p), 0);
+        assert_eq!(stand.cohorts.len(), 1);
+        assert!(stand.trees.is_empty());
+    }
+
+    #[test]
+    fn multi_year_run_validates_and_is_deterministic() {
+        let p = RecruitParams::default();
+        let build = || {
+            let mut stand = Stand::empty(Site::default_ne(), 2000);
+            stand.trees.push(seed_tree(1, 20.0, 20.0, 35.0, Species::SugarMaple));
+            stand.trees.push(seed_tree(2, 50.0, 40.0, 25.0, Species::AmericanBeech));
+            stand.seed_input_per_m2_yr = 0.3;
+            stand
+        };
+        let run = || {
+            let mut stand = build();
+            let mut reports = Vec::new();
+            for y in 0..15 {
+                stand.year = 2000 + y;
+                let light = open_light(&stand);
+                reports.push(step(&mut stand, &light, &p, 2026).unwrap());
+                stand.validate().expect("stand validates each year");
+            }
+            (stand, reports)
+        };
+        let (a, ra) = run();
+        let (b, rb) = run();
+        assert_eq!(a, b);
+        assert_eq!(ra, rb);
+        assert!(ra.iter().map(|r| r.seeds_arrived).sum::<u64>() > 0);
+    }
+
+    #[test]
+    fn invalid_params_are_rejected() {
+        let mut p = RecruitParams::default();
+        p.spring_survival.half_rel_light = 0.0;
+        assert!(p.validate().is_err());
+        let mut p = RecruitParams::default();
+        p.mast_probability = 0.5;
+        p.mast_multiplier = 3.0; // 0.5 · 3 > 1 would make non-mast years negative
+        assert!(p.validate().is_err());
+    }
+
+    /// Benchmark: 20,000 seedlings in cohorts. Time one survival and growth pass at 5,000 and 20,000
+    /// seedlings. Linear work gives a ratio near 4. Quadratic work gives about 16.
+    #[test]
+    fn benchmark_20k_seedlings_is_not_quadratic() {
+        use std::time::Instant;
+        let p = RecruitParams::default();
+        let make = |total: usize| {
+            let mut stand = Stand::empty(Site::default_ne(), 2000);
+            let per = total / N_SPECIES;
+            for s in 0..N_SPECIES {
+                let pts: Vec<[f64; 2]> = (0..per)
+                    .map(|k| {
+                        let h = (k as u64).wrapping_mul(2654435761).wrapping_add(s as u64 * 97);
+                        [(h % 6400) as f64 / 100.0, ((h / 6400) % 6400) as f64 / 100.0]
+                    })
+                    .collect();
+                stand.cohorts.push(cohort(s as u32, Species::ALL[s], pts, 0.1));
+            }
+            stand
+        };
+        let time_pass = |total: usize| {
+            let base = make(total);
+            let light = open_light(&base);
+            let mut best = f64::MAX;
+            for _ in 0..5 {
+                let mut s = base.clone();
+                let t0 = Instant::now();
+                let _ = survive_and_grow(&mut s, &light, &p, 9);
+                best = best.min(t0.elapsed().as_secs_f64());
+            }
+            best
+        };
+        let t_small = time_pass(5_000);
+        let t_big = time_pass(20_000);
+        eprintln!(
+            "recruit benchmark: survive_and_grow 5k = {:.3} ms, 20k = {:.3} ms, ratio {:.2}",
+            t_small * 1e3,
+            t_big * 1e3,
+            t_big / t_small.max(1e-9)
+        );
+        assert!(t_big / t_small.max(1e-9) < 12.0, "scaling looks super-linear");
+
+        // Full year with seed arrivals from 10 seed trees, on the same light model.
+        let mut stand = make(20_000);
+        for i in 0..10 {
+            stand.trees.push(seed_tree(i, 6.0 * i as f64 + 1.0, 30.0, 30.0, Species::SugarMaple));
+        }
+        stand.seed_input_per_m2_yr = 0.5;
+        let light = open_light(&stand);
+        let t0 = Instant::now();
+        let r = step(&mut stand, &light, &p, 3).unwrap();
+        eprintln!("recruit benchmark: full step with 20k seedlings = {:.3} ms ({r:?})", t0.elapsed().as_secs_f64() * 1e3);
+        stand.validate().expect("benchmark stand validates");
+    }
+}

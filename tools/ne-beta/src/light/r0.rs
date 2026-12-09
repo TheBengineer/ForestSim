@@ -35,7 +35,7 @@
 //! the energy identity closes per pass to rounding, whatever the overlap pattern.
 
 use super::bvh::{Aabb, Bvh};
-use super::{cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass};
+use super::{blocked_sum, cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass, Sums};
 use crate::geom::{cone_segments, crown_geometry, ellipsoid_segments, Cone, Crown, Ellipsoid, Ray};
 use crate::state::Stand;
 
@@ -333,15 +333,6 @@ fn unit(v: [f64; 3]) -> [f64; 3] {
     [v[0] / n, v[1] / n, v[2] / n]
 }
 
-/// Mutable access to one pass of a [`PerPass`].
-fn pass_mut<T>(p: &mut PerPass<T>, pass: Pass) -> &mut T {
-    match pass {
-        Pass::Spring => &mut p.spring,
-        Pass::Summer => &mut p.summer,
-        Pass::Sky => &mut p.sky,
-    }
-}
-
 /// Number of whole `unit`s in `total`. Panics unless `total` is a whole multiple of
 /// `unit` (tolerance 1e-9 units).
 fn whole_multiple(total: f64, unit_m: f64, what: &str) -> usize {
@@ -378,45 +369,44 @@ impl LightModel for R0 {
         let len = *offsets.last().unwrap_or(&0);
         let scene = Scene::build(stand, cfg.torus);
 
-        let mut absorbed = PerPass {
-            spring: vec![0.0; len],
-            summer: vec![0.0; len],
-            sky: vec![0.0; len],
-        };
-        let mut entering = absorbed.clone();
-
         let mut entries = Vec::new();
         let mut hits = Vec::new();
         let mut shifts = Vec::new();
-        for dir in dirs {
-            if dir.weight == 0.0 {
-                continue;
-            }
-            let d = unit(dir.dir);
-            let flux0 = dir.weight * ray_area;
-            // Crowns are below `top_m`, so a ray needs only that path length.
-            let t_max = if scene.crowns.is_empty() || d[2] <= 1e-12 {
-                0.0
-            } else {
-                scene.top_m / d[2]
-            };
-            // Spring is leaf-off: non-conifer crowns are transparent (SPEC §2.1).
-            let leaf_off = dir.pass == Pass::Spring;
-            let values = pass_mut(&mut floor.values, dir.pass);
-            let abs_pass = pass_mut(&mut absorbed, dir.pass);
-            let ent_pass = pass_mut(&mut entering, dir.pass);
-            for (iy, &fy) in floor_of_ray.iter().enumerate() {
-                for (ix, &fx) in floor_of_ray.iter().enumerate() {
-                    let o = [(ix as f64 + 0.5) * ray, (iy as f64 + 0.5) * ray, 0.0];
-                    entries.clear();
-                    if t_max > 0.0 {
-                        scene.collect(o, d, t_max, leaf_off, &mut entries, &mut hits, &mut shifts);
-                    }
-                    let reach = mix_ray(&mut entries, flux0, abs_pass, ent_pass);
-                    values[fy * n + fx] += reach / cell_area;
+        let sums = blocked_sum(
+            dirs,
+            || Sums::zeros(n * n, len),
+            |acc, dir| {
+                if dir.weight == 0.0 {
+                    return;
                 }
-            }
-        }
+                let d = unit(dir.dir);
+                let flux0 = dir.weight * ray_area;
+                // Crowns are below `top_m`, so a ray needs only that path length.
+                let t_max = if scene.crowns.is_empty() || d[2] <= 1e-12 {
+                    0.0
+                } else {
+                    scene.top_m / d[2]
+                };
+                // Spring is leaf-off: non-conifer crowns are transparent (SPEC §2.1).
+                let leaf_off = dir.pass == Pass::Spring;
+                let values = acc.floor.get_mut(dir.pass);
+                let abs_pass = acc.absorbed.get_mut(dir.pass);
+                let ent_pass = acc.entering.get_mut(dir.pass);
+                for (iy, &fy) in floor_of_ray.iter().enumerate() {
+                    for (ix, &fx) in floor_of_ray.iter().enumerate() {
+                        let o = [(ix as f64 + 0.5) * ray, (iy as f64 + 0.5) * ray, 0.0];
+                        entries.clear();
+                        if t_max > 0.0 {
+                            scene.collect(o, d, t_max, leaf_off, &mut entries, &mut hits, &mut shifts);
+                        }
+                        let reach = mix_ray(&mut entries, flux0, abs_pass, ent_pass);
+                        values[fy * n + fx] += reach / cell_area;
+                    }
+                }
+            },
+            |a, b| a.add(b),
+        );
+        floor.values = sums.floor;
 
         let transmitted = PerPass {
             spring: floor.values.spring.iter().sum::<f64>() * cell_area,
@@ -426,8 +416,8 @@ impl LightModel for R0 {
         LightResult {
             n_trees: stand.trees.len(),
             offsets,
-            absorbed,
-            entering,
+            absorbed: sums.absorbed,
+            entering: sums.entering,
             floor,
             incident,
             transmitted,

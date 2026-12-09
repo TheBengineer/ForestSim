@@ -45,7 +45,7 @@
 //! production, and R0 keeps the non-torus path for tests. Absorption is in mol PAR
 //! per block, the same unit as `incident × area`.
 
-use super::{cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass};
+use super::{blocked_sum, cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass, Sums};
 use crate::geom::{crown_geometry, shell_scale, slice_index, Cone, Crown, Ellipsoid};
 use crate::state::{Stand, Tree};
 
@@ -414,49 +414,50 @@ impl LightModel for C1Voxel {
         let k_leaf_on = cell_extinction(stand, &offsets, false);
         let k_spring = cell_extinction(stand, &offsets, true);
 
-        let mut absorbed = [vec![0.0; ncell], vec![0.0; ncell], vec![0.0; ncell]];
-        let mut entering = [vec![0.0; ncell], vec![0.0; ncell], vec![0.0; ncell]];
-        let mut floor_acc = [vec![0.0; nf * nf], vec![0.0; nf * nf], vec![0.0; nf * nf]];
         let rays_per_floor_cell = (per_cell * per_cell) as f64;
         let mut segs: Vec<(usize, f64)> = Vec::new();
 
-        for d in dirs {
-            if d.weight == 0.0 {
-                continue;
-            }
-            let pi = d.pass.index();
-            let k = if d.pass == Pass::Spring { &k_spring } else { &k_leaf_on };
-            let norm = (d.dir[0] * d.dir[0] + d.dir[1] * d.dir[1] + d.dir[2] * d.dir[2]).sqrt();
-            assert!(norm.is_finite() && norm > 0.0, "direction must be finite and non-zero");
-            let dir = [d.dir[0] / norm, d.dir[1] / norm, d.dir[2] / norm];
-            let e_r = d.weight * h * h;
-            for j in 0..nr {
-                for i in 0..nr {
-                    let x0 = (i as f64 + 0.5) * h;
-                    let y0 = (j as f64 + 0.5) * h;
-                    walk(&grid, x0, y0, dir, &mut segs);
-                    let t_ground = attenuate(&grid, &segs, e_r, k, &mut absorbed[pi], &mut entering[pi]);
-                    let fi = (j / per_cell) * nf + i / per_cell;
-                    floor_acc[pi][fi] += d.weight * t_ground / rays_per_floor_cell;
+        let sums = blocked_sum(
+            dirs,
+            || Sums::zeros(nf * nf, ncell),
+            |acc, d| {
+                if d.weight == 0.0 {
+                    return;
                 }
-            }
-        }
+                let k = if d.pass == Pass::Spring { &k_spring } else { &k_leaf_on };
+                let norm = (d.dir[0] * d.dir[0] + d.dir[1] * d.dir[1] + d.dir[2] * d.dir[2]).sqrt();
+                assert!(norm.is_finite() && norm > 0.0, "direction must be finite and non-zero");
+                let dir = [d.dir[0] / norm, d.dir[1] / norm, d.dir[2] / norm];
+                let e_r = d.weight * h * h;
+                let abs_pass = acc.absorbed.get_mut(d.pass);
+                let ent_pass = acc.entering.get_mut(d.pass);
+                let floor_pass = acc.floor.get_mut(d.pass);
+                for j in 0..nr {
+                    for i in 0..nr {
+                        let x0 = (i as f64 + 0.5) * h;
+                        let y0 = (j as f64 + 0.5) * h;
+                        walk(&grid, x0, y0, dir, &mut segs);
+                        let t_ground = attenuate(&grid, &segs, e_r, k, abs_pass, ent_pass);
+                        let fi = (j / per_cell) * nf + i / per_cell;
+                        floor_pass[fi] += d.weight * t_ground / rays_per_floor_cell;
+                    }
+                }
+            },
+            |a, b| a.add(b),
+        );
 
-        let [fs, fu, fk] = floor_acc;
-        floor.values = PerPass { spring: fs, summer: fu, sky: fk };
+        floor.values = sums.floor;
         let area = floor.area_m2() / (nf * nf) as f64;
         let transmitted = PerPass {
             spring: floor.values.spring.iter().sum::<f64>() * area,
             summer: floor.values.summer.iter().sum::<f64>() * area,
             sky: floor.values.sky.iter().sum::<f64>() * area,
         };
-        let [ab_s, ab_u, ab_k] = absorbed;
-        let [en_s, en_u, en_k] = entering;
         LightResult {
             n_trees: stand.trees.len(),
             offsets,
-            absorbed: PerPass { spring: ab_s, summer: ab_u, sky: ab_k },
-            entering: PerPass { spring: en_s, summer: en_u, sky: en_k },
+            absorbed: sums.absorbed,
+            entering: sums.entering,
             floor,
             incident: incident_per_pass(dirs),
             transmitted,

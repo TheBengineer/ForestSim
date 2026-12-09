@@ -1,18 +1,23 @@
-//! `sim`: command-line skeleton for ne-beta (T01). Only `validate` is live in
-//! wave 1; the other subcommands are reserved and report "not implemented".
+//! `sim`: command-line interface for ne-beta. `validate` checks a parameter file
+//! (T04). The run commands drive the annual loop (T26, `sim.rs`). `verify` is the
+//! manifest and file-layout check only; T27 adds the physical invariants.
 
 use ne_beta::params::{Params, Registry};
+use ne_beta::sim::{self, LightKind, RunOptions, Settings};
+use ne_beta::state::Stand;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// Subcommand name, one-line description, owning task.
-const SUBCOMMANDS: [(&str, &str, &str); 7] = [
+const SUBCOMMANDS: [(&str, &str, &str); 8] = [
     ("run", "run a simulation and write outputs", "T26"),
     ("validate", "check a parameter file against a registry", "T04"),
-    ("verify", "check run invariants", "T27"),
+    ("verify", "check a run directory: manifest hash and file layout", "T27"),
     ("inspect-run", "summarise a run directory", "T26"),
-    ("benchmark", "time the light model on a scene", "T26"),
-    ("compare", "compare two runs", "T26"),
-    ("export-manifest", "write manifest.json for a parameter file", "T26"),
+    ("benchmark", "time the annual loop on a demo stand", "T26"),
+    ("compare", "compare two run directories byte for byte", "T26"),
+    ("export-manifest", "write manifest.json for a configuration, without running", "T26"),
+    ("help", "show this message", "T01"),
 ];
 
 fn usage() -> String {
@@ -26,7 +31,20 @@ fn usage() -> String {
     }
     s.push_str(
         "\noptions for validate:\n  --params <file>    parameter file (name = value lines)\n  \
-         --registry <csv>  registry CSV (required)\n",
+         --registry <csv>  registry CSV (required)\n\
+         \noptions for run, benchmark and export-manifest:\n  \
+         --registry <csv>  registry CSV (required)\n  \
+         --params <file>   parameter file (optional)\n  \
+         --light <name>    open | r0 | c1 | c2 | c3 (default r0; only open is built on this branch)\n  \
+         --years <n>       simulated years (default 230)\n  \
+         --seed <n>        run seed (default 1)\n  \
+         --threads <n>     worker threads (default: available cores)\n  \
+         --stand <name>    demo | pasture (default demo)\n  \
+         --start-year <y>  first simulated year (default 2000)\n  \
+         --seed-input <x>  seed rain, seedlings per m² per year (default 0.05)\n  \
+         --out <dir>       output directory (run); manifest file (export-manifest)\n\
+         \noptions for verify and inspect-run:\n  --run <dir>       run directory\n\
+         \ncompare takes two run directories: sim compare <dir-a> <dir-b>\n",
     );
     s
 }
@@ -39,8 +57,20 @@ fn opt<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
         .map(|s| s.as_str())
 }
 
-fn validate(args: &[String]) -> Result<String, String> {
-    let reg_path = opt(args, "--registry").ok_or("validate needs --registry <csv>")?;
+fn need<'a>(args: &'a [String], flag: &str) -> Result<&'a str, String> {
+    opt(args, flag).ok_or_else(|| format!("missing {flag}"))
+}
+
+fn parse_num<T: std::str::FromStr>(args: &[String], flag: &str, default: T) -> Result<T, String> {
+    match opt(args, flag) {
+        None => Ok(default),
+        Some(v) => v.parse().map_err(|_| format!("{flag} must be a number, got '{v}'")),
+    }
+}
+
+/// Registry and parameter set from `--registry` and the optional `--params`.
+fn load_params(args: &[String]) -> Result<(Registry, Params), String> {
+    let reg_path = need(args, "--registry")?;
     let reg_text = std::fs::read_to_string(reg_path).map_err(|e| format!("{reg_path}: {e}"))?;
     let registry = Registry::parse(&reg_text).map_err(|e| format!("{reg_path}: {e}"))?;
     let params = match opt(args, "--params") {
@@ -50,6 +80,40 @@ fn validate(args: &[String]) -> Result<String, String> {
         }
         None => Params::parse("", &registry).map_err(|e| e.to_string())?,
     };
+    Ok((registry, params))
+}
+
+/// Run options from the command line, and the starting-stand name.
+fn run_options(args: &[String]) -> Result<(RunOptions, String), String> {
+    let default_threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+    let defaults = RunOptions::default();
+    let light = LightKind::parse(opt(args, "--light").unwrap_or("r0"))?;
+    let options = RunOptions {
+        seed: parse_num(args, "--seed", defaults.seed)?,
+        years: parse_num(args, "--years", defaults.years)?,
+        threads: parse_num(args, "--threads", default_threads)?,
+        light,
+        start_year: parse_num(args, "--start-year", defaults.start_year)?,
+        seed_input_per_m2_yr: parse_num(args, "--seed-input", defaults.seed_input_per_m2_yr)?,
+    };
+    let stand = opt(args, "--stand").unwrap_or("demo").to_string();
+    Ok((options, stand))
+}
+
+/// Git commit of the working tree, or `unknown` when git is not available.
+fn git_commit() -> String {
+    std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+fn validate(args: &[String]) -> Result<String, String> {
+    let (registry, params) = load_params(args)?;
     Ok(format!(
         "ok: {} registry rows, registry version {:016x}, {} resolved parameters, params hash {}",
         registry.len(),
@@ -57,6 +121,87 @@ fn validate(args: &[String]) -> Result<String, String> {
         params.iter().count(),
         params.hash_hex()
     ))
+}
+
+/// The starting stand and its manifest description.
+struct Built {
+    stand: Stand,
+    desc: String,
+}
+
+/// Registry, parameters, settings and the starting stand, from the command line.
+fn prepare(args: &[String]) -> Result<(Registry, Params, Settings, Built), String> {
+    let (registry, params) = load_params(args)?;
+    let (options, stand_kind) = run_options(args)?;
+    let settings = Settings::new(&params, options)?;
+    let stand = sim::initial_stand(&stand_kind, &settings)?;
+    let desc = sim::stand_description(&stand_kind, &stand);
+    Ok((registry, params, settings, Built { stand, desc }))
+}
+
+fn cmd_run(args: &[String]) -> Result<String, String> {
+    let out_dir = PathBuf::from(need(args, "--out")?);
+    let (registry, params, settings, built) = prepare(args)?;
+    let model = sim::light_model(settings.options.light)?;
+    let mut stand = built.stand;
+    let started = std::time::Instant::now();
+    let out = sim::run(&mut stand, &settings, model.as_ref())?;
+    let secs = started.elapsed().as_secs_f64();
+    let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit());
+    sim::write_run(&out_dir, &out, &manifest).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+    Ok(format!(
+        "ran {} years in {secs:.2} s ({} stand rows, {} tree rows); wrote {}; manifest hash {}",
+        settings.options.years,
+        out.stand_rows.len(),
+        out.tree_rows.len(),
+        out_dir.display(),
+        manifest.hash_hex()
+    ))
+}
+
+fn cmd_benchmark(args: &[String]) -> Result<String, String> {
+    let (_, _, settings, built) = prepare(args)?;
+    let model = sim::light_model(settings.options.light)?;
+    let mut stand = built.stand;
+    let trees = stand.trees.len();
+    let started = std::time::Instant::now();
+    sim::run(&mut stand, &settings, model.as_ref())?;
+    let per_year = started.elapsed().as_secs_f64() * 1e3 / settings.options.years.max(1) as f64;
+    Ok(format!(
+        "light {}: {} years, {} threads, {} trees at start, {:.2} ms per year",
+        settings.options.light.name(),
+        settings.options.years,
+        settings.options.threads,
+        trees,
+        per_year
+    ))
+}
+
+fn cmd_export_manifest(args: &[String]) -> Result<String, String> {
+    let out_path = PathBuf::from(need(args, "--out")?);
+    let (registry, params, settings, built) = prepare(args)?;
+    let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit());
+    if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::write(&out_path, manifest.to_json()).map_err(|e| format!("{}: {e}", out_path.display()))?;
+    Ok(format!("wrote {} (manifest hash {})", out_path.display(), manifest.hash_hex()))
+}
+
+fn cmd_verify(args: &[String]) -> Result<String, String> {
+    sim::verify_run(Path::new(need(args, "--run")?))
+}
+
+fn cmd_inspect(args: &[String]) -> Result<String, String> {
+    sim::inspect_run(Path::new(need(args, "--run")?))
+}
+
+fn cmd_compare(args: &[String]) -> Result<String, String> {
+    let dirs: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if dirs.len() != 2 {
+        return Err("compare takes two run directories".into());
+    }
+    sim::compare_runs(Path::new(dirs[0]), Path::new(dirs[1]))
 }
 
 fn main() -> ExitCode {
@@ -70,25 +215,27 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let rest = &args[1..];
-    match cmd {
-        "validate" => match validate(rest) {
-            Ok(msg) => {
-                println!("{msg}");
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("sim validate: {e}");
-                ExitCode::from(1)
-            }
-        },
+    let result = match cmd {
+        "validate" => validate(rest),
+        "run" => cmd_run(rest),
+        "verify" => cmd_verify(rest),
+        "inspect-run" => cmd_inspect(rest),
+        "benchmark" => cmd_benchmark(rest),
+        "compare" => cmd_compare(rest),
+        "export-manifest" => cmd_export_manifest(rest),
         other => {
-            if let Some((_, _, task)) = SUBCOMMANDS.iter().find(|(n, _, _)| *n == other) {
-                eprintln!("sim {other}: not implemented in wave 1 (owned by {task})");
-                ExitCode::from(2)
-            } else {
-                eprint!("sim: unknown subcommand '{other}'\n\n{}", usage());
-                ExitCode::from(2)
-            }
+            eprint!("sim: unknown subcommand '{other}'\n\n{}", usage());
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(msg) => {
+            println!("{msg}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("sim {cmd}: {e}");
+            ExitCode::from(1)
         }
     }
 }

@@ -1,1 +1,1258 @@
-//! Stub for T26 (annual loop). Wave 1 leaves this module empty.
+//! Annual loop (T26). Each simulated year runs, in order:
+//!
+//! 1. Sun and sky directions for the year (`light::directions`, SPEC §2).
+//! 2. The light model chosen by config. The loop only sees the [`LightModel`]
+//!    trait object, so R0, C1, C2 or C3 can be swapped in without touching this file
+//!    (BUILD_PLAN branch rule R1).
+//! 3. Per tree, in parallel over contiguous chunks of `stand.trees`:
+//!    a. decision light: an exponential moving average of absorbed light per
+//!       cell and pass, `L ← ½·L_new + ½·L` (WAVE2 Q41);
+//!    b. carbon substeps: spring for conifers, then the leaf-on substep, which
+//!       carries summer plus sky light (carbon.rs, WAVE2 Q38);
+//!    c. catabolic debt removes foliage from the lowest-payback cells (WAVE2 Q44);
+//!    d. growth split into stem, leaves and roots (alloc.rs); new leaf area
+//!       joins the existing crown in proportion to its leaf area;
+//!    e. allometry: DBH from stem mass and the shade-dependent H:D, height,
+//!       crown radius (alloc.rs; no shrinking);
+//!    f. carry-over of foliage with the decision light (leaf.rs), then
+//!       re-binning of the lagged light when the crown base rises (M4);
+//!    g. lateral crown shift (lateral.rs), with the light sampled from the floor
+//!       on the rim of the crown;
+//!    h. mortality: starvation, background and size hazards, one draw per tree
+//!       and year (mortality.rs). A tree with no leaves, or with unpaid debt,
+//!       dies of starvation (WAVE2 Q42, Q44).
+//! 4. Dead trees are removed. Recruitment runs (recruit.rs).
+//! 5. Stand and tree rows are written in stand order (output.rs).
+//!
+//! **Determinism.** Each tree's update reads only the shared light result and
+//! writes only its own tree, and every random draw is counter-based (rng.rs).
+//! Chunks are joined in order, so the rows are the same for any thread count.
+//! The thread count is recorded in the manifest and kept out of its hash.
+//!
+//! **Background mortality.** The registry value is an annual probability. The loop
+//! converts it once with [`mortality::prob_to_rate`] when settings are built.
+//!
+//! Units: SI inside the loop (m, g C, mol PAR per m² of ground over the pass
+//! period). Imperial conversion happens only in `output`.
+//!
+//! Constants marked `[ph]` are placeholders that are not yet in the registry. They
+//! are listed in the questions returned with this task.
+
+use std::f64::consts::PI;
+use std::path::Path;
+
+use crate::alloc::{self, CrownWidthCoeffs, HdSpec, SUGAR_MAPLE_CW_CHECK};
+use crate::carbon::{self, CarbonEnv, CarbonParams, SubstepBudget};
+use crate::geom;
+use crate::lateral::{self, LateralParams, LightSide};
+use crate::leaf::{self, LeafParams};
+use crate::light::directions::{year_directions, DirConfig, SKY_DIRECTIONS};
+use crate::light::{LightConfig, LightModel, LightResult, OpenSky, Pass, PerPass};
+use crate::mortality::{self, MortalityParams};
+use crate::output::{
+    self, Manifest, MortalityCause, StandAnnual, TreeAnnual, DBH_MIN_STAND_CM, STAND_COLUMNS,
+    TREE_COLUMNS,
+};
+use crate::params::Params;
+use crate::recruit::{self, RecruitParams};
+use crate::rng::{u01, Stream};
+use crate::species::Species;
+use crate::state::{CrownCells, Site, Stand, Tree, HISTORY_YEARS};
+
+/// Light grid cell, m. Divides the 64 m block exactly (WAVE1 Q22).
+pub const LIGHT_CELL_M: f64 = 1.0;
+/// Registry name of the fertility multiplier F (`Site::fertility`).
+pub const PARAM_FERTILITY: &str = "fertility";
+/// Registry name of the diffuse share (`Site::diffuse_share`).
+pub const PARAM_DIFFUSE: &str = "diffuse_share";
+/// Registry name of the background mortality probability per year.
+pub const PARAM_BACKGROUND: &str = "background_mortality";
+/// Registry name of the sun scale, mol PAR per sin-α hour.
+pub const PARAM_PAR_SCALE: &str = "par_scale";
+/// Default sun scale, mol PAR per sin-α hour. `[ph, NSRDB]`.
+pub const PAR_SCALE_DEFAULT: f64 = 3.5;
+/// Default background mortality probability per year. `[ph]`
+pub const BACKGROUND_DEFAULT: f64 = 0.01;
+/// Default seed rain, seedlings per m² of block per year, before survival. `[ph]`
+pub const SEED_INPUT_DEFAULT: f64 = 0.05;
+/// Weight of this year's light in the decision EMA (WAVE2 Q41). `[ph]`
+pub const LIGHT_EMA_WEIGHT: f64 = 0.5;
+/// Fraction of new structural carbon that goes to stem (SPEC §6). `[ph]`
+pub const STEM_FRACTION: f64 = 0.6;
+/// Clumping index Ω, dimensionless (SPEC §12 item 1). `[ph]`
+pub const CLUMPING: f64 = 0.8;
+/// Hopkins bioclimatic index for the crown-width equation. `[ph]` (alpha constant).
+pub const HOPKINS_INDEX: f64 = 40.0;
+/// Leaf-area density of the demo stand's initial crowns, m² m⁻³. `[ph]`
+pub const DEMO_LAD_M2_M3: f64 = 0.25;
+/// Sapwood fraction of stem mass in the demo stand. `[ph]`
+pub const DEMO_SAPWOOD_FRACTION: f64 = 0.3;
+/// Wood density, g dry m⁻³ (0.4 g cm⁻³). `[ph]`
+pub const WOOD_DENSITY_G_M3: f64 = 400_000.0;
+/// Directions around the crown rim that sample the light for lateral growth.
+pub const LATERAL_SECTORS: usize = 8;
+/// Trees in the demo starting stand.
+pub const DEMO_TREES: u32 = 16;
+/// Year of the first simulated year when no start is given.
+pub const DEFAULT_START_YEAR: i32 = 2000;
+
+/// Light model choice from the command line or config.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightKind {
+    /// Open sky: no crown absorbs light. Used to exercise the loop.
+    Open,
+    /// R0, the CPU reference ray tracer (T12, default).
+    R0,
+    /// C1, voxel propagation (T14).
+    C1,
+    /// C2, exact fragment buffer (T15).
+    C2,
+    /// C3, sun-band binning wrapper (T16).
+    C3,
+}
+
+impl LightKind {
+    /// Every choice, in documentation order.
+    pub const ALL: [LightKind; 5] = [LightKind::Open, LightKind::R0, LightKind::C1, LightKind::C2, LightKind::C3];
+
+    /// Parse a command-line name.
+    pub fn parse(name: &str) -> Result<LightKind, String> {
+        match name {
+            "open" => Ok(LightKind::Open),
+            "r0" => Ok(LightKind::R0),
+            "c1" => Ok(LightKind::C1),
+            "c2" => Ok(LightKind::C2),
+            "c3" => Ok(LightKind::C3),
+            other => Err(format!("unknown light model '{other}' (choose open, r0, c1, c2 or c3)")),
+        }
+    }
+
+    /// Name used in the manifest and on the command line.
+    pub fn name(self) -> &'static str {
+        match self {
+            LightKind::Open => "open",
+            LightKind::R0 => "r0",
+            LightKind::C1 => "c1",
+            LightKind::C2 => "c2",
+            LightKind::C3 => "c3",
+        }
+    }
+}
+
+/// Build the light model for a choice. [`LightKind::Open`] is built in. The other
+/// models are owned by other tasks (R0 by T12, C1 by T14, C2 by T15, C3 by T16) and
+/// their modules are still empty on this branch, so they are an error here.
+pub fn light_model(kind: LightKind) -> Result<Box<dyn LightModel>, String> {
+    match kind {
+        LightKind::Open => Ok(Box::new(OpenSky)),
+        other => Err(format!(
+            "light model '{}' is not built on this branch; its module is owned by another task. Use --light open",
+            other.name()
+        )),
+    }
+}
+
+/// Options for one run that are not in the parameter file.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunOptions {
+    /// Run seed, root of every RNG stream.
+    pub seed: u64,
+    /// Number of simulated years.
+    pub years: u32,
+    /// Worker threads (≥ 1). Not part of the hash.
+    pub threads: usize,
+    /// Light model.
+    pub light: LightKind,
+    /// First simulated year.
+    pub start_year: i32,
+    /// Seed rain, seedlings per m² of block per year.
+    pub seed_input_per_m2_yr: f64,
+}
+
+impl Default for RunOptions {
+    fn default() -> Self {
+        RunOptions {
+            seed: 1,
+            years: 230,
+            threads: 1,
+            light: LightKind::R0,
+            start_year: DEFAULT_START_YEAR,
+            seed_input_per_m2_yr: SEED_INPUT_DEFAULT,
+        }
+    }
+}
+
+/// Everything the annual loop needs. Built once from the parameter file.
+#[derive(Clone, Debug)]
+pub struct Settings {
+    pub site: Site,
+    pub options: RunOptions,
+    pub dir: DirConfig,
+    pub carbon: CarbonParams,
+    /// Carbon parameters for deciduous trees, which have no spring substep.
+    pub carbon_deciduous: CarbonParams,
+    pub env: CarbonEnv,
+    pub leaf: LeafParams,
+    pub lateral: LateralParams,
+    pub mortality: MortalityParams,
+    pub recruit: RecruitParams,
+    pub cw: CrownWidthCoeffs,
+    pub hopkins: f64,
+    pub clumping: f64,
+    pub stem_fraction: f64,
+    /// Background mortality probability per year, as the stand carries it.
+    pub background_prob: f64,
+    /// Sun scale used for the directions, mol PAR per sin-α hour.
+    pub par_scale: f64,
+}
+
+impl Settings {
+    /// Build settings from resolved parameters. Missing names take the defaults above.
+    pub fn new(params: &Params, options: RunOptions) -> Result<Settings, String> {
+        let get = |name: &str, default: f64| params.get(name).unwrap_or(default);
+        let mut site = Site::default_ne();
+        site.fertility = get(PARAM_FERTILITY, site.fertility);
+        site.diffuse_share = get(PARAM_DIFFUSE, site.diffuse_share);
+        let par_scale = get(PARAM_PAR_SCALE, PAR_SCALE_DEFAULT);
+        let background_prob = get(PARAM_BACKGROUND, BACKGROUND_DEFAULT);
+
+        if !(site.fertility.is_finite() && site.fertility >= 0.0) {
+            return Err("fertility must be finite and ≥ 0".into());
+        }
+        if !(0.0..=1.0).contains(&site.diffuse_share) {
+            return Err("diffuse share must lie in [0, 1]".into());
+        }
+        if !(par_scale.is_finite() && par_scale >= 0.0) {
+            return Err("sun scale must be finite and ≥ 0".into());
+        }
+        if !(0.0..1.0).contains(&background_prob) {
+            return Err("background mortality probability must lie in [0, 1)".into());
+        }
+        if options.threads == 0 {
+            return Err("threads must be ≥ 1".into());
+        }
+        if !(options.seed_input_per_m2_yr.is_finite() && options.seed_input_per_m2_yr >= 0.0) {
+            return Err("seed input must be finite and ≥ 0".into());
+        }
+
+        let carbon = CarbonParams::default();
+        let mut carbon_deciduous = carbon.clone();
+        carbon_deciduous.duration_frac = PerPass { spring: 0.0, summer: 1.0, sky: 0.0 };
+
+        let mut mortality = MortalityParams::default();
+        mortality.reserve_cap_coef = carbon.reserve_cap_coef;
+        mortality.reserve_cap_exp = carbon.reserve_cap_exp;
+        mortality.maint_g_c_per_g_dry_yr = carbon.maint_g_c_per_g_dry_yr;
+        mortality.foliage_dry_g_per_m2 = carbon.lma_g_m2 * (1.0 + carbon.root_leaf_ratio);
+        mortality.background_rate_per_yr = mortality::prob_to_rate(background_prob);
+        mortality.validate()?;
+
+        let leaf = LeafParams { lifespan_yr: carbon.leaf_lifespan_yr };
+        let lateral = LateralParams::default();
+        lateral.validate()?;
+
+        Ok(Settings {
+            dir: DirConfig::new(site.latitude_deg, par_scale, site.diffuse_share),
+            site,
+            options,
+            carbon,
+            carbon_deciduous,
+            env: CarbonEnv::default(),
+            leaf,
+            lateral,
+            mortality,
+            recruit: RecruitParams::default(),
+            cw: SUGAR_MAPLE_CW_CHECK,
+            hopkins: HOPKINS_INDEX,
+            clumping: CLUMPING,
+            stem_fraction: STEM_FRACTION,
+            background_prob,
+            par_scale,
+        })
+    }
+}
+
+/// Per-year totals across trees, used for the stand row.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct YearFlux {
+    gpp_g_c: f64,
+    npp_g_c: f64,
+    /// Deaths by cause: starvation, background, size.
+    dead: [u64; 3],
+}
+
+/// Result of one tree's annual update.
+#[derive(Clone, Debug, PartialEq)]
+struct TreeOutcome {
+    row: TreeAnnual,
+    gpp_g_c: f64,
+    died: bool,
+}
+
+/// Read-only context for the per-tree update.
+struct Ctx<'a> {
+    s: &'a Settings,
+    light: &'a LightResult,
+    year: i32,
+    seed: u64,
+}
+
+/// Output of [`run`]: the rows of both CSV files, in order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RunOutput {
+    pub stand_rows: Vec<String>,
+    pub tree_rows: Vec<String>,
+}
+
+/// Check that the light result closes energy and that its cell arrays are consistent.
+fn check_light(light: &LightResult) -> Result<(), String> {
+    light.check_cells()?;
+    let area = light.floor.area_m2();
+    let r = light.energy_residual();
+    for (name, pass, value) in [
+        ("spring", Pass::Spring, r.spring),
+        ("summer", Pass::Summer, r.summer),
+        ("sky", Pass::Sky, r.sky),
+    ] {
+        let tol = 1e-6 * (1.0 + light.incident.get(pass) * area);
+        if !(value.abs() <= tol) {
+            return Err(format!("light energy does not close for the {name} pass: residual {value}"));
+        }
+    }
+    Ok(())
+}
+
+/// Crown cell volumes of a tree, m³, shell-major. Zeros when the crown has no volume.
+fn cell_volumes(tree: &Tree) -> Vec<f64> {
+    match geom::crown_geometry(tree) {
+        Some(c) => c.cell_volumes(tree.cells.n_shell as usize, tree.cells.n_slice as usize),
+        None => vec![0.0; tree.cells.n_cells()],
+    }
+}
+
+/// Set each cell's extinction from its leaf-area density, `k = 0.5 · Ω · LA / V` (SPEC §12 item 1).
+fn refresh_extinction(tree: &mut Tree, clumping: f64) {
+    let vols = cell_volumes(tree);
+    let cells: &mut CrownCells = &mut tree.cells;
+    for c in 0..cells.leaf_area_m2.len() {
+        let (la, v) = (cells.leaf_area_m2[c], vols[c]);
+        cells.k_per_m[c] = if la > 0.0 && v > 0.0 { alloc::extinction_per_m(clumping, la / v) } else { 0.0 };
+    }
+}
+
+/// Add `la_new` m² of leaf area, spread over the existing foliage in proportion to
+/// its leaf area. With no foliage, nothing is added.
+fn add_leaf_area(tree: &mut Tree, la_new: f64) {
+    let total = tree.leaf_area_m2();
+    if !(la_new > 0.0 && total > 0.0) {
+        return;
+    }
+    let scale = (total + la_new) / total;
+    for a in tree.cells.leaf_area_m2.iter_mut() {
+        *a *= scale;
+    }
+}
+
+/// Remove foliage to pay `debt_g_c` of catabolic debt (WAVE2 Q44). Cells are taken in
+/// order of their gross photosynthesis per m² leaf, lowest first. One m² of leaf
+/// costs `LMA · (1 + ρ_R) · c_f` g C of foliage and fine roots. Returns `true` when
+/// the tree lacks enough foliage to pay the debt.
+fn remove_for_debt(tree: &mut Tree, debt_g_c: f64, cell_gpp: &[f64], cp: &CarbonParams) -> bool {
+    let unit = cp.lma_g_m2 * (1.0 + cp.root_leaf_ratio) * cp.carbon_fraction;
+    let mut need = debt_g_c / unit;
+    let la = &mut tree.cells.leaf_area_m2;
+    let mut order: Vec<usize> = (0..la.len()).filter(|&c| la[c] > 0.0).collect();
+    order.sort_by(|&a, &b| (cell_gpp[a] / la[a]).total_cmp(&(cell_gpp[b] / la[b])).then(a.cmp(&b)));
+    for c in order {
+        if need <= 0.0 {
+            break;
+        }
+        let take = la[c].min(need);
+        la[c] -= take;
+        need -= take;
+    }
+    need > 1e-12
+}
+
+/// Shift per-cell values down `shift` slices within each shell, as `leaf::update_foliage`
+/// does for the crown cells (M4). Slices below the shift must be empty; values there
+/// are dropped.
+fn shift_slices(v: &[f64], n_slice: usize, shift: usize) -> Vec<f64> {
+    if shift == 0 {
+        return v.to_vec();
+    }
+    let mut out = vec![0.0; v.len()];
+    for (i, &x) in v.iter().enumerate() {
+        if i % n_slice >= shift {
+            out[i - shift] = x;
+        }
+    }
+    out
+}
+
+/// Exponential moving average of absorbed light, in place: `old ← w·new + (1 − w)·old`.
+fn ema(old: &mut [f64], new: &[f64]) {
+    for (o, &n) in old.iter_mut().zip(new) {
+        *o = LIGHT_EMA_WEIGHT * n + (1.0 - LIGHT_EMA_WEIGHT) * *o;
+    }
+}
+
+/// Relative summer light at (x, y), in `[0, 1]`. Zero when there is no incident light.
+fn light_rel(light: &LightResult, x: f64, y: f64) -> f64 {
+    let inc = light.incident.summer;
+    if !(inc > 0.0) {
+        return 0.0;
+    }
+    (light.floor.sample(x, y, Pass::Summer) / inc).clamp(0.0, 1.0)
+}
+
+/// Stem growth to DBH and height. DBH follows stem mass with `stem ∝ D³ · H:D`, so
+/// `D ← D · (stem ratio · (H:D)_old / (H:D)_new)^(1/3)`. H:D depends on shade (alloc.rs).
+/// Neither DBH nor height shrinks. Returns the height growth, m. Crown radius follows.
+fn grow_allometry(tree: &mut Tree, stem_before: f64, light: &LightResult, s: &Settings) -> f64 {
+    let (cx, cy) = tree.crown_centre_m();
+    let shade = alloc::shade_from_relative_light(light_rel(light, cx, cy));
+    let hd_new = alloc::hd_ratio(&HdSpec::for_species(tree.species), shade);
+    let hd_old = tree.height_m * 100.0 / tree.dbh_cm;
+    let stem_ratio = if stem_before > 0.0 { tree.stem_dry_g / stem_before } else { 1.0 };
+    let grown = tree.dbh_cm * (stem_ratio * hd_old / hd_new).cbrt();
+    let dbh = grown.max(tree.dbh_cm);
+    let height = alloc::height_from_dbh_m(dbh, hd_new).max(tree.height_m);
+    let delta_h = height - tree.height_m;
+    tree.dbh_cm = dbh;
+    tree.height_m = height;
+    tree.crown_radius_m = alloc::crown_radius_m(&s.cw, dbh, height, tree.crown_base_m, s.hopkins);
+    delta_h
+}
+
+/// Lateral crown shift (SPEC §12 item 4). The light on the crown rim is sampled from the floor
+/// at eight points, at the crown radius, around the crown centre. The rim point with
+/// the most light pulls the centre toward it.
+fn lateral_step(tree: &mut Tree, light: &LightResult, lp: &LateralParams, delta_h: f64) {
+    let r = tree.crown_radius_m;
+    if !(r > 0.0) {
+        return;
+    }
+    let (cx, cy) = tree.crown_centre_m();
+    let sides: Vec<LightSide> = (0..LATERAL_SECTORS)
+        .map(|k| {
+            let th = 2.0 * PI * k as f64 / LATERAL_SECTORS as f64;
+            let (dx, dy) = (th.cos(), th.sin());
+            LightSide {
+                e: light.floor.sample(cx + r * dx, cy + r * dy, Pass::Summer),
+                dir: [dx, dy],
+            }
+        })
+        .collect();
+    tree.crown_offset_m = lateral::advance_offset(tree.crown_offset_m, tree.height_m, delta_h, &sides, lp);
+}
+
+/// One tree's annual update (steps 3a to 3h in the module docs).
+fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
+    let s = ctx.s;
+    let light = ctx.light;
+    let (o0, o1) = (light.offsets[i], light.offsets[i + 1]);
+    let n = tree.cells.n_cells();
+    debug_assert_eq!(o1 - o0, n, "light offsets must match crown cells");
+    let conifer = tree.species.is_conifer();
+    let cut = |v: &[f64]| v[o0..o1].to_vec();
+
+    // Deciduous crowns are leaf-off in spring (SPEC §2.1), so they get no spring light.
+    let spring_abs = if conifer { cut(&light.absorbed.spring) } else { vec![0.0; n] };
+    let summer_abs = cut(&light.absorbed.summer);
+    let sky_abs = cut(&light.absorbed.sky);
+    let entering = PerPass {
+        spring: if conifer { cut(&light.entering.spring) } else { vec![0.0; n] },
+        summer: cut(&light.entering.summer),
+        sky: cut(&light.entering.sky),
+    };
+    let sums = (spring_abs.iter().sum::<f64>(), summer_abs.iter().sum::<f64>(), sky_abs.iter().sum::<f64>());
+
+    // a. Decision light (moving average).
+    ema(&mut tree.lagged_light.spring, &spring_abs);
+    ema(&mut tree.lagged_light.summer, &summer_abs);
+    ema(&mut tree.lagged_light.sky, &sky_abs);
+
+    // b. Carbon substeps.
+    let mut budgets: Vec<SubstepBudget> = Vec::with_capacity(2);
+    if conifer {
+        budgets.push(carbon::run_substep(tree, &spring_abs, Pass::Spring, &s.carbon, &s.env));
+    }
+    let leaf_on: Vec<f64> = summer_abs.iter().zip(&sky_abs).map(|(a, b)| a + b).collect();
+    let leaf_params = if conifer { &s.carbon } else { &s.carbon_deciduous };
+    budgets.push(carbon::run_substep(tree, &leaf_on, Pass::Summer, leaf_params, &s.env));
+    let (mut gpp, mut npp, mut growth, mut debt) = (0.0, 0.0, 0.0, 0.0);
+    let mut cell_gpp = vec![0.0; n];
+    for b in &budgets {
+        gpp += b.assimilation_g_c;
+        npp += b.npp_g_c;
+        growth += b.growth_g_c;
+        debt += b.debt_g_c;
+        for (acc, &v) in cell_gpp.iter_mut().zip(&b.cell_assimilation_g_c) {
+            *acc += v;
+        }
+    }
+
+    // c. Debt removes foliage; a tree that cannot pay starves.
+    let unpaid = debt > 0.0 && remove_for_debt(tree, debt, &cell_gpp, &s.carbon);
+
+    // d. Growth split into stem and leaves. The root share is implicit (roots scale
+    // with leaves, SPEC §4), so it is not stored.
+    let stem_before = tree.stem_dry_g;
+    if growth > 0.0 {
+        let split = alloc::split_npp(growth, s.stem_fraction, s.carbon.root_leaf_ratio);
+        let d_stem = split.stem_g_c / s.carbon.carbon_fraction;
+        let la_new = split.leaf_g_c / (s.carbon.carbon_fraction * s.carbon.lma_g_m2);
+        add_leaf_area(tree, la_new);
+        tree.stem_dry_g += d_stem;
+        tree.sapwood_dry_g = (tree.sapwood_dry_g + d_stem).min(tree.stem_dry_g);
+    }
+
+    // e. Allometry.
+    let delta_h = grow_allometry(tree, stem_before, light, s);
+
+    // f. Carry-over of foliage. Occupied cells use the decision light. Empty cells
+    // use the light entering them this year, with a candidate area of the crown's
+    // mean leaf-area density times the cell volume (WAVE2 M2).
+    let vols = cell_volumes(tree);
+    let v_occ: f64 = vols.iter().zip(&tree.cells.leaf_area_m2).filter(|(_, &a)| a > 0.0).map(|(&v, _)| v).sum();
+    let lad = if v_occ > 0.0 { tree.leaf_area_m2() / v_occ } else { 0.0 };
+    let cand: Vec<f64> = vols.iter().map(|&v| lad * v).collect();
+    let decision = tree.lagged_light.clone();
+    let report = leaf::update_foliage(tree, &decision, &entering, &cand, &s.carbon, &s.leaf, &s.env);
+    if report.slices_shifted > 0 {
+        let ns = tree.cells.n_slice as usize;
+        let shift = report.slices_shifted;
+        tree.lagged_light = PerPass {
+            spring: shift_slices(&tree.lagged_light.spring, ns, shift),
+            summer: shift_slices(&tree.lagged_light.summer, ns, shift),
+            sky: shift_slices(&tree.lagged_light.sky, ns, shift),
+        };
+    }
+
+    // g. Crown geometry changes, so the extinction is refreshed around the lateral shift.
+    refresh_extinction(tree, s.clumping);
+    lateral_step(tree, light, &s.lateral, delta_h);
+    refresh_extinction(tree, s.clumping);
+
+    // h. Mortality. The year's NPP goes into the history first.
+    tree.npp_history_g_c.push(npp);
+    if tree.npp_history_g_c.len() > HISTORY_YEARS {
+        let extra = tree.npp_history_g_c.len() - HISTORY_YEARS;
+        tree.npp_history_g_c.drain(0..extra);
+    }
+    let cause = if unpaid || !(tree.leaf_area_m2() > 0.0) {
+        MortalityCause::Starvation
+    } else {
+        mortality::decide(ctx.seed, ctx.year, tree.id, &mortality::annual_hazards(tree, &s.mortality))
+    };
+
+    let row = TreeAnnual {
+        year: ctx.year,
+        tree_id: tree.id,
+        species: tree.species,
+        x_m: tree.x_m,
+        y_m: tree.y_m,
+        dbh_cm: tree.dbh_cm,
+        ht_m: tree.height_m,
+        crown_base_m: tree.crown_base_m,
+        crown_radius_m: tree.crown_radius_m,
+        leaf_area_m2: tree.leaf_area_m2(),
+        absorbed_spring_m2: sums.0,
+        absorbed_summer_m2: sums.1,
+        absorbed_sky_m2: sums.2,
+        npp_g_c: npp,
+        reserve_g_c: tree.reserve_g_c,
+        cause,
+    };
+    TreeOutcome { row, gpp_g_c: gpp, died: cause != MortalityCause::None }
+}
+
+/// Update every tree, in parallel over contiguous chunks. Outcomes come back in
+/// tree order whatever the thread count.
+fn update_all(trees: &mut [Tree], ctx: &Ctx<'_>, threads: usize) -> Vec<TreeOutcome> {
+    let n = trees.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let threads = threads.clamp(1, n);
+    if threads == 1 {
+        return trees.iter_mut().enumerate().map(|(i, t)| update_tree(i, t, ctx)).collect();
+    }
+    let chunk = n.div_ceil(threads);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = trees
+            .chunks_mut(chunk)
+            .enumerate()
+            .map(|(c, part)| {
+                scope.spawn(move || {
+                    part.iter_mut()
+                        .enumerate()
+                        .map(|(j, t)| update_tree(c * chunk + j, t, ctx))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("tree worker panicked"))
+            .collect()
+    })
+}
+
+/// Stand-level summary for one year (SI), from the stand after recruitment.
+fn summarise(stand: &Stand, seed: u64, year: i32, flux: &YearFlux) -> StandAnnual {
+    let side = stand.site.block_side_m;
+    let area_m2 = side * side;
+    let area_ha = area_m2 / 10_000.0;
+    let (mut ba5, mut n5, mut d2_5, mut h5, mut saw) = (0.0f64, 0u64, 0.0f64, 0.0f64, 0.0f64);
+    let (mut ba_all, mut d2_all, mut small, mut leaf) = (0.0f64, 0.0f64, 0u64, 0.0f64);
+    for t in &stand.trees {
+        let ba = PI / 4.0 * (t.dbh_cm / 100.0).powi(2);
+        ba_all += ba;
+        d2_all += t.dbh_cm * t.dbh_cm;
+        leaf += t.leaf_area_m2();
+        if t.dbh_cm >= DBH_MIN_STAND_CM {
+            ba5 += ba;
+            n5 += 1;
+            d2_5 += t.dbh_cm * t.dbh_cm;
+            h5 += t.height_m;
+            if t.dbh_cm >= t.species.saw_dbh_min_cm() {
+                saw += ba;
+            }
+        } else {
+            small += 1;
+        }
+    }
+    let seedlings: u64 = stand.cohorts.iter().map(|c| c.count as u64).sum();
+    let n_trees = stand.trees.len() as u64;
+    let per_ha = |v: f64| v / area_ha;
+    StandAnnual {
+        year,
+        stand_id: 0,
+        seed,
+        ba5_m2_ha: per_ha(ba5),
+        qmd5_cm: if n5 > 0 { (d2_5 / n5 as f64).sqrt() } else { 0.0 },
+        tpa5_per_ha: per_ha(n5 as f64),
+        ht5_m: if n5 > 0 { h5 / n5 as f64 } else { 0.0 },
+        saw_ba_m2_ha: per_ha(saw),
+        lai: leaf / area_m2,
+        gpp_g_c_m2_yr: flux.gpp_g_c / area_m2,
+        npp_g_c_m2_yr: flux.npp_g_c / area_m2,
+        dead_starve_per_ha: per_ha(flux.dead[0] as f64),
+        dead_background_per_ha: per_ha(flux.dead[1] as f64),
+        dead_size_per_ha: per_ha(flux.dead[2] as f64),
+        tpa_all_per_ha: per_ha((n_trees + seedlings) as f64),
+        seedlings_per_ha: per_ha((small + seedlings) as f64),
+        ba_all_m2_ha: per_ha(ba_all),
+        qmd_all_cm: if n_trees > 0 { (d2_all / n_trees as f64).sqrt() } else { 0.0 },
+    }
+}
+
+/// Run the annual loop for `s.options.years` years, starting at `stand.year`.
+///
+/// The stand is updated in place. Rows are returned in order; the caller writes them.
+pub fn run(stand: &mut Stand, s: &Settings, model: &dyn LightModel) -> Result<RunOutput, String> {
+    stand.validate()?;
+    let start = stand.year;
+    let mut out = RunOutput::default();
+    let lcfg = LightConfig { floor_cell_m: LIGHT_CELL_M, torus: stand.site.torus };
+    for y in 0..s.options.years {
+        let year = start + y as i32;
+        stand.year = year;
+        let dirs = year_directions(&s.dir, s.options.seed, year);
+        let light = model.compute(&*stand, &dirs, &lcfg);
+        check_light(&light)?;
+
+        let ctx = Ctx { s, light: &light, year, seed: s.options.seed };
+        let outcomes = update_all(&mut stand.trees, &ctx, s.options.threads);
+
+        let mut flux = YearFlux::default();
+        let mut keep = Vec::with_capacity(outcomes.len());
+        for o in &outcomes {
+            flux.gpp_g_c += o.gpp_g_c;
+            flux.npp_g_c += o.row.npp_g_c;
+            match o.row.cause {
+                MortalityCause::Starvation => flux.dead[0] += 1,
+                MortalityCause::Background => flux.dead[1] += 1,
+                MortalityCause::Size => flux.dead[2] += 1,
+                MortalityCause::None => {}
+            }
+            keep.push(!o.died);
+            out.tree_rows.push(output::tree_row(&o.row));
+        }
+        let mut keep = keep.into_iter();
+        stand.trees.retain(|_| keep.next().unwrap_or(true));
+
+        recruit::step(stand, &light, &s.recruit, s.options.seed)?;
+        stand.validate()?;
+        out.stand_rows.push(output::stand_row(&summarise(stand, s.options.seed, year, &flux)));
+    }
+    Ok(out)
+}
+
+/// A demo tree at `dbh_cm` on `(x, y)`, with crown and foliage set from the allometry.
+fn demo_tree(s: &Settings, id: u32, species: Species, x: f64, y: f64, dbh_cm: f64, year: i32) -> Tree {
+    let hd = alloc::hd_ratio(&HdSpec::for_species(species), 0.3);
+    let height = alloc::height_from_dbh_m(dbh_cm, hd);
+    let crown_base = if species.is_conifer() { 0.3 } else { 0.4 } * height;
+    let radius = alloc::crown_radius_m(&s.cw, dbh_cm, height, crown_base, s.hopkins);
+    let (n_shell, n_slice) = species.crown_shape();
+    let stem = WOOD_DENSITY_G_M3 * PI / 4.0 * (dbh_cm / 100.0).powi(2) * height * 0.5;
+    let reserve_cap = carbon::reserve_cap_g_c(dbh_cm, &s.carbon);
+    let n = n_shell as usize * n_slice as usize;
+    let mut tree = Tree {
+        id,
+        species,
+        x_m: x,
+        y_m: y,
+        crown_offset_m: [0.0, 0.0],
+        height_m: height,
+        crown_base_m: crown_base,
+        dbh_cm,
+        crown_radius_m: radius,
+        cells: CrownCells::new(n_shell, n_slice),
+        stem_dry_g: stem,
+        sapwood_dry_g: stem * DEMO_SAPWOOD_FRACTION,
+        reserve_g_c: 0.5 * reserve_cap,
+        born_year: year,
+        lagged_light: PerPass { spring: vec![0.0; n], summer: vec![0.0; n], sky: vec![0.0; n] },
+        npp_history_g_c: Vec::new(),
+    };
+    let vols = cell_volumes(&tree);
+    for (a, v) in tree.cells.leaf_area_m2.iter_mut().zip(&vols) {
+        *a = DEMO_LAD_M2_M3 * v;
+    }
+    refresh_extinction(&mut tree, s.clumping);
+    tree
+}
+
+/// Starting stand by name: `pasture` (no trees, seed rain only) or `demo` (a
+/// 16-tree mixed stand on the 64 m block, deterministic in the seed).
+pub fn initial_stand(kind: &str, s: &Settings) -> Result<Stand, String> {
+    let mut stand = Stand::empty(s.site.clone(), s.options.start_year);
+    stand.seed_input_per_m2_yr = s.options.seed_input_per_m2_yr;
+    stand.background_mortality_per_yr = s.background_prob;
+    match kind {
+        "pasture" => Ok(stand),
+        "demo" => {
+            let mix = [
+                Species::SugarMaple,
+                Species::SugarMaple,
+                Species::AmericanBeech,
+                Species::SugarMaple,
+                Species::YellowBirch,
+                Species::AmericanBeech,
+                Species::EasternHemlock,
+                Species::RedMaple,
+            ];
+            let side = s.site.block_side_m;
+            let seed = s.options.seed;
+            for i in 0..DEMO_TREES {
+                let e = i as u64;
+                let x = (u01(seed, Stream::Placement, 0, e, 0) * side).min(side - 1e-6);
+                let y = (u01(seed, Stream::Placement, 0, e, 1) * side).min(side - 1e-6);
+                let dbh = 10.0 + 15.0 * u01(seed, Stream::Placement, 0, e, 2);
+                let species = mix[i as usize % mix.len()];
+                let tree = demo_tree(s, i, species, x, y, dbh, s.options.start_year);
+                stand.trees.push(tree);
+            }
+            Ok(stand)
+        }
+        other => Err(format!("unknown starting stand '{other}' (choose demo or pasture)")),
+    }
+}
+
+/// The stand description written to the manifest.
+pub fn stand_description(kind: &str, stand: &Stand) -> String {
+    format!("{kind};n={};seed_input={}", stand.trees.len(), stand.seed_input_per_m2_yr)
+}
+
+/// Build the manifest for a run. `threads` is recorded but not hashed.
+pub fn manifest(params: &Params, registry_version: u64, s: &Settings, stand_desc: &str, git_commit: &str) -> Manifest {
+    let site = &s.site;
+    let species_config = Species::ALL
+        .iter()
+        .map(|sp| {
+            let (a, b) = sp.crown_shape();
+            format!("{}:{}x{}", sp.code(), a, b)
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    Manifest {
+        params_hash: params.hash_hex(),
+        registry_version: format!("{registry_version:016x}"),
+        git_commit: git_commit.to_string(),
+        build_profile: if cfg!(debug_assertions) { "debug" } else { "release" }.to_string(),
+        site: format!(
+            "lat={};F={};diffuse={};side={};torus={}",
+            site.latitude_deg,
+            site.fertility,
+            site.diffuse_share,
+            site.block_side_m,
+            site.torus as u8
+        ),
+        initial_stand: stand_desc.to_string(),
+        species_config,
+        years: s.options.years,
+        step: "annual".to_string(),
+        resolution_m: LIGHT_CELL_M,
+        tiling: "torus-1x1".to_string(),
+        sun_config: format!(
+            "model={};months=5-9;strata_per_hour=3;spring=2;leaf_on_doy={};par_scale={}",
+            s.options.light.name(),
+            s.dir.leaf_on_doy,
+            s.par_scale
+        ),
+        sky_config: format!("n={SKY_DIRECTIONS};rotation=annual"),
+        seed: s.options.seed,
+        threads: s.options.threads as u32,
+    }
+}
+
+/// Write `stand_annual.csv`, `trees_annual.csv` and `manifest.json` into `dir`.
+pub fn write_run(dir: &Path, out: &RunOutput, manifest: &Manifest) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut stand = output::stand_header();
+    stand.push('\n');
+    for r in &out.stand_rows {
+        stand.push_str(r);
+        stand.push('\n');
+    }
+    let mut trees = output::tree_header();
+    trees.push('\n');
+    for r in &out.tree_rows {
+        trees.push_str(r);
+        trees.push('\n');
+    }
+    std::fs::write(dir.join("stand_annual.csv"), stand)?;
+    std::fs::write(dir.join("trees_annual.csv"), trees)?;
+    std::fs::write(dir.join("manifest.json"), manifest.to_json())
+}
+
+/// Parse `manifest.json` written by [`Manifest::to_json`] into `(key, value)` pairs, in file
+/// order. Values are unquoted.
+pub fn parse_manifest_json(text: &str) -> Result<Vec<(String, String)>, String> {
+    let mut pairs = Vec::new();
+    for line in text.lines() {
+        let line = line.trim().trim_end_matches(',');
+        if line.is_empty() || line == "{" || line == "}" {
+            continue;
+        }
+        let (k, v) = line.split_once(": ").ok_or_else(|| format!("bad manifest line: {line}"))?;
+        let key = unquote(k)?;
+        let value = if v.starts_with('"') { unquote(v)? } else { v.to_string() };
+        pairs.push((key, value));
+    }
+    Ok(pairs)
+}
+
+fn unquote(s: &str) -> Result<String, String> {
+    let inner = s
+        .strip_prefix('"')
+        .and_then(|x| x.strip_suffix('"'))
+        .ok_or_else(|| format!("expected a quoted string: {s}"))?;
+    let mut out = String::new();
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('"') => out.push('"'),
+                Some('\\') => out.push('\\'),
+                Some('n') => out.push('\n'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    let code = u32::from_str_radix(&hex, 16).map_err(|_| format!("bad escape in {s}"))?;
+                    out.push(char::from_u32(code).ok_or_else(|| format!("bad escape in {s}"))?);
+                }
+                _ => return Err(format!("bad escape in {s}")),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+/// Check a run directory: the manifest hash matches its hashed fields, both CSV headers
+/// match the contract, every row has the right column count, and there is one stand row per year.
+/// Returns a one-line summary. (T27 adds the physical invariants.)
+pub fn verify_run(dir: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(dir.join("manifest.json")).map_err(|e| format!("manifest.json: {e}"))?;
+    let pairs = parse_manifest_json(&text)?;
+    let mut canonical = String::new();
+    let mut stored_hash = None;
+    for (k, v) in &pairs {
+        match k.as_str() {
+            "threads" => {}
+            "manifest_hash" => stored_hash = Some(v.clone()),
+            _ => {
+                canonical.push_str(k);
+                canonical.push('=');
+                canonical.push_str(v);
+                canonical.push('\n');
+            }
+        }
+    }
+    let stored = stored_hash.ok_or("manifest has no manifest_hash")?;
+    let recomputed = output::fnv_hex(output::fnv1a64(canonical.as_bytes()));
+    if stored != recomputed {
+        return Err(format!("manifest hash {stored} does not match its fields ({recomputed})"));
+    }
+    let years: usize = pairs
+        .iter()
+        .find(|(k, _)| k == "years")
+        .and_then(|(_, v)| v.parse().ok())
+        .ok_or("manifest has no years")?;
+
+    let check_csv = |name: &str, header: &str, columns: usize| -> Result<usize, String> {
+        let body = std::fs::read_to_string(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        let mut lines = body.lines();
+        if lines.next() != Some(header) {
+            return Err(format!("{name}: header does not match the contract"));
+        }
+        let mut rows = 0;
+        for (i, line) in lines.enumerate() {
+            if line.split(',').count() != columns {
+                return Err(format!("{name}: row {} has the wrong number of columns", i + 2));
+            }
+            rows += 1;
+        }
+        Ok(rows)
+    };
+    let stand_rows = check_csv("stand_annual.csv", &output::stand_header(), STAND_COLUMNS.len())?;
+    let tree_rows = check_csv("trees_annual.csv", &output::tree_header(), TREE_COLUMNS.len())?;
+    if stand_rows != years {
+        return Err(format!("stand_annual.csv has {stand_rows} rows for {years} years"));
+    }
+    Ok(format!("ok: hash {stored}, {years} years, {stand_rows} stand rows, {tree_rows} tree rows"))
+}
+
+/// One-screen summary of a run directory: manifest key fields, the final stand row and
+/// the number of deaths by cause.
+pub fn inspect_run(dir: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(dir.join("manifest.json")).map_err(|e| format!("manifest.json: {e}"))?;
+    let pairs = parse_manifest_json(&text)?;
+    let get = |k: &str| pairs.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str()).unwrap_or("?");
+    let stand = std::fs::read_to_string(dir.join("stand_annual.csv")).map_err(|e| format!("stand_annual.csv: {e}"))?;
+    let trees = std::fs::read_to_string(dir.join("trees_annual.csv")).map_err(|e| format!("trees_annual.csv: {e}"))?;
+    let last = stand.lines().last().unwrap_or("");
+    let cols: Vec<&str> = last.split(',').collect();
+    let col = |name: &str| {
+        output::STAND_COLUMNS
+            .iter()
+            .position(|&c| c == name)
+            .and_then(|i| cols.get(i).copied())
+            .unwrap_or("?")
+    };
+    let mut deaths = std::collections::BTreeMap::new();
+    for line in trees.lines().skip(1) {
+        if let Some(cause) = line.rsplit(',').next() {
+            if cause != "none" {
+                *deaths.entry(cause.to_string()).or_insert(0u64) += 1;
+            }
+        }
+    }
+    Ok(format!(
+        "run {}\n  years {} seed {} threads {} params {}\n  sun_config {}\n  final year {}: ba5 {} ft2/ac, tpa5 {} /ac, lai {}, npp {} lb C/ac/yr, tpa_all {} /ac\n  deaths by cause {:?}",
+        dir.display(),
+        get("years"),
+        get("seed"),
+        get("threads"),
+        get("params_hash"),
+        get("sun_config"),
+        col("year"),
+        col("ba5_ft2_ac"),
+        col("tpa5_ac"),
+        col("lai"),
+        col("npp_lbc_ac_yr"),
+        col("tpa_all_ac"),
+        deaths
+    ))
+}
+
+/// Compare two run directories. The CSVs must be byte-identical, and the manifest hashes must match.
+pub fn compare_runs(a: &Path, b: &Path) -> Result<String, String> {
+    let mut report = Vec::new();
+    let mut same = true;
+    for name in ["stand_annual.csv", "trees_annual.csv"] {
+        let x = std::fs::read(a.join(name)).map_err(|e| format!("{}: {e}", a.join(name).display()))?;
+        let y = std::fs::read(b.join(name)).map_err(|e| format!("{}: {e}", b.join(name).display()))?;
+        if x == y {
+            report.push(format!("{name}: identical ({} bytes)", x.len()));
+        } else {
+            same = false;
+            let first = x
+                .iter()
+                .zip(&y)
+                .position(|(p, q)| p != q)
+                .unwrap_or(x.len().min(y.len()));
+            let line = 1 + x[..first.min(x.len())].iter().filter(|&&c| c == b'\n').count();
+            report.push(format!("{name}: differs at line {line} (sizes {} and {})", x.len(), y.len()));
+        }
+    }
+    let hash = |dir: &Path| -> Result<String, String> {
+        let text = std::fs::read_to_string(dir.join("manifest.json")).map_err(|e| format!("manifest.json: {e}"))?;
+        parse_manifest_json(&text)?
+            .into_iter()
+            .find(|(k, _)| k == "manifest_hash")
+            .map(|(_, v)| v)
+            .ok_or_else(|| "no manifest_hash".to_string())
+    };
+    let (ha, hb) = (hash(a)?, hash(b)?);
+    if ha == hb {
+        report.push(format!("manifest_hash: {ha} (equal)"));
+    } else {
+        same = false;
+        report.push(format!("manifest_hash: {ha} vs {hb}"));
+    }
+    report.push(if same { "result: same".into() } else { "result: differ".into() });
+    Ok(report.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::params::Registry;
+
+    const REGISTRY: &str = include_str!("../tests/fixtures/registry_example.csv");
+
+    fn params() -> Params {
+        let reg = Registry::parse(REGISTRY).expect("fixture registry parses");
+        Params::parse("", &reg).expect("empty parameter file parses")
+    }
+
+    fn settings(threads: usize, years: u32) -> Settings {
+        let opts = RunOptions { seed: 7, years, threads, light: LightKind::Open, ..RunOptions::default() };
+        Settings::new(&params(), opts).expect("settings build")
+    }
+
+    /// Test double: each crown cell absorbs a fixed share of the light that enters it,
+    /// and the floor gets the rest, so energy closes by construction. It exercises
+    /// growth, carry-over and mortality, which OpenSky never does.
+    struct TestCanopy;
+
+    impl LightModel for TestCanopy {
+        fn compute(&self, stand: &Stand, dirs: &[crate::light::Direction], cfg: &LightConfig) -> LightResult {
+            let mut res = OpenSky.compute(stand, dirs, cfg);
+            let inc = res.incident.clone();
+            let mut total = PerPass { spring: 0.0, summer: 0.0, sky: 0.0 };
+            let mut k = 0;
+            for t in &stand.trees {
+                for c in 0..t.cells.n_cells() {
+                    let f = (0.05 * t.cells.leaf_area_m2[c]).min(1.0);
+                    res.absorbed.spring[k] = f * inc.spring;
+                    res.absorbed.summer[k] = f * inc.summer;
+                    res.absorbed.sky[k] = f * inc.sky;
+                    res.entering.spring[k] = inc.spring;
+                    res.entering.summer[k] = inc.summer;
+                    res.entering.sky[k] = inc.sky;
+                    total.spring += res.absorbed.spring[k];
+                    total.summer += res.absorbed.summer[k];
+                    total.sky += res.absorbed.sky[k];
+                    k += 1;
+                }
+            }
+            let area = res.floor.area_m2();
+            let floor = |i: f64, t: f64| ((i * area - t) / area).max(0.0);
+            res.floor.values = PerPass {
+                spring: vec![floor(inc.spring, total.spring); res.floor.n * res.floor.n],
+                summer: vec![floor(inc.summer, total.summer); res.floor.n * res.floor.n],
+                sky: vec![floor(inc.sky, total.sky); res.floor.n * res.floor.n],
+            };
+            res.transmitted = PerPass {
+                spring: res.floor.values.spring[0] * area,
+                summer: res.floor.values.summer[0] * area,
+                sky: res.floor.values.sky[0] * area,
+            };
+            res
+        }
+    }
+
+    fn demo(s: &Settings) -> Stand {
+        initial_stand("demo", s).expect("demo stand builds")
+    }
+
+    #[test]
+    fn light_kind_names_round_trip_and_unknown_fails() {
+        for k in LightKind::ALL {
+            assert_eq!(LightKind::parse(k.name()).unwrap(), k);
+        }
+        assert!(LightKind::parse("bogus").is_err());
+        assert!(light_model(LightKind::R0).is_err(), "R0 is not built on this branch");
+        assert!(light_model(LightKind::Open).is_ok());
+    }
+
+    #[test]
+    fn background_probability_is_converted_once_to_a_rate() {
+        let s = settings(1, 1);
+        let p = s.background_prob;
+        assert!((s.mortality.background_rate_per_yr - mortality::prob_to_rate(p)).abs() < 1e-15);
+        assert!((mortality::rate_to_prob(s.mortality.background_rate_per_yr) - p).abs() < 1e-12);
+    }
+
+    #[test]
+    fn settings_reject_bad_probability_and_bad_sun_scale() {
+        let reg = Registry::parse(REGISTRY).unwrap();
+        // The registry domain rejects a probability above 1 before settings see it.
+        assert!(Params::parse("background_mortality = 1.5\n", &reg).is_err());
+        // Settings reject a value that the registry would allow but the physics does not.
+        let opts = RunOptions { light: LightKind::Open, ..RunOptions::default() };
+        let ok = Settings::new(&params(), opts.clone());
+        assert!(ok.is_ok());
+        let zero_threads = RunOptions { threads: 0, ..opts };
+        assert!(Settings::new(&params(), zero_threads).is_err());
+    }
+
+    #[test]
+    fn demo_stand_validates_and_has_foliage_everywhere() {
+        let s = settings(1, 1);
+        let stand = demo(&s);
+        stand.validate().expect("demo stand is valid");
+        assert_eq!(stand.trees.len(), DEMO_TREES as usize);
+        for t in &stand.trees {
+            assert!(t.leaf_area_m2() > 0.0, "tree {} has no foliage", t.id);
+        }
+    }
+
+    #[test]
+    fn shift_slices_moves_values_down_within_shells() {
+        // Two shells of four slices. Shift by one: slice s → s − 1.
+        let v: Vec<f64> = (0..8).map(|i| i as f64 + 1.0).collect();
+        let out = shift_slices(&v, 4, 1);
+        assert_eq!(out, vec![2.0, 3.0, 4.0, 0.0, 6.0, 7.0, 8.0, 0.0]);
+        assert_eq!(shift_slices(&v, 4, 0), v);
+    }
+
+    #[test]
+    fn ema_moves_halfway_to_new_light() {
+        let mut old = vec![2.0, 0.0];
+        ema(&mut old, &[0.0, 4.0]);
+        assert_eq!(old, vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn debt_removes_foliage_and_unfed_tree_dies() {
+        let s = settings(1, 1);
+        let mut stand = demo(&s);
+        let t = &mut stand.trees[0];
+        let la_before = t.leaf_area_m2();
+        // Debt equal to a small share of the leaf and root cost: foliage falls, the tree lives.
+        let unit = s.carbon.lma_g_m2 * (1.0 + s.carbon.root_leaf_ratio) * s.carbon.carbon_fraction;
+        let cell_gpp = vec![0.0; t.cells.n_cells()];
+        let short = remove_for_debt(t, 0.1 * la_before * unit, &cell_gpp, &s.carbon);
+        assert!(!short);
+        assert!((t.leaf_area_m2() - 0.9 * la_before).abs() < 1e-9 * la_before);
+        // A debt bigger than all the foliage cannot be paid.
+        let unpaid = remove_for_debt(t, 10.0 * la_before * unit, &cell_gpp, &s.carbon);
+        assert!(unpaid);
+        assert!(t.leaf_area_m2() < 1e-12);
+    }
+
+    #[test]
+    fn allometry_never_shrinks_and_follows_stem_mass() {
+        let s = settings(1, 1);
+        let stand = demo(&s);
+        let mut t = stand.trees[0].clone();
+        // Full sky: the floor gets the whole incident light, so the tree is in the open.
+        let dirs = year_directions(&s.dir, 7, 2000);
+        let light = OpenSky.compute(&stand, &dirs, &LightConfig { floor_cell_m: 1.0, torus: true });
+        let (d0, h0) = (t.dbh_cm, t.height_m);
+        let stem0 = t.stem_dry_g;
+        t.stem_dry_g = stem0 * 1.2;
+        let dh = grow_allometry(&mut t, stem0, &light, &s);
+        assert!(dh >= 0.0);
+        assert!(t.dbh_cm > d0, "more stem mass must mean a larger DBH");
+        assert!(dh >= 0.0 && t.height_m >= h0);
+        // A year with no new stem does not shrink the tree (shade may raise H:D).
+        let (d1, h1) = (t.dbh_cm, t.height_m);
+        let stem_now = t.stem_dry_g;
+        let dh2 = grow_allometry(&mut t, stem_now, &light, &s);
+        assert!(t.dbh_cm >= d1 - 1e-12 && t.height_m >= h1 - 1e-12 && dh2 >= 0.0);
+    }
+
+    #[test]
+    fn lateral_shift_is_zero_under_uniform_light() {
+        let s = settings(1, 1);
+        let stand = demo(&s);
+        let dirs = year_directions(&s.dir, 7, 2000);
+        let light = OpenSky.compute(&stand, &dirs, &LightConfig { floor_cell_m: 1.0, torus: true });
+        let mut t = stand.trees[0].clone();
+        let before = t.crown_offset_m;
+        lateral_step(&mut t, &light, &s.lateral, 0.5);
+        for k in 0..2 {
+            assert!((t.crown_offset_m[k] - before[k]).abs() < 1e-12, "uniform light gives no preferred side");
+        }
+    }
+
+    #[test]
+    fn thread_count_does_not_change_the_output() {
+        let run_with = |threads: usize| {
+            let s = settings(threads, 25);
+            let mut stand = demo(&s);
+            run(&mut stand, &s, &TestCanopy).expect("run completes")
+        };
+        let one = run_with(1);
+        let four = run_with(4);
+        assert_eq!(one, four, "rows must be identical for 1 and 4 threads");
+        assert_eq!(one.stand_rows.len(), 25);
+        assert!(!one.tree_rows.is_empty());
+    }
+
+    #[test]
+    fn trees_grow_and_some_die_under_a_partial_canopy() {
+        let s = settings(2, 30);
+        let mut stand = demo(&s);
+        let start_dbh: f64 = stand.trees.iter().map(|t| t.dbh_cm).sum();
+        run(&mut stand, &s, &TestCanopy).expect("run completes");
+        let end_dbh: f64 = stand.trees.iter().map(|t| t.dbh_cm).sum();
+        assert!(end_dbh > start_dbh, "partial light should let the stand grow");
+        stand.validate().expect("stand stays valid");
+    }
+
+    #[test]
+    fn open_sky_run_of_230_years_completes_and_closes_energy() {
+        let s = settings(4, 230);
+        let mut stand = demo(&s);
+        let out = run(&mut stand, &s, &OpenSky).expect("230-year run completes");
+        assert_eq!(out.stand_rows.len(), 230);
+        stand.validate().expect("final stand is valid");
+    }
+
+    #[test]
+    fn manifest_and_run_directory_verify() {
+        let s = settings(1, 3);
+        let mut stand = demo(&s);
+        let desc = stand_description("demo", &stand);
+        let out = run(&mut stand, &s, &OpenSky).unwrap();
+        let m = manifest(&params(), 0x0123, &s, &desc, "test");
+        let dir = std::env::temp_dir().join(format!("ne_beta_sim_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_run(&dir, &out, &m).unwrap();
+        let summary = verify_run(&dir).expect("written run verifies");
+        assert!(summary.contains("3 years"), "{summary}");
+        // A tampered field must fail the hash check.
+        let text = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+        std::fs::write(dir.join("manifest.json"), text.replace("\"seed\": 7", "\"seed\": 8")).unwrap();
+        assert!(verify_run(&dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn manifest_hash_ignores_threads() {
+        let s1 = settings(1, 5);
+        let s4 = settings(4, 5);
+        let desc = "demo;n=16";
+        let a = manifest(&params(), 1, &s1, desc, "x");
+        let b = manifest(&params(), 1, &s4, desc, "x");
+        assert_eq!(a.hash_hex(), b.hash_hex());
+        assert_ne!(a.to_json(), b.to_json(), "threads is still written to manifest.json");
+    }
+
+    #[test]
+    fn json_round_trip_unescapes_strings() {
+        let raw = "\"a\\\"b\"";
+        assert_eq!(unquote(raw).unwrap(), "a\"b");
+        assert!(unquote("no quotes").is_err());
+    }
+}

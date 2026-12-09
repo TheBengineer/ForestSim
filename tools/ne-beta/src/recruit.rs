@@ -1,31 +1,45 @@
-//! Recruitment (T25): seed arrival, germination, seedling survival on light,
-//! seedling cohorts, and handover of seedlings to trees at 1.37 m (SPEC §8,
-//! PLAN_V4 §6.5).
+//! Recruitment (T25, wave-2 fixes M8): seed arrival, germination, seedling
+//! survival on light, seedling cohorts, and handover of seedlings to trees at
+//! 1.37 m (SPEC §8, PLAN_V4 §6.5).
 //!
 //! Order within one simulation year ([`step`]):
-//! 1. Seed arrival. The seed input is distributed by a torus kernel from seed
-//!    trees (boundary rule R6, option A). Germination is not light-limited, so
-//!    every arriving seed becomes a seedling at its position. Germination is
-//!    already folded into the effective seed input (WAVE1_DECISIONS Q6).
+//! 1. Seed arrival. The seed density at each cell comes from [`seed_field`].
+//!    Under the default rule ([`BoundaryRule::UniformPlusLocal`], option B) it is
+//!    a uniform outside seed rain plus a local kernel from in-plot seed trees.
+//!    Under [`BoundaryRule::Torus`] (option A) the block is a torus and the
+//!    kernel from the in-plot trees carries the whole input. Germination is not
+//!    light-limited, so every arriving seed becomes a seedling at its position.
+//!    Germination is already folded into the effective seed input (WAVE1_DECISIONS Q6).
 //! 2. Survival. Each seedling survives this year with probability
 //!    `S_spring(r_spring) · S_summer(r_summer)`, where `r` is the relative floor
 //!    light at its position (`FloorGrid::sample` ÷ incident light, per pass).
+//!    The draw is keyed by the seedling's id, so a seedling's fate does not
+//!    depend on the other seedlings in its cohort.
 //! 3. Growth of surviving seedlings, by a placeholder rule.
 //! 4. Handover. A cohort whose mean height reaches
-//!    [`RecruitParams::handover_height_m`] becomes trees at its positions.
+//!    [`RecruitParams::handover_height_m`] becomes trees at its positions. Each
+//!    new tree's lagged light per unit leaf area comes from the light that its
+//!    crown intercepts (see [`handover_light_per_leaf_area`]), not from the
+//!    floor light times leaf area, which overstated light when LAI exceeded 1.
 //!
-//! Random draws use [`Stream::SeedArrival`] (arrival, survival) and
-//! [`Stream::Mast`] (mast year). Each draw is keyed by a counter, so the
-//! result does not depend on iteration order or thread count.
+//! Random draws use [`Stream::SeedArrival`] for arrival, mast and survival
+//! draws. Each draw is keyed by a counter, so the result does not depend on
+//! iteration order or thread count. Survival draws use entity ids with the top
+//! bit set, which cannot collide with arrival entities (those are below 2⁶³).
+//! Dedicated `SeedlingSurvival` and `Handover` streams are proposed in
+//! WAVE2_QUESTIONS and are not in `rng.rs` yet.
 //!
 //! **Placeholders.** Every value in [`RecruitParams::default`] is `[ph]` (a
 //! placeholder). No row in `tools/tuning/registry.csv` covers the seedling
-//! survival curve, dispersal scale, mast frequency or seedling allometry, and
-//! PLAN_V4 §5 drops seedling survival from `params.rs`. The values are therefore
-//! passed in through this struct until registry rows exist.
+//! survival curve, dispersal scale, mast frequency, seedling allometry, or the
+//! local fecundity and outside species mix, and PLAN_V4 §5 drops seedling
+//! survival from `params.rs`. The values are therefore passed in through this
+//! struct until registry rows exist.
+
+use std::f64::consts::PI;
 
 use crate::light::{LightResult, Pass, PerPass};
-use crate::rng::{u01, Stream};
+use crate::rng::{splitmix64, u01, Stream};
 use crate::species::Species;
 use crate::state::{Cohort, CrownCells, Stand, Tree, HISTORY_YEARS};
 
@@ -51,13 +65,22 @@ impl SurvivalCurve {
     }
 }
 
-/// Seed-boundary rule (WAVE1 / BUILD_PLAN R6).
+/// Seed-boundary rule (WAVE1 / BUILD_PLAN R6, WAVE2 Q20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundaryRule {
-    /// Option A (default): the block is a torus. Each seed tree contributes to
-    /// every point through its nearest periodic image, so trees just outside
-    /// the block are represented by their images inside it.
+    /// Option A: the block is a torus. Each in-plot seed tree contributes to
+    /// every point through its nearest periodic image. `seed_input_per_m2_yr`
+    /// is the block-mean seed density, split across cells by the kernel. A
+    /// pasture with no seed sources gets no seed.
     Torus,
+    /// Option B (default): a uniform outside seed rain at
+    /// `seed_input_per_m2_yr`, split across species by
+    /// [`RecruitParams::outside_species_mix`], plus a local kernel from the
+    /// in-plot seed trees. Each tree produces
+    /// [`RecruitParams::local_fecundity_per_m2_ba`] × basal area seedlings per
+    /// year, spread by the dispersal kernel. A pasture start therefore receives
+    /// seed rain.
+    UniformPlusLocal,
 }
 
 /// Recruitment parameters. Every default is a placeholder (`[ph]`); see the
@@ -66,10 +89,16 @@ pub enum BoundaryRule {
 pub struct RecruitParams {
     /// Seed-boundary rule (R6).
     pub boundary: BoundaryRule,
-    /// Dispersal kernel scale λ, m. The kernel is `exp(−d/λ) / (2πλ²)`. `[ph]`
+    /// Dispersal kernel scale λ, m. The kernel is `exp(−d/λ) / (2πλ²)`, which integrates to 1 over the plane. `[ph]`
     pub dispersal_scale_m: f64,
     /// Smallest DBH of a seed source, cm. `[ph]`
     pub seed_source_min_dbh_cm: f64,
+    /// Local seed production per m² of basal area, seedlings per m² BA per year, ≥ 0.
+    /// Used by [`BoundaryRule::UniformPlusLocal`] only. `[ph]`
+    pub local_fecundity_per_m2_ba: f64,
+    /// Species share of the outside seed rain, dimensionless, each ≥ 0, summing to 1.
+    /// Used by [`BoundaryRule::UniformPlusLocal`] only. `[ph]`
+    pub outside_species_mix: [f64; N_SPECIES],
     /// Probability that a year is a mast year, in `[0, 1)`. `[ph]`
     pub mast_probability: f64,
     /// Seed-input multiplier in a mast year, ≥ 0. Non-mast years take the
@@ -86,7 +115,7 @@ pub struct RecruitParams {
     /// Height of a new seedling, m. `[ph]`
     pub seedling_height_m: f64,
     /// Maximum height growth per year, m. Scaled by `r / (r + half)`, where `r`
-    /// is the cohort's mean relative summer light. `[ph]`
+    /// is the seedling's relative summer light. `[ph]`
     pub height_growth_max_m_per_yr: f64,
     /// Relative light at half of maximum growth. `[ph]`
     pub height_growth_half_rel_light: f64,
@@ -109,9 +138,11 @@ pub struct RecruitParams {
 impl Default for RecruitParams {
     fn default() -> Self {
         RecruitParams {
-            boundary: BoundaryRule::Torus,
+            boundary: BoundaryRule::UniformPlusLocal,
             dispersal_scale_m: 20.0,
             seed_source_min_dbh_cm: 10.0,
+            local_fecundity_per_m2_ba: 200.0,
+            outside_species_mix: [1.0 / N_SPECIES as f64; N_SPECIES],
             mast_probability: 0.2,
             mast_multiplier: 4.0,
             grid_cell_target_m: 1.0,
@@ -142,6 +173,16 @@ impl RecruitParams {
         }
         if !nonneg(self.seed_source_min_dbh_cm) {
             return Err("seed source DBH threshold must be finite and ≥ 0".into());
+        }
+        if !nonneg(self.local_fecundity_per_m2_ba) {
+            return Err("local fecundity must be finite and ≥ 0".into());
+        }
+        if self.outside_species_mix.iter().any(|&m| !nonneg(m)) {
+            return Err("outside species mix must be finite and ≥ 0".into());
+        }
+        let mix_sum: f64 = self.outside_species_mix.iter().sum();
+        if (mix_sum - 1.0).abs() > 1e-9 {
+            return Err("outside species mix must sum to 1".into());
         }
         if !(fin(self.mast_probability) && (0.0..1.0).contains(&self.mast_probability)) {
             return Err("mast probability must lie in [0, 1)".into());
@@ -203,17 +244,16 @@ pub fn mast_factor(seed: u64, year: i32, p: &RecruitParams) -> f64 {
     }
 }
 
-/// Spatial seed shares on the seed grid.
+/// Seed density on the seed grid, by cell and species.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SeedShares {
+pub struct SeedField {
     /// Cells per side.
     pub n: usize,
     /// Cell size, m (`block side / n`).
     pub cell_m: f64,
-    /// Per cell (row-major, `iy * n + ix`), per species share. The mean over
-    /// cells of the sum over species is 1, so `seed_input · shares` is the
-    /// block-mean density.
-    pub shares: Vec<[f64; N_SPECIES]>,
+    /// Per cell (row-major, `iy * n + ix`), per species, seedlings per m² of
+    /// ground per year before the mast factor.
+    pub density: Vec<[f64; N_SPECIES]>,
 }
 
 /// Index of a species in [`Species::ALL`].
@@ -229,25 +269,33 @@ fn min_image(d: f64, side: f64) -> f64 {
     d - side * (d / side).round()
 }
 
-/// Seed shares from the seed trees in the block, via the torus kernel.
-///
-/// Returns `None` when there are no seed sources. In that case there is no
-/// seed rain and no arrivals. Seed trees are weighted by DBH².
-pub fn seed_shares(stand: &Stand, p: &RecruitParams) -> Option<SeedShares> {
+/// Grid cells per side and cell size, m.
+fn grid(stand: &Stand, p: &RecruitParams) -> (usize, f64) {
     let side = stand.site.block_side_m;
     let n = ((side / p.grid_cell_target_m).round() as usize).max(1);
-    let cell = side / n as f64;
-    let sources: Vec<(f64, f64, f64, usize)> = stand
+    (n, side / n as f64)
+}
+
+/// Seed sources: (x, y, DBH², species index) for every tree at or above the DBH threshold.
+fn seed_sources(stand: &Stand, p: &RecruitParams) -> Vec<(f64, f64, f64, usize)> {
+    stand
         .trees
         .iter()
         .filter(|t| t.dbh_cm >= p.seed_source_min_dbh_cm && t.dbh_cm > 0.0)
         .map(|t| (t.x_m, t.y_m, t.dbh_cm * t.dbh_cm, species_index(t.species)))
-        .collect();
+        .collect()
+}
+
+/// Option A shares: the torus kernel from DBH²-weighted seed sources, normalised
+/// so the mean over cells of the sum over species is 1. `None` with no sources.
+fn torus_shares(stand: &Stand, p: &RecruitParams, n: usize, cell: f64) -> Option<Vec<[f64; N_SPECIES]>> {
+    let side = stand.site.block_side_m;
+    let sources = seed_sources(stand, p);
     if sources.is_empty() {
         return None;
     }
     let lam = p.dispersal_scale_m;
-    let norm = 1.0 / (2.0 * std::f64::consts::PI * lam * lam);
+    let norm = 1.0 / (2.0 * PI * lam * lam);
     let mut field = vec![[0.0f64; N_SPECIES]; n * n];
     for iy in 0..n {
         for ix in 0..n {
@@ -255,9 +303,7 @@ pub fn seed_shares(stand: &Stand, p: &RecruitParams) -> Option<SeedShares> {
             let cy = (iy as f64 + 0.5) * cell;
             let cell_field = &mut field[iy * n + ix];
             for &(x, y, w, s) in &sources {
-                let (dx, dy) = match p.boundary {
-                    BoundaryRule::Torus => (min_image(cx - x, side), min_image(cy - y, side)),
-                };
+                let (dx, dy) = (min_image(cx - x, side), min_image(cy - y, side));
                 let d = (dx * dx + dy * dy).sqrt();
                 cell_field[s] += w * norm * (-d / lam).exp();
             }
@@ -273,33 +319,135 @@ pub fn seed_shares(stand: &Stand, p: &RecruitParams) -> Option<SeedShares> {
             *v /= mean;
         }
     }
-    Some(SeedShares { n, cell_m: cell, shares: field })
+    Some(field)
+}
+
+/// Option B local term: seeds per m² of ground per year from in-plot seed
+/// trees. Each tree produces `local_fecundity_per_m2_ba × basal area` seedlings
+/// per year, spread by the dispersal kernel (min-image on the block torus).
+fn local_density(stand: &Stand, p: &RecruitParams, n: usize, cell: f64) -> Vec<[f64; N_SPECIES]> {
+    let side = stand.site.block_side_m;
+    let lam = p.dispersal_scale_m;
+    let norm = 1.0 / (2.0 * PI * lam * lam);
+    // Seedlings per year from each source tree, from its basal area.
+    let sources: Vec<(f64, f64, f64, usize)> = stand
+        .trees
+        .iter()
+        .filter(|t| t.dbh_cm >= p.seed_source_min_dbh_cm && t.dbh_cm > 0.0)
+        .map(|t| {
+            let ba_m2 = PI * (t.dbh_cm / 200.0) * (t.dbh_cm / 200.0);
+            (t.x_m, t.y_m, p.local_fecundity_per_m2_ba * ba_m2, species_index(t.species))
+        })
+        .collect();
+    let mut field = vec![[0.0f64; N_SPECIES]; n * n];
+    if p.local_fecundity_per_m2_ba == 0.0 {
+        return field;
+    }
+    for iy in 0..n {
+        for ix in 0..n {
+            let cx = (ix as f64 + 0.5) * cell;
+            let cy = (iy as f64 + 0.5) * cell;
+            let cell_field = &mut field[iy * n + ix];
+            for &(x, y, produce, s) in &sources {
+                let (dx, dy) = (min_image(cx - x, side), min_image(cy - y, side));
+                let d = (dx * dx + dy * dy).sqrt();
+                cell_field[s] += produce * norm * (-d / lam).exp();
+            }
+        }
+    }
+    field
+}
+
+/// Seed density by cell and species, seedlings per m² of ground per year, before the mast factor.
+///
+/// Option A ([`BoundaryRule::Torus`]): `seed_input_per_m2_yr` × the normalised torus
+/// shares, or `None` with no seed sources.
+///
+/// Option B ([`BoundaryRule::UniformPlusLocal`]): the uniform outside rain
+/// `seed_input_per_m2_yr × outside_species_mix`, plus the local kernel. Always `Some`.
+pub fn seed_field(stand: &Stand, p: &RecruitParams) -> Option<SeedField> {
+    let (n, cell) = grid(stand, p);
+    let input = stand.seed_input_per_m2_yr;
+    let density: Vec<[f64; N_SPECIES]> = match p.boundary {
+        BoundaryRule::Torus => torus_shares(stand, p, n, cell)?
+            .iter()
+            .map(|f| f.map(|v| v * input))
+            .collect(),
+        BoundaryRule::UniformPlusLocal => {
+            let outside = p.outside_species_mix.map(|m| m * input);
+            let mut d = local_density(stand, p, n, cell);
+            for f in d.iter_mut() {
+                for s in 0..N_SPECIES {
+                    f[s] += outside[s];
+                }
+            }
+            d
+        }
+    };
+    Some(SeedField { n, cell_m: cell, density })
+}
+
+/// A seedling, local to this module. Id and height are per seedling. The
+/// cohort still stores positions and one mean height, so the id is derived
+/// from the seedling's species and position, which do not change while it lives.
+/// Individual heights do not persist across years until [`Cohort`] carries
+/// per-seedling ids and heights (WAVE2 Q21).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Seedling {
+    /// Stable identity. Keys the survival draw.
+    id: u64,
+    /// Position, m, block coordinates.
+    pos_m: [f64; 2],
+    /// Height, m.
+    height_m: f64,
+}
+
+/// Stable seedling id from species index and position (bit patterns, so exact).
+fn seedling_id(species: usize, pos: [f64; 2]) -> u64 {
+    let h = splitmix64(species as u64 ^ 0x5EED_0000_0000_0001);
+    let h = splitmix64(h ^ pos[0].to_bits());
+    splitmix64(h ^ pos[1].to_bits())
+}
+
+/// Draw entity for a seedling's survival. The top bit is set, so the entity
+/// cannot collide with arrival entities (`c · N_SPECIES + s`, below 2⁶³).
+fn survival_entity(id: u64) -> u64 {
+    (id >> 1) | (1u64 << 63)
+}
+
+/// The seedlings in a cohort, with ids derived from their positions.
+fn cohort_seedlings(c: &Cohort) -> Vec<Seedling> {
+    let species = species_index(c.species);
+    c.positions_m
+        .iter()
+        .map(|&pos| Seedling { id: seedling_id(species, pos), pos_m: pos, height_m: c.mean_height_m })
+        .collect()
 }
 
 /// Seed arrivals for one year, grouped by species index.
 ///
 /// Germination is everywhere, so each arriving seed is a seedling at its
 /// position. Per (cell, species), the expected count is
-/// `seed_input · mast · cell_area · share`. The integer part is taken whole,
-/// and the fraction is a Bernoulli draw.
+/// `mast · cell_area · density`. The integer part is taken whole, and the
+/// fraction is a Bernoulli draw.
 pub fn arrivals(stand: &Stand, p: &RecruitParams, seed: u64) -> Vec<Vec<[f64; 2]>> {
     let mut out: Vec<Vec<[f64; 2]>> = vec![Vec::new(); N_SPECIES];
-    let Some(shares) = seed_shares(stand, p) else {
+    let Some(field) = seed_field(stand, p) else {
         return out;
     };
     let year = stand.year;
     let mast = mast_factor(seed, year, p);
-    let cell = shares.cell_m;
-    let rate = stand.seed_input_per_m2_yr * mast * cell * cell;
+    let cell = field.cell_m;
+    let rate = mast * cell * cell;
     if !(rate > 0.0) {
         return out;
     }
     let side = stand.site.block_side_m;
-    let n = shares.n;
+    let n = field.n;
     for c in 0..n * n {
         let (ix, iy) = (c % n, c / n);
         for s in 0..N_SPECIES {
-            let mu = rate * shares.shares[c][s];
+            let mu = rate * field.density[c][s];
             if !(mu > 0.0) {
                 continue;
             }
@@ -330,57 +478,71 @@ fn rel_light(light: &LightResult, pass: Pass, x: f64, y: f64) -> f64 {
 
 /// Survival and growth for every cohort. Returns the number of seedlings that died.
 ///
-/// Survival is keyed by cohort id and seedling index, so it does not depend
-/// on iteration order. Cohorts with no survivors are removed. Each cohort
+/// Each seedling's draw is keyed by its id, so the fate of one seedling does
+/// not depend on which neighbours survived. Survivors grow on their own
+/// summer relative light. Cohorts with no survivors are removed. Each cohort
 /// records its mean floor light for the year, capped at [`HISTORY_YEARS`].
 /// This is O(seedlings) with one floor sample per seedling per pass.
 pub fn survive_and_grow(stand: &mut Stand, light: &LightResult, p: &RecruitParams, seed: u64) -> u64 {
     let year = stand.year;
     let mut died = 0u64;
     for cohort in stand.cohorts.iter_mut() {
-        let key = (cohort.id as u64 + 1) << 32;
-        let before = cohort.positions_m.len();
-        let mut kept = Vec::with_capacity(before);
-        let (mut sum_sp, mut sum_su, mut rel_su_sum) = (0.0f64, 0.0f64, 0.0f64);
-        for (k, &pos) in cohort.positions_m.iter().enumerate() {
-            let (x, y) = (pos[0], pos[1]);
+        let seedlings = cohort_seedlings(cohort);
+        let before = seedlings.len();
+        let mut kept: Vec<Seedling> = Vec::with_capacity(before);
+        let (mut sum_sp, mut sum_su) = (0.0f64, 0.0f64);
+        for sd in seedlings {
+            let (x, y) = (sd.pos_m[0], sd.pos_m[1]);
             let rs = rel_light(light, Pass::Spring, x, y);
             let ru = rel_light(light, Pass::Summer, x, y);
             let prob = p.spring_survival.at(rs) * p.summer_survival.at(ru);
-            if u01(seed, Stream::SeedArrival, year, key | k as u64, 0) < prob {
-                kept.push(pos);
+            if u01(seed, Stream::SeedArrival, year, survival_entity(sd.id), 0) < prob {
+                let growth = p.height_growth_max_m_per_yr * ru / (ru + p.height_growth_half_rel_light);
+                kept.push(Seedling { height_m: sd.height_m + growth, ..sd });
                 sum_sp += light.floor.sample(x, y, Pass::Spring);
                 sum_su += light.floor.sample(x, y, Pass::Summer);
-                rel_su_sum += ru;
             }
         }
         died += (before - kept.len()) as u64;
         let n = kept.len();
-        cohort.positions_m = kept;
         cohort.count = n as u32;
         if n == 0 {
+            cohort.positions_m.clear();
             continue;
         }
         let nf = n as f64;
+        cohort.mean_height_m = kept.iter().map(|s| s.height_m).sum::<f64>() / nf;
+        cohort.positions_m = kept.iter().map(|s| s.pos_m).collect();
         cohort.light_history.push([sum_sp / nf, sum_su / nf]);
         if cohort.light_history.len() > HISTORY_YEARS {
             let drop = cohort.light_history.len() - HISTORY_YEARS;
             cohort.light_history.drain(0..drop);
         }
-        let r = rel_su_sum / nf;
-        cohort.mean_height_m +=
-            p.height_growth_max_m_per_yr * r / (r + p.height_growth_half_rel_light);
     }
     stand.cohorts.retain(|c| c.count > 0);
     died
 }
 
+/// Light per unit leaf area reaching a crown at one position, for one pass, FSE per m² of leaf.
+///
+/// The crown intercepts `floor × A_proj × (1 − e^(−k·LAI))`, with LAI = leaf
+/// area ÷ A_proj (Beer–Lambert over the projected footprint). Dividing by leaf
+/// area gives `floor × (1 − e^(−k·LAI)) / LAI`. The factor is clamped to 1, so
+/// the result never exceeds the floor light at the position. Total absorbed
+/// light is therefore at most `floor × A_proj`, not `floor × leaf area`.
+pub fn handover_light_per_leaf_area(floor: f64, k: f64, lai: f64) -> f64 {
+    if !(floor > 0.0 && lai > 0.0 && k >= 0.0) {
+        return 0.0;
+    }
+    let shape = -(-k * lai).exp_m1() / lai;
+    floor * shape.min(1.0)
+}
+
 /// Build a tree from a seedling at the handover height.
 ///
-/// The tree stands on the seedling's position. Its per-cell lagged light is
-/// the floor sample at that position times the cell's leaf area. Light per
-/// unit leaf area is therefore the same field value the seedling received, so
-/// light is continuous across the handover (PLAN_V4 §6.1, Level 1).
+/// The tree stands on the seedling's position. Its lagged light is the light
+/// its crown intercepts at that position (see
+/// [`handover_light_per_leaf_area`]), split across cells by leaf area.
 fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year: i32, light: &LightResult, p: &RecruitParams) -> Tree {
     let (x, y) = (pos[0], pos[1]);
     let mut cells = CrownCells::for_species(species);
@@ -390,7 +552,12 @@ fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year:
         cells.leaf_area_m2[c] = la_cell;
         cells.k_per_m[c] = p.extinction_per_m;
     }
-    let lagged = |pass: Pass| vec![light.floor.sample(x, y, pass) * la_cell; n];
+    let crown_radius = p.crown_radius_per_height * height;
+    let proj = PI * crown_radius * crown_radius;
+    let la_total = la_cell * n as f64;
+    let lai = if proj > 0.0 { la_total / proj } else { 0.0 };
+    let k = p.extinction_per_m;
+    let lagged = |pass: Pass| vec![handover_light_per_leaf_area(light.floor.sample(x, y, pass), k, lai) * la_cell; n];
     let stem = p.stem_g_per_height_m * height;
     Tree {
         id,
@@ -401,7 +568,7 @@ fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year:
         height_m: height,
         crown_base_m: p.crown_base_per_height * height,
         dbh_cm: height * 100.0 / p.hd_ratio,
-        crown_radius_m: p.crown_radius_per_height * height,
+        crown_radius_m: crown_radius,
         cells,
         stem_dry_g: stem,
         sapwood_dry_g: stem,
@@ -418,9 +585,8 @@ fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year:
 
 /// Convert every cohort at or above the handover height into trees. Returns the number of trees created.
 ///
-/// Cohort heights are shared (the cohort mean), so a converted cohort turns
-/// into trees at its surviving positions. Per-seedling heights are not stored
-/// in [`Cohort`] (see the questions in the report).
+/// Handover is still decided per cohort, on the cohort mean height, because
+/// [`Cohort`] does not yet store per-seedling heights (WAVE2 Q21).
 pub fn handover(stand: &mut Stand, light: &LightResult, p: &RecruitParams) -> u64 {
     let year = stand.year;
     let mut next_id = stand.trees.iter().map(|t| t.id).max().map_or(0, |m| m + 1);
@@ -554,6 +720,15 @@ mod tests {
         }
     }
 
+    fn total_arrivals(arr: &[Vec<[f64; 2]>]) -> usize {
+        arr.iter().map(|v| v.len()).sum()
+    }
+
+    /// Option A parameters: the torus kernel carries the whole seed input.
+    fn torus_params() -> RecruitParams {
+        RecruitParams { boundary: BoundaryRule::Torus, ..RecruitParams::default() }
+    }
+
     #[test]
     fn survival_curve_is_bounded_and_monotone() {
         let c = SurvivalCurve { s_max: 0.8, half_rel_light: 0.1 };
@@ -592,34 +767,109 @@ mod tests {
     #[test]
     fn no_seed_means_no_recruits() {
         let p = RecruitParams::default();
-        // Seed trees present, but input is zero.
+        // Seed trees present, but outside rain and local fecundity are both zero.
         let mut stand = Stand::empty(Site::default_ne(), 2000);
         stand.trees.push(seed_tree(1, 32.0, 32.0, 40.0, Species::SugarMaple));
         stand.seed_input_per_m2_yr = 0.0;
         let light = open_light(&stand);
-        let r = step(&mut stand, &light, &p, 7).unwrap();
+        let no_local = RecruitParams { local_fecundity_per_m2_ba: 0.0, ..p };
+        let r = step(&mut stand, &light, &no_local, 7).unwrap();
         assert_eq!(r.seeds_arrived, 0);
         assert!(stand.cohorts.is_empty());
 
-        // Input positive, but no seed source in the block (torus, empty pasture).
+        // Option A, input positive, but no seed source in the block: empty pasture gets nothing.
         let mut pasture = Stand::empty(Site::default_ne(), 2000);
         pasture.seed_input_per_m2_yr = 2.0;
         let light = open_light(&pasture);
-        let r = step(&mut pasture, &light, &p, 7).unwrap();
+        let r = step(&mut pasture, &light, &torus_params(), 7).unwrap();
         assert_eq!(r.seeds_arrived, 0);
         assert!(pasture.cohorts.is_empty());
 
-        // Trees below the seed-source DBH threshold do not seed.
+        // Option A, trees below the seed-source DBH threshold do not seed.
         let mut small = Stand::empty(Site::default_ne(), 2000);
         small.trees.push(seed_tree(1, 10.0, 10.0, p.seed_source_min_dbh_cm - 1.0, Species::RedMaple));
         small.seed_input_per_m2_yr = 2.0;
         let light = open_light(&small);
-        assert_eq!(step(&mut small, &light, &p, 7).unwrap().seeds_arrived, 0);
+        assert_eq!(step(&mut small, &light, &torus_params(), 7).unwrap().seeds_arrived, 0);
+    }
+
+    #[test]
+    fn pasture_start_receives_outside_seed_rain() {
+        // Option B (the default): an empty block still receives the outside rain.
+        let mut p = RecruitParams::default();
+        assert_eq!(p.boundary, BoundaryRule::UniformPlusLocal);
+        p.mast_probability = 0.0; // mast factor exactly 1
+        let mut pasture = Stand::empty(Site::default_ne(), 2000);
+        pasture.seed_input_per_m2_yr = 0.5;
+        let arr = arrivals(&pasture, &p, 11);
+        let total = total_arrivals(&arr) as f64;
+        let expected = 0.5 * 64.0 * 64.0;
+        assert!((total - expected).abs() / expected < 0.05, "total {total} expected {expected}");
+        // Equal species mix by default.
+        for (s, a) in arr.iter().enumerate() {
+            let share = a.len() as f64 / total;
+            assert!((share - p.outside_species_mix[s]).abs() < 0.02, "species {s} share {share}");
+        }
+        // Outside rain is uniform, so the seed field is flat over the block.
+        let field = seed_field(&pasture, &p).unwrap();
+        for f in &field.density {
+            assert!((f[0] - 0.5 * p.outside_species_mix[0]).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn outside_rain_follows_the_species_mix() {
+        let mut p = RecruitParams::default();
+        p.mast_probability = 0.0;
+        p.outside_species_mix = [0.0; N_SPECIES];
+        p.outside_species_mix[species_index(Species::EasternHemlock)] = 1.0;
+        let mut pasture = Stand::empty(Site::default_ne(), 2000);
+        pasture.seed_input_per_m2_yr = 0.3;
+        let arr = arrivals(&pasture, &p, 4);
+        let hemlock = arr[species_index(Species::EasternHemlock)].len();
+        assert_eq!(hemlock, total_arrivals(&arr));
+        assert!(hemlock > 0);
+    }
+
+    #[test]
+    fn local_term_is_zero_for_trees_below_threshold() {
+        // Option B: a small tree adds no local seed, so the field equals the outside rain exactly.
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.trees.push(seed_tree(1, 10.0, 10.0, p.seed_source_min_dbh_cm - 1.0, Species::RedMaple));
+        stand.seed_input_per_m2_yr = 0.4;
+        let field = seed_field(&stand, &p).unwrap();
+        for f in &field.density {
+            for s in 0..N_SPECIES {
+                assert_eq!(f[s], 0.4 * p.outside_species_mix[s]);
+            }
+        }
+    }
+
+    #[test]
+    fn local_kernel_peaks_at_the_seed_tree_and_decays() {
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.trees.push(seed_tree(1, 32.0, 32.0, 30.0, Species::SugarMaple));
+        stand.seed_input_per_m2_yr = 0.0; // local term only
+        let field = seed_field(&stand, &p).unwrap();
+        let s = species_index(Species::SugarMaple);
+        let n = field.n;
+        let near = field.density[32 * n + 32][s];
+        let mid = field.density[32 * n + 52][s]; // 20 m away
+        let far = field.density[32 * n + 62][s]; // 30 m away
+        assert!(near > mid && mid > far && far > 0.0, "near {near} mid {mid} far {far}");
+        // The kernel integrates to at most 1, so the block total is at most F × basal area.
+        let ba = PI * (30.0f64 / 200.0).powi(2);
+        let produced = p.local_fecundity_per_m2_ba * ba;
+        let c2 = field.cell_m * field.cell_m;
+        let captured: f64 = field.density.iter().map(|f| f[s] * c2).sum::<f64>() / produced;
+        assert!(captured > 0.45 && captured <= 1.0 + 1e-9, "captured fraction {captured}");
     }
 
     #[test]
     fn arrivals_match_the_input_rate_and_fall_off_with_distance() {
-        let mut p = RecruitParams::default();
+        let mut p = torus_params();
         p.mast_probability = 0.0; // mast factor is exactly 1
         let mut stand = Stand::empty(Site::default_ne(), 2000);
         stand.trees.push(seed_tree(1, 32.0, 32.0, 30.0, Species::SugarMaple));
@@ -627,14 +877,14 @@ mod tests {
 
         // Mean density over the block equals the input rate (expected total = 0.5 × 4096).
         let arr = arrivals(&stand, &p, 11);
-        let total: usize = arr.iter().map(|v| v.len()).sum();
+        let total = total_arrivals(&arr);
         let expected = 0.5 * 64.0 * 64.0;
         assert!(((total as f64) - expected).abs() / expected < 0.05, "total {total}");
 
         // Seedlings cluster near the seed tree (the single seed tree at (32, 32)).
-        let shares = seed_shares(&stand, &p).unwrap();
-        let near = shares.shares[32 * shares.n + 32][species_index(Species::SugarMaple)];
-        let far = shares.shares[2 * shares.n + 2][species_index(Species::SugarMaple)];
+        let field = seed_field(&stand, &p).unwrap();
+        let near = field.density[32 * field.n + 32][species_index(Species::SugarMaple)];
+        let far = field.density[2 * field.n + 2][species_index(Species::SugarMaple)];
         assert!(near > 5.0 * far, "near {near} far {far}");
 
         // Every arrival is inside the block.
@@ -648,13 +898,14 @@ mod tests {
     #[test]
     fn torus_kernel_wraps_across_the_block_edge() {
         // A seed tree at the corner (0.5, 0.5) reaches the opposite corner through the torus.
-        let p = RecruitParams::default();
+        let p = torus_params();
         let mut stand = Stand::empty(Site::default_ne(), 2000);
         stand.trees.push(seed_tree(1, 0.5, 0.5, 30.0, Species::RedOak));
-        let shares = seed_shares(&stand, &p).unwrap();
+        stand.seed_input_per_m2_yr = 1.0;
+        let field = seed_field(&stand, &p).unwrap();
         let s = species_index(Species::RedOak);
-        let wrapped = shares.shares[63 * shares.n + 63][s]; // (63.5, 63.5): 1.4 m away through the corner
-        let across = shares.shares[32 * shares.n + 32][s]; // about 44 m away
+        let wrapped = field.density[63 * field.n + 63][s]; // (63.5, 63.5): 1.4 m away through the corner
+        let across = field.density[32 * field.n + 32][s]; // about 44 m away
         // Unwrapped, the corner would be about 88 m away (kernel ratio about 0.01); wrapped it is about 1.4 m.
         assert!(wrapped > across * 5.0, "wrapped {wrapped} across {across}");
     }
@@ -688,8 +939,60 @@ mod tests {
     }
 
     #[test]
-    fn handover_keeps_light_continuous() {
-        // Level 1: a seedling at the 1.37 m threshold gets the same light as the tree it becomes.
+    fn survival_is_keyed_by_seedling_identity_not_cohort_position() {
+        // Removing neighbours must not change any surviving seedling's fate.
+        let p = RecruitParams::default();
+        let base = Stand::empty(Site::default_ne(), 2000);
+        let mut light = open_light(&base);
+        paint(&mut light, |x, y, _| 0.5 + 0.5 * ((x * 0.4).sin() * (y * 0.3).cos()));
+        let pts: Vec<[f64; 2]> = (0..400)
+            .map(|k| [(k % 20) as f64 * 3.1 + 0.7, (k / 20) as f64 * 3.1 + 0.7])
+            .collect();
+
+        let mut full = base.clone();
+        full.cohorts.push(cohort(1, Species::SugarMaple, pts.clone(), 0.1));
+        survive_and_grow(&mut full, &light, &p, 77);
+        let survivors_full: Vec<[f64; 2]> = full.cohorts.first().map_or(Vec::new(), |c| c.positions_m.clone());
+
+        // Same seedlings, first half removed: the second half's fates must match.
+        let mut thinned = base.clone();
+        thinned.cohorts.push(cohort(1, Species::SugarMaple, pts[200..].to_vec(), 0.1));
+        survive_and_grow(&mut thinned, &light, &p, 77);
+        let survivors_thin: Vec<[f64; 2]> = thinned.cohorts.first().map_or(Vec::new(), |c| c.positions_m.clone());
+
+        let expected: Vec<[f64; 2]> = pts[200..].iter().copied().filter(|q| survivors_full.contains(q)).collect();
+        assert_eq!(survivors_thin, expected);
+        assert!(!expected.is_empty());
+    }
+
+    #[test]
+    fn seedling_ids_are_stable_and_distinct_by_position() {
+        let a = seedling_id(0, [1.5, 2.5]);
+        assert_eq!(a, seedling_id(0, [1.5, 2.5]));
+        assert_ne!(a, seedling_id(1, [1.5, 2.5]));
+        assert_ne!(a, seedling_id(0, [1.5, 2.6]));
+        assert_eq!(survival_entity(a) >> 63, 1);
+    }
+
+    #[test]
+    fn light_per_leaf_area_is_bounded_by_floor_and_crown_footprint() {
+        // Low LAI: close to the floor times the extinction coefficient.
+        let v = handover_light_per_leaf_area(1.0, 0.5, 0.01);
+        assert!((v - 0.5).abs() < 0.01, "low-LAI value {v}");
+        // High LAI: per-leaf light falls as 1/LAI, and total absorbed stays within the footprint.
+        let lai = 50.0;
+        let per_leaf = handover_light_per_leaf_area(2.0, 0.5, lai);
+        assert!(per_leaf <= 2.0 && per_leaf > 0.0);
+        assert!(per_leaf * lai <= 2.0 + 1e-12, "absorbed {} exceeds footprint light", per_leaf * lai);
+        // Steep extinction cannot push per-leaf light above the floor.
+        assert!(handover_light_per_leaf_area(1.0, 5.0, 0.01) <= 1.0 + 1e-12);
+        // No floor light or no leaves gives zero.
+        assert_eq!(handover_light_per_leaf_area(0.0, 0.5, 2.0), 0.0);
+        assert_eq!(handover_light_per_leaf_area(1.0, 0.5, 0.0), 0.0);
+    }
+
+    #[test]
+    fn handover_light_follows_the_crown_interception() {
         let p = RecruitParams::default();
         let mut stand = Stand::empty(Site::default_ne(), 2000);
         let pts = vec![[10.3, 20.7], [41.9, 3.2], [63.5, 63.5]];
@@ -713,19 +1016,40 @@ mod tests {
         for (tree, pos) in stand.trees.iter().zip(&pts) {
             assert_eq!((tree.x_m, tree.y_m), (pos[0], pos[1]));
             assert!((tree.height_m - p.handover_height_m).abs() < 1e-12);
-            // Light per unit leaf area equals the seedling's floor light at its position, per pass.
+            let la = tree.cells.leaf_area_total_m2();
+            let proj = PI * tree.crown_radius_m * tree.crown_radius_m;
+            let lai = la / proj;
             for pass in Pass::ALL {
-                let seedling_light = light.floor.sample(pos[0], pos[1], pass);
+                let floor = light.floor.sample(pos[0], pos[1], pass);
+                let expected = handover_light_per_leaf_area(floor, p.extinction_per_m, lai);
                 let lagged = tree.lagged_light.get(pass);
+                let absorbed: f64 = lagged.iter().sum();
                 for c in 0..tree.cells.n_cells() {
                     let per_leaf = lagged[c] / tree.cells.leaf_area_m2[c];
-                    assert!(
-                        (per_leaf - seedling_light).abs() < 1e-12,
-                        "pass {pass:?} cell {c}: tree {per_leaf} seedling {seedling_light}"
-                    );
+                    assert!((per_leaf - expected).abs() < 1e-12, "pass {pass:?} cell {c}: {per_leaf} vs {expected}");
+                    assert!(per_leaf <= floor + 1e-12);
                 }
+                assert!(absorbed <= floor * proj + 1e-12, "absorbed {absorbed} exceeds footprint light");
             }
         }
+    }
+
+    #[test]
+    fn high_lai_crown_cannot_absorb_more_than_its_footprint() {
+        // Old units gave floor × leaf area. With LAI far above 1 that overstates the light.
+        let mut p = RecruitParams::default();
+        p.leaf_area_per_height_m = 40.0; // leaf area 54.8 m² on a 0.53 m² footprint
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        stand.cohorts.push(cohort(1, Species::SugarMaple, vec![[20.0, 20.0]], p.handover_height_m));
+        let mut light = open_light(&stand);
+        paint(&mut light, |_, _, _| 1.0);
+        handover(&mut stand, &light, &p);
+        let tree = &stand.trees[0];
+        let absorbed: f64 = tree.lagged_light.summer.iter().sum();
+        let proj = PI * tree.crown_radius_m * tree.crown_radius_m;
+        let la = tree.cells.leaf_area_total_m2();
+        assert!(absorbed <= proj + 1e-12, "absorbed {absorbed} footprint {proj}");
+        assert!(absorbed < 0.1 * la, "absorbed {absorbed} would be about {la} under floor × leaf area");
     }
 
     #[test]
@@ -775,6 +1099,12 @@ mod tests {
         let mut p = RecruitParams::default();
         p.mast_probability = 0.5;
         p.mast_multiplier = 3.0; // 0.5 · 3 > 1 would make non-mast years negative
+        assert!(p.validate().is_err());
+        let mut p = RecruitParams::default();
+        p.local_fecundity_per_m2_ba = -1.0;
+        assert!(p.validate().is_err());
+        let mut p = RecruitParams::default();
+        p.outside_species_mix[0] = 0.5; // mix now sums to 1.375
         assert!(p.validate().is_err());
     }
 

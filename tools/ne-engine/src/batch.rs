@@ -181,14 +181,14 @@ pub fn run_batch(specs: &[StandSpec], years: u32, threads: usize, log_trees: boo
 /// Stand-level CSV: one row per stand per recorded year.
 pub fn to_csv(results: &[StandResult]) -> String {
     let mut out = String::from(
-        "stand_id,origin_x_ft,origin_y_ft,ba_target,site_index,year,tpa,ba,saw_ba,qmd,mean_ht\n",
+        "stand_id,origin_x_ft,origin_y_ft,ba_target,site_index,year,tpa,ba,saw_ba,qmd,mean_ht,tpa5,mean_ht5,ba5,qmd5\n",
     );
     for r in results {
         for s in &r.rows {
             out.push_str(&format!(
-                "{},{:.1},{:.1},{},{},{},{:.3},{:.4},{:.4},{:.4},{:.3}\n",
+                "{},{:.1},{:.1},{},{},{},{:.3},{:.4},{:.4},{:.4},{:.3},{:.3},{:.3},{:.4},{:.4}\n",
                 r.spec.id, r.spec.origin.0, r.spec.origin.1, r.spec.ba_target, r.spec.site_index,
-                s.year, s.tpa, s.ba, s.saw_ba, s.qmd, s.mean_ht
+                s.year, s.tpa, s.ba, s.saw_ba, s.qmd, s.mean_ht, s.tpa5, s.mean_ht5, s.ba5, s.qmd5
             ));
         }
     }

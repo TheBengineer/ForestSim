@@ -8,7 +8,6 @@
   :root { --ink:#1f2a1d; --muted:#5b6257; --line:#d7dccf; --card:#ffffff; --bg:#f3f5ef; --warn:#fff4d6; --warnline:#e0b84a; }
   * { box-sizing: border-box; }
   body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); background:var(--bg); }
-  body.simmode .dataOnly { display:none !important; }
   .pageNav { margin:-2px 0 8px; font-size:13px; }
   header { padding:14px 20px 10px; background:#fff; border-bottom:1px solid var(--line); }
   h1 { margin:0 0 6px; font-size:20px; }
@@ -54,6 +53,10 @@
   figcaption { font-size:13px; font-weight:600; margin-bottom:4px; }
   figcaption span { font-weight:400; color:var(--muted); }
   canvas.chart { width:100%; height:230px; display:block; }
+  canvas.tall { width:100%; height:300px; display:block; }
+  canvas.small { width:100%; height:150px; display:block; }
+  .spgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }
+  .spcap { font-size:13px; font-weight:600; margin:0 0 2px; }
   figure.wide { grid-column:1 / -1; }
   canvas.stock { width:100%; height:430px; display:block; }
 </style>
@@ -62,29 +65,8 @@
 
 <header>
   <h1>Forestry Sim stand viewer</h1>
-  <nav class="pageNav"><a href="__OTHER_HREF__">__OTHER_LABEL__</a></nav>
-  <div class="drop dataOnly" id="drop">
-    <span class="hint full"><b>Drop stands.csv and trees.csv (or a packed trees.fst.gz) here</b>, or</span>
-    <button class="full" id="pick" type="button">Pick files…</button>
-    <input id="files" type="file" accept=".csv,.fst,.gz,text/csv" multiple hidden>
-    <button class="full" id="sample" type="button">Reload built-in 200-year run</button>
-    <span class="hint full" id="dataSrc"></span>
-    <span class="hint full">Either file alone fills its views. Output format: docs/scenes/ne-stand-batch-output.md.</span>
-    <span class="loaded compact" id="loaded"></span>
-    <button class="compact" id="replace" type="button">Replace files…</button>
-  </div>
-  <div id="status" class="dataOnly">Nothing loaded yet.</div>
-  <button id="showPh" class="dataOnly" type="button">Show placeholder notes</button>
-</header>
+  </header>
 
-<section class="placeholders dataOnly" aria-label="Placeholders in this output" hidden>
-  <div class="phHead"><b>Placeholders in this output, not calibrated results</b> <button id="hidePh" type="button">Close</button></div>
-  <ul>
-    <li><b>Light is a placeholder.</b> <code>rel_light</code> comes from a shade model with unsourced curves and k values. Colour-by rel_light shows that model, not measured light.</li>
-    <li><b>Mortality is off by default.</b> <span id="mortNote">Load stands.csv to check whether trees per acre fall in this run.</span></li>
-    <li><b>Site index is a placeholder.</b> The engine uses a placeholder grid (50–70 ft at base age 50). <span id="siNote">Load stands.csv to see the range in this run.</span></li>
-  </ul>
-</section>
 
 <main>
   <section class="card" aria-label="Simulation">
@@ -119,7 +101,6 @@
       <span id="yearLabel" class="muted">no tree data loaded</span>
     </div>
     <div class="toolbar">
-      <label class="dataOnly"><input id="snap" type="checkbox"> logged years only (no interpolation)</label>
       <label>Speed <select id="speed">
         <option value="2">2 yr/s</option>
         <option value="5" selected>5 yr/s</option>
@@ -154,12 +135,12 @@
       <div id="sceneMsg"></div>
       <div id="hoverTip" class="hoverTip" hidden></div>
     </div>
-    <div class="toolbar dataOnly" aria-label="Species colours">
+    <div class="toolbar" aria-label="Species colours">
       <span class="muted">Summer foliage colours (colour by summer foliage). In select mode, click a name to select its species; a swatch then recolours every selected species together.</span>
       <span id="pickerList" style="display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center"></span>
       <button id="resetColours" type="button">Reset colours</button>
     </div>
-    <div class="toolbar dataOnly" aria-label="Tree selection">
+    <div class="toolbar" aria-label="Tree selection">
       <button id="copyColours" type="button">Copy colour code</button>
       <span id="copyStatus" class="muted"></span>
       <button id="selectMode" type="button" aria-pressed="false">Select trees: off</button>
@@ -167,7 +148,7 @@
       <span id="selCount" class="muted">0 selected</span>
       <button id="clearSel" type="button" disabled>Clear selection</button>
     </div>
-    <div class="toolbar dataOnly" aria-label="Nudge selected trees in RGB">
+    <div class="toolbar" aria-label="Nudge selected trees in RGB">
       <div class="hexNudge" id="hexNudge">
         <div id="hexCentre" class="hexCentre" title="current colour of the selected trees"></div>
         <button class="nudge" type="button" data-ch="h" data-dir="1" disabled style="left:130px;top:32px">Hue +</button>
@@ -185,14 +166,13 @@
       <button id="clearNudge" type="button" disabled>Clear nudges</button>
     </div>
     <div class="legend" id="legend"></div>
-    <p class="note dataOnly"><b>Between logged years the viewer interpolates</b> crown position, height and crown width linearly. The logged years are cycle ends (0, 10, 20 …), so the in-between frames are a display choice, not simulated yearly states. Deciduous species are drawn as oblate spheroids and evergreens as cones; which is which comes from species.csv. Tick “logged years only” to see just the logged states. Where the CSV leaves crown ratio or crown width empty (red spruce has no crown width), a fixed fallback shape is drawn: radius 0.15 × height, crown base at 60% of height. With mortality on, a tree that is missing at the next logged year is drawn at its last logged state until that year, then removed; there is no fade.</p>
   </section>
 
   <section class="card" aria-label="Stand time series">
     <h2>Stand time series and stocking <span class="muted" style="font-weight:400">· from stands.csv</span></h2>
     <div class="toolbar">
       <label>Stand <select id="stand" disabled></select></label>
-      <span id="standInfo" class="muted">Load stands.csv.</span>
+      <span id="standInfo" class="muted">Press Play to grow the stand.</span>
       <button id="saveCharts" type="button">Save charts as PNG</button>
     </div>
     <div class="grid">
@@ -205,6 +185,24 @@
         <p class="note">A-line 125 → 90 ft²/ac over 0–1000 TPA; B-line 65 → 55 over 0–600 TPA; C-line 50 → 35 over 0–400 TPA. The notes read these by eye (about ±5–10 ft²/ac and ±50 TPA). Dashed parts are linear extrapolation past each line's range. Dots are logged years; the ring is the interpolated position at the year set in the 3D scene.</p>
       </figure>
     </div>
+  </section>
+
+  <section class="card" aria-label="Tree size by year">
+    <h2>Tree size by year <span class="muted" style="font-weight:400">· live trees in the selected stand (snags left out)</span></h2>
+    <div class="toolbar">
+      <label>Style <select id="sizeStyle">
+        <option value="bright" selected>Brightness</option>
+        <option value="curve">Curves</option>
+      </select></label>
+    </div>
+    <div class="grid">
+      <figure><figcaption id="capDBHW">Diameter by year, trees per acre per 1-inch class</figcaption><canvas id="cDBHW" class="chart tall"></canvas></figure>
+      <figure><figcaption id="capHTW">Height by year, trees per acre per 5-ft class</figcaption><canvas id="cHTW" class="chart tall"></canvas></figure>
+      <figure class="wide"><figcaption id="capSP">Diameter by species and year, trees per acre per 1-inch class</figcaption>
+        <div id="spGrid" class="spgrid"></div>
+      </figure>
+    </div>
+    <p class="note">Each row is one year. The earliest year is at the bottom and the latest at the top. In Brightness view each cell is shaded by its tree count; in Curves view each year is a line, so the stand's size distribution moves up and right as it grows. The row nearest the year set in the 3D scene is outlined. Up to 30 years are drawn, evenly spaced, with the last always included.</p>
   </section>
 </main>
 
@@ -288,31 +286,16 @@ var STOCK_LINES = [
 // ---- DOM -------------------------------------------------------------------
 function $(id) { return document.getElementById(id); }
 var el = {
-  status: $('status'), drop: $('drop'), files: $('files'), pick: $('pick'), sample: $('sample'), dataSrc: $('dataSrc'),
-  replace: $('replace'), loaded: $('loaded'), hidePh: $('hidePh'), showPh: $('showPh'),
-  ph: document.querySelector('.placeholders'),
   hoverTip: document.getElementById('hoverTip'),
-  mortNote: $('mortNote'), siNote: $('siNote'),
-  play: $('play'), year: $('year'), yearLabel: $('yearLabel'), snap: $('snap'), speed: $('speed'),
+  play: $('play'), year: $('year'), yearLabel: $('yearLabel'), speed: $('speed'),
   colorBy: $('colorBy'), look: $('look'), overview: $('overview'), paletteView: $('paletteView'), savePng: $('savePng'), scene: $('scene'), sceneMsg: $('sceneMsg'), legend: $('legend'),
   stand: $('stand'), standInfo: $('standInfo'),
   capBA: $('capBA'), capTPA: $('capTPA'), capQMD: $('capQMD'), capSAW: $('capSAW'),
-  cBA: $('cBA'), cTPA: $('cTPA'), cQMD: $('cQMD'), cSAW: $('cSAW'), cStock: $('cStock')
+  cBA: $('cBA'), cTPA: $('cTPA'), cQMD: $('cQMD'), cSAW: $('cSAW'), cStock: $('cStock'),
+  capDBHW: $('capDBHW'), capHTW: $('capHTW'), capSP: $('capSP'), spGrid: $('spGrid'),
+  cDBHW: $('cDBHW'), cHTW: $('cHTW'), sizeStyle: $('sizeStyle')
 };
-
-function setStatus(msg, isErr) {
-  el.status.textContent = msg;
-  el.status.className = isErr ? 'err' : '';
-}
-
-// collapse the file picker to a one-line summary once something is loaded
-function updateDropState() {
-  var parts = [];
-  if (S.stands) parts.push('stands.csv (' + S.stands.size + ' stands)');
-  if (S.trees) parts.push('trees.csv (' + S.trees.n.toLocaleString() + ' rows)');
-  el.loaded.textContent = parts.length ? 'Loaded: ' + parts.join(' · ') : '';
-  el.drop.classList.toggle('compact', parts.length > 0);
-}
+el.sizeStyle.addEventListener('change', function () { SIZE.style = el.sizeStyle.value; S.dirty = true; });
 
 // ---- state -----------------------------------------------------------------
 var S = {
@@ -556,7 +539,7 @@ function rng(seed) {
 function applyLookVisibility() {
   // every crown and bole mesh is shown except in the sprite look (which draws one disc per tree)
   var sp = !!S.sprite;
-  [S.mesh, S.sphere, S.stick, S.wp, S.wpTrunk].forEach(function (m) { if (m) m.visible = !sp; });
+  [S.mesh, S.sphere, S.stick, S.wp, S.trunk].forEach(function (m) { if (m) m.visible = !sp; });
   if (S.points) S.points.visible = sp;
 }
 function applyVisibility() {
@@ -584,73 +567,7 @@ function applyCamera() {
   if (S.real && scene.fog) { scene.fog.near = c.dist * 0.9; scene.fog.far = c.dist * 2.2; }
 }
 
-// Render testing: ?tiles=4 copies the loaded stands into 4 offset blocks (4 stands x 4 = 16 stands).
-// Copy k gets stand ids id + k * TILE_ID_STEP and sits one block away from copy 0 in a 2 x 2 grid.
-var TILE_COPIES = Math.max(1, parseInt(new URLSearchParams(location.search).get('tiles') || '1', 10) || 1);
-var TILE_ID_STEP = 1000;
-var TILE_ORIGIN = {};  // tiled stand id -> [x, y] origin
-
-function batchOrigin(id) { return [(id % 10) * SIDE, Math.floor(id / 10) * SIDE]; }
-
-// offsets [dx, dy] for each copy, from the block that the base stand ids cover
-function tileOffsets(baseIds) {
-  var xs = baseIds.map(function (id) { return batchOrigin(id)[0]; });
-  var ys = baseIds.map(function (id) { return batchOrigin(id)[1]; });
-  var bw = Math.max.apply(null, xs) + SIDE - Math.min.apply(null, xs);
-  var bh = Math.max.apply(null, ys) + SIDE - Math.min.apply(null, ys);
-  // copies stack upward, so the block of stands grows into a square (4 stands wide x 4 copies tall = 4 x 4)
-  var out = [];
-  for (var k = 0; k < TILE_COPIES; k++) out.push([0, k * bh]);
-  return out;
-}
-
-// trees: replicate every row once per copy, with x/y moved and stand ids made unique
-function tileTrees(T) {
-  if (TILE_COPIES <= 1) return T;
-  var baseIds = Array.from(new Set(T.sid));
-  var off = tileOffsets(baseIds), n = T.n, N = n * TILE_COPIES;
-  var out = {
-    sid: new Int32Array(N), yr: new Float32Array(N), tid: new Int32Array(N), sp: new Uint16Array(N),
-    x: new Float32Array(N), y: new Float32Array(N), dbh: new Float32Array(N), ht: new Float32Array(N),
-    cr: new Float32Array(N), cw: new Float32Array(N), rl: new Float32Array(N),
-    snag: new Uint8Array(N), born: new Float32Array(N)
-  };
-  for (var k = 0; k < TILE_COPIES; k++) {
-    var dx = off[k][0], dy = off[k][1], o = k * n;
-    for (var i = 0; i < n; i++) {
-      var j = o + i;
-      out.sid[j] = T.sid[i] + k * TILE_ID_STEP; out.yr[j] = T.yr[i]; out.tid[j] = T.tid[i]; out.sp[j] = T.sp[i];
-      out.x[j] = T.x[i] + dx; out.y[j] = T.y[i] + dy; out.dbh[j] = T.dbh[i]; out.ht[j] = T.ht[i];
-      out.cr[j] = T.cr[i]; out.cw[j] = T.cw[i]; out.rl[j] = T.rl[i]; out.snag[j] = T.snag[i]; out.born[j] = T.born[i];
-    }
-    baseIds.forEach(function (id) {
-      var b = batchOrigin(id);
-      TILE_ORIGIN[id + k * TILE_ID_STEP] = [b[0] + dx, b[1] + dy];
-    });
-  }
-  var T2 = Object.assign({}, T, out);
-  T2.n = N;
-  return T2;
-}
-
-// stands: the same copies, as a Map keyed by the tiled ids
-function tileStands(map) {
-  if (TILE_COPIES <= 1) return map;
-  var baseIds = Array.from(map.keys());
-  var off = tileOffsets(baseIds), out = new Map();
-  for (var k = 0; k < TILE_COPIES; k++) {
-    var dx = off[k][0], dy = off[k][1];
-    map.forEach(function (rows, id) {
-      var nid = id + k * TILE_ID_STEP;
-      out.set(nid, rows.map(function (r) { return Object.assign({}, r, { id: nid, ox: r.ox + dx, oy: r.oy + dy }); }));
-      TILE_ORIGIN[nid] = [rows[0].ox + dx, rows[0].oy + dy];
-    });
-  }
-  return out;
-}
-
 function standOrigin(id) {
-  if (TILE_ORIGIN[id]) return TILE_ORIGIN[id];
   var rows = S.stands && S.stands.get(id);
   if (rows) return [rows[0].ox, rows[0].oy];
   // batch layout: stand id at ((id % 10) x side, (id / 10) x side); used when stands.csv is not loaded
@@ -727,91 +644,7 @@ function overview() {
   S.dirty = true;
 }
 
-// ---- CSV parsing -----------------------------------------------------------
-function splitLines(text) {
-  return text.split(/\r?\n/).filter(function (l) { return l.trim() !== ''; });
-}
-function colIndex(line) {
-  var names = line.split(',').map(function (s) { return s.trim(); });
-  var col = {};
-  names.forEach(function (n, j) { col[n] = j; });
-  return col;
-}
-function requireCols(col, names, file) {
-  var missing = names.filter(function (n) { return col[n] === undefined; });
-  if (missing.length) throw new Error(file + ' is missing column(s): ' + missing.join(', '));
-}
 function cell(f, j) { return j === undefined ? '' : (f[j] === undefined ? '' : f[j]); }
-function num(v) {
-  if (v === undefined || v === null) return NaN;
-  var s = String(v).trim();
-  if (s === '') return NaN;
-  var x = +s;
-  return isFinite(x) ? x : NaN;
-}
-
-function parseStands(text) {
-  var lines = splitLines(text);
-  var col = colIndex(lines[0]);
-  requireCols(col, ['stand_id', 'origin_x_ft', 'origin_y_ft', 'ba_target', 'site_index', 'year', 'tpa', 'ba', 'saw_ba', 'qmd', 'mean_ht'], 'stands.csv');
-  var byId = new Map();
-  for (var r = 1; r < lines.length; r++) {
-    var f = lines[r].split(',');
-    var row = {
-      id: num(cell(f, col.stand_id)), ox: num(cell(f, col.origin_x_ft)), oy: num(cell(f, col.origin_y_ft)),
-      bt: num(cell(f, col.ba_target)), si: num(cell(f, col.site_index)), yr: num(cell(f, col.year)),
-      tpa: num(cell(f, col.tpa)), ba: num(cell(f, col.ba)), saw: num(cell(f, col.saw_ba)),
-      qmd: num(cell(f, col.qmd)), ht: num(cell(f, col.mean_ht))
-    };
-    if (!byId.has(row.id)) byId.set(row.id, []);
-    byId.get(row.id).push(row);
-  }
-  byId.forEach(function (rows) { rows.sort(function (a, b) { return a.yr - b.yr; }); });
-  return byId;
-}
-
-function parseTrees(text) {
-  var lines = splitLines(text);
-  var col = colIndex(lines[0]);
-  requireCols(col, ['stand_id', 'year', 'tree_id', 'species', 'x_ft', 'y_ft', 'dbh_in', 'height_ft'], 'trees.csv');
-  var n = lines.length - 1;
-  var T = {
-    n: n, sid: new Int32Array(n), yr: new Float32Array(n), tid: new Int32Array(n), sp: new Uint16Array(n),
-    x: new Float32Array(n), y: new Float32Array(n), dbh: new Float32Array(n), ht: new Float32Array(n),
-    cr: new Float32Array(n), cw: new Float32Array(n), rl: new Float32Array(n),
-    snag: new Uint8Array(n), born: new Float32Array(n),
-    spCodes: [], spColor: [], hasRL: false, hasCR: false, hasCW: false
-  };
-  var spIdx = new Map();
-  var rlCount = 0, crCount = 0, cwCount = 0;
-  for (var r = 1; r <= n; r++) {
-    var f = lines[r].split(',');
-    var i = r - 1;
-    T.sid[i] = num(cell(f, col.stand_id));
-    T.yr[i] = num(cell(f, col.year));
-    T.tid[i] = num(cell(f, col.tree_id));
-    var code = String(cell(f, col.species)).trim();
-    var k = spIdx.get(code);
-    if (k === undefined) { k = T.spCodes.length; T.spCodes.push(code); spIdx.set(code, k); }
-    T.sp[i] = k;
-    T.x[i] = num(cell(f, col.x_ft));
-    T.y[i] = num(cell(f, col.y_ft));
-    T.dbh[i] = num(cell(f, col.dbh_in));
-    T.ht[i] = num(cell(f, col.height_ft));
-    T.cr[i] = num(cell(f, col.crown_ratio_pct));
-    T.cw[i] = num(cell(f, col.crown_width_ft));
-    T.rl[i] = num(cell(f, col.rel_light));
-    // optional columns: a standing dead tree (no crown), and the year a tree first stood
-    T.snag[i] = String(cell(f, col.status)).trim() === 'snag' ? 1 : 0;
-    var bornV = num(cell(f, col.born));
-    T.born[i] = isNaN(bornV) ? 0 : bornV;
-    if (!isNaN(T.cr[i])) crCount++;
-    if (!isNaN(T.cw[i])) cwCount++;
-    if (!isNaN(T.rl[i])) rlCount++;
-  }
-  T.hasRL = rlCount > 0; T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
-  return finishTrees(T);
-}
 
 // per-species tables for a parsed trees structure (shared by the CSV and FST parsers)
 function finishTrees(T) {
@@ -826,220 +659,8 @@ function finishTrees(T) {
   return T;
 }
 
-// Index the trees: one slot per (stand, tree_id); rowOf[yearIndex * slots + slot] = row or -1.
-function indexTrees(T) {
-  var sidList = Array.from(new Set(T.sid)).sort(function (a, b) { return a - b; });
-  var sidIndex = new Map(sidList.map(function (s, k) { return [s, k]; }));
-  var maxTid = new Int32Array(sidList.length).fill(-1);
-  var i, k;
-  for (i = 0; i < T.n; i++) {
-    k = sidIndex.get(T.sid[i]);
-    if (T.tid[i] > maxTid[k]) maxTid[k] = T.tid[i];
-  }
-  var base = new Int32Array(sidList.length + 1);
-  for (k = 0; k < sidList.length; k++) base[k + 1] = base[k] + maxTid[k] + 1;
-  var slots = base[sidList.length];
-  var years = Array.from(new Set(T.yr)).sort(function (a, b) { return a - b; });
-  var yearIdx = new Map(years.map(function (y, j) { return [y, j]; }));
-  var rowOf = new Int32Array(years.length * slots).fill(-1);
-  for (i = 0; i < T.n; i++) {
-    var s = base[sidIndex.get(T.sid[i])] + T.tid[i];
-    rowOf[yearIdx.get(T.yr[i]) * slots + s] = i;
-  }
-  return { sidList: sidList, sidIndex: sidIndex, base: base, slots: slots, years: years, rowOf: rowOf };
-}
-
 // ---- loading ---------------------------------------------------------------
 function yieldToPaint() { return new Promise(function (r) { setTimeout(r, 0); }); }
-
-async function loadText(name, text) {
-  var nl = text.indexOf('\n');
-  var head = text.slice(0, nl > 0 ? nl : Math.min(text.length, 2000));
-  if (/\btree_id\b/.test(head)) {
-    setStatus('Parsing ' + name + ' (trees) …');
-    await yieldToPaint();
-    await placeTrees(name, parseTrees(text));
-  } else if (/\bba_target\b/.test(head)) {
-    setStatus('Parsing ' + name + ' (stands) …');
-    await yieldToPaint();
-    S.stands = tileStands(parseStands(text));
-    var years = [];
-    S.stands.forEach(function (rows) { rows.forEach(function (r) { years.push(r.yr); }); });
-    S.standYears = Array.from(new Set(years)).sort(function (a, b) { return a - b; });
-    fillStandSelect();
-    buildGround();
-    if (!S.framed && S.bounds) { overview(); S.framed = true; }
-    setStatus(describe(name));
-  } else {
-    throw new Error(name + ' is neither stands.csv (has ba_target) nor trees.csv (has tree_id)');
-  }
-  finishLoad();
-}
-
-// after trees or stands are in: the timeline, notes and drop panel follow the data
-function finishLoad() {
-  updateTimeline();
-  updateNotes();
-  updateDropState();
-  S.dirty = true;
-}
-
-// put parsed trees (typed arrays, from parseTrees or parseTreesFst) into the scene
-async function placeTrees(name, T) {
-  S.trees = tileTrees(T);
-  S.idx = indexTrees(S.trees);
-  buildTreeMesh();
-  buildGround();
-  if (!S.framed && S.bounds) { overview(); S.framed = true; }
-  buildLegend();
-  setStatus(describe(name));
-}
-
-function describe(name) {
-  var parts = [];
-  if (S.stands) parts.push('stands.csv: ' + S.stands.size + ' stands, years ' + S.standYears.join(', '));
-  if (S.trees) parts.push('trees.csv: ' + S.trees.n.toLocaleString() + ' tree rows, ' + S.idx.sidList.length + ' stands, years ' + S.idx.years.join(', ') + (S.trees.hasRL ? ', rel_light present' : ', rel_light empty'));
-  return 'Loaded ' + name + '.  ' + parts.join('  |  ');
-}
-
-async function handleFiles(fileList) {
-  var files = Array.from(fileList || []);
-  for (var j = 0; j < files.length; j++) {
-    try {
-      if (/\.(fst|gz)$/i.test(files[j].name)) await loadFstFile(files[j].name, files[j]);
-      else await loadText(files[j].name, await files[j].text());
-    } catch (err) {
-      setStatus(String(err && err.message ? err.message : err), true);
-    }
-  }
-}
-
-// Built-in data: data/ is packed by tools/viewer/pack_data.py from the 200-year
-// run in sample/. stands.csv.gz is gzip of CSV; trees.fst.gz is gzip of the FST2
-// binary (format described at the top of pack_data.py). Both are decoded in the
-// browser into the CSV text that loadText already parses.
-async function gunzipFetch(url) {
-  var r = await fetch(url);
-  if (!r.ok) throw new Error(url + ' not found (HTTP ' + r.status + ')');
-  if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress gzip');
-  return new Response(r.body.pipeThrough(new DecompressionStream('gzip')));
-}
-
-// Packed trees (FST2, see tools/viewer/pack_data.py): parsed straight into the same typed arrays
-// parseTrees() fills. No CSV text is built, so a 250-year run does not hit the string size limit.
-function gunzipBuffer(buf) {
-  if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot decompress gzip');
-  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-}
-// A file from the packer: a run (run.fsr.gz, see pack_single.py) or a trees-only FST2 file.
-async function loadFstFile(name, file) {
-  setStatus('Reading ' + name + ' …');
-  await yieldToPaint();
-  var buf = await file.arrayBuffer();
-  var head = new Uint8Array(buf, 0, 2);
-  if (head[0] === 0x1f && head[1] === 0x8b) buf = await gunzipBuffer(buf);
-  setStatus('Decoding ' + name + ' …');
-  await yieldToPaint();
-  if (new TextDecoder().decode(new Uint8Array(buf, 0, 6)) === 'FSRUN1') await loadRun(name, buf);
-  else { await placeTrees(name, parseTreesFst(buf)); finishLoad(); }
-}
-// one run file: stands, species, trees and manifest (container format in pack_single.py)
-function parseRun(buf) {
-  var d = new Uint8Array(buf), i = 6;
-  function uv() { var n = 0, m = 1, b; do { b = d[i++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
-  var out = {}, count = uv(), k;
-  for (k = 0; k < count; k++) {
-    var L = uv(); var name = new TextDecoder().decode(d.subarray(i, i + L)); i += L;
-    var n = uv(); out[name] = d.subarray(i, i + n); i += n;
-  }
-  return out;
-}
-async function loadRun(name, buf) {
-  var parts = parseRun(buf);
-  loadSpeciesCsv(new TextDecoder().decode(parts['species.csv']));
-  await loadText('stands.csv', new TextDecoder().decode(parts['stands.csv']));
-  await placeTrees(name, parseTreesFst(parts['trees.fst']));
-  finishLoad();
-  return JSON.parse(new TextDecoder().decode(parts['manifest.json']));
-}
-function parseTreesFst(buf) {
-  var d = buf instanceof Uint8Array ? buf : new Uint8Array(buf), i = 0;
-  function uv() { var n = 0, m = 1, b; do { b = d[i++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
-  if (d.length < 4 || String.fromCharCode(d[0], d[1], d[2], d[3]) !== 'FST2') throw new Error('trees file is not FST2 (packed trees.fst.gz)');
-  i = 4;
-  var nseg = uv(), ny = uv(), years = [], sps = [], k, j, streams = [];
-  for (k = 0; k < ny; k++) years.push(uv());
-  var nsp = uv();
-  for (k = 0; k < nsp; k++) { var L = uv(); sps.push(String.fromCharCode.apply(null, d.subarray(i, i + L))); i += L; }
-  for (k = 0; k < 14; k++) { var n = uv(); streams.push({ b: d.subarray(i, i + n), p: 0 }); i += n; }
-  function u8(s) { return s.b[s.p++]; }
-  function suv(s) { var n = 0, m = 1, b; do { b = s.b[s.p++]; n += (b & 127) * m; m *= 128; } while (b & 128); return n; }
-  function ssv(s) { var n = suv(s); return n % 2 ? -(n + 1) / 2 : n / 2; }
-  var st = streams[0], tids = streams[1], xd = streams[2], yd = streams[3], sp = streams[4],
-      start = streams[5], ln = streams[6], dbhd = streams[7], htd = streams[8], crd = streams[9],
-      cwd = streams[10], cwmiss = streams[11], snagS = streams[12], bornS = streams[13];
-  // the row count is the sum of the per-segment lengths
-  var n = 0;
-  for (k = 0; k < nseg; k++) n += ln.b[k];
-  var T = {
-    n: n, sid: new Int32Array(n), yr: new Float32Array(n), tid: new Int32Array(n), sp: new Uint16Array(n),
-    x: new Float32Array(n), y: new Float32Array(n), dbh: new Float32Array(n), ht: new Float32Array(n),
-    cr: new Float32Array(n), cw: new Float32Array(n), rl: new Float32Array(n).fill(NaN),
-    snag: new Uint8Array(n), born: new Float32Array(n),
-    spCodes: sps.slice(), spColor: [], hasRL: false, hasCR: false, hasCW: false
-  };
-  var row = 0, px = 0, py = 0, crCount = 0, cwCount = 0;
-  for (k = 0; k < nseg; k++) {
-    var stand = u8(st), tid = suv(tids);
-    px += ssv(xd); py += ssv(yd);
-    var spi = u8(sp), s0 = u8(start), n2 = u8(ln);
-    var isSnag = u8(snagS), born = suv(bornS);
-    var pd = 0, ph = 0, pc = 0, pw = 0;
-    var x = px / 100, y = py / 100;
-    for (j = 0; j < n2; j++) {
-      pd += ssv(dbhd); ph += ssv(htd); pc += ssv(crd);
-      T.sid[row] = stand; T.yr[row] = years[s0 + j]; T.tid[row] = tid; T.sp[row] = spi;
-      T.x[row] = x; T.y[row] = y; T.dbh[row] = pd / 1000; T.ht[row] = ph / 100;
-      // a snag has no crown: its crown fields are empty
-      T.cr[row] = isSnag ? NaN : pc / 100;
-      if (!u8(cwmiss)) { pw += ssv(cwd); T.cw[row] = pw / 100; } else T.cw[row] = NaN;
-      T.snag[row] = isSnag; T.born[row] = born;
-      if (!isNaN(T.cr[row])) crCount++;
-      if (!isNaN(T.cw[row])) cwCount++;
-      row++;
-    }
-  }
-  T.hasCR = crCount > 0; T.hasCW = cwCount > 0;
-  return finishTrees(T);
-}
-
-async function loadSample() {
-  try {
-    var built = window.FS_BUILTIN;
-    var buf = await (await gunzipFetch(built ? built.run : 'data/run.fsr.gz')).arrayBuffer();
-    var manifest = await loadRun('run.fsr.gz', buf);
-    setDataSource(manifest);
-  } catch (err) {
-    setStatus('Built-in data failed to load (' + (err && err.message ? err.message : err) + '). Dropping or picking files works in any case.', true);
-  }
-}
-
-// Show which commit the built-in data came from, with a link to it on GitHub.
-function setDataSource(manifest) {
-  var sha = manifest.source_commit;
-  var repo = manifest.repo || 'TheBengineer/ForestSim';
-  el.dataSrc.textContent = 'Built-in data: packed run (see tools/viewer/pack_data.py), from commit ' + sha.slice(0, 7) + ' · ';
-  var a = document.createElement('a');
-  a.href = 'https://github.com/' + repo + '/commit/' + sha;
-  a.target = '_blank';
-  a.rel = 'noopener';
-  a.textContent = 'view commit';
-  el.dataSrc.appendChild(a);
-}
-
-// window.FS_BUILTIN is set by tools/viewer/build_single.py: the data is inlined as
-// data: URLs, so the page needs no other files. Without it (running the template
-// directly), the data is read from data/.
 
 // ---- simulation: the engine (WebAssembly) runs in a worker and reports each simulated year ----
 // Each year is one packed frame (20 bytes per tree, see ne_sim_frame in wasm.rs). The frames are
@@ -1313,13 +934,13 @@ on('simReset', simReset);
 // ---- tree mesh and scene update -------------------------------------------
 function buildTreeMesh() {
   if (!renderer) return;
-  [S.mesh, S.sphere, S.stick, S.wp, S.wpTrunk].forEach(function (m) {
+  [S.mesh, S.sphere, S.stick, S.wp, S.trunk].forEach(function (m) {
     if (!m) return;
     scene.remove(m);
     m.geometry.dispose();
   });
   if (S.points) { scene.remove(S.points); S.points.geometry.dispose(); S.points = null; }
-  S.mesh = null; S.sphere = null; S.stick = null; S.wp = null; S.wpTrunk = null;
+  S.mesh = null; S.sphere = null; S.stick = null; S.wp = null; S.trunk = null;
   if (!S.idx || S.idx.slots === 0) return;
   // per-tree state, indexed by slot: selected flags and RGB nudges (linear colour)
   S.sel = new Uint8Array(S.idx.slots); S.selCount = 0; S.nudge = new Float32Array(3 * S.idx.slots); S.slotSp = new Uint8Array(S.idx.slots);
@@ -1339,16 +960,16 @@ function buildTreeMesh() {
   // white pine: a cylinder, wider at the top (its branches spread near the top of the crown)
   if (!WP_MAT) WP_MAT = makeWhitePineMat();
   var wp = new THREE.InstancedMesh(makeWhitePineGeometry(), S.real ? WP_MAT : mat, S.idx.slots);
-  // white pine trunk: a thin bare bole under the crown (a second mesh, bark colour)
-  // white pine bole: dark grey-brown bark (the snag sticks keep the paler stick colour)
+  // trunk: one bark-coloured cylinder per live tree, from the ground to the crown base, at the simulated DBH
+  // (the snag sticks keep the paler stick colour)
   if (!S.wpBarkMat) S.wpBarkMat = new THREE.MeshStandardMaterial({ color: 0x5e5346, roughness: 1, metalness: 0 });
-  var wpTrunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1), S.real ? S.wpBarkMat : S.stickMat, S.idx.slots);
-  [cone, sph, stick, wp, wpTrunk].forEach(function (m) {
+  var trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6, 1), S.real ? S.wpBarkMat : S.stickMat, S.idx.slots);
+  [cone, sph, stick, wp, trunk].forEach(function (m) {
     m.count = 0; m.frustumCulled = false; m.visible = true;
     m.castShadow = !!S.real; m.receiveShadow = !!S.real;
     scene.add(m);
   });
-  S.mesh = cone; S.sphere = sph; S.stick = stick; S.wp = wp; S.wpTrunk = wpTrunk;
+  S.mesh = cone; S.sphere = sph; S.stick = stick; S.wp = wp; S.trunk = trunk;
   // sky view per crown (1 = open sky, lower = taller neighbours block the sky); the realistic
   // shaders dim only the sky and ambient light by it (the sun's shadows handle direct light)
   [cone, sph].forEach(function (m) {
@@ -1459,9 +1080,9 @@ function computeSkyView(n, meshes) {
   S.occMean = n ? sum / n : 1;
 }
 function renderTrees(t, snap) {
-  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick, wp = S.wp, wpT = S.wpTrunk, pts = S.points;
-  if (!mesh || !sph || !stick || !wp || !wpT || !T || !I) return 0;
-  var nCone = 0, nSph = 0, nStk = 0, nWp = 0, nPt = 0;
+  var T = S.trees, I = S.idx, mesh = S.mesh, sph = S.sphere, stick = S.stick, wp = S.wp, trunkM = S.trunk, pts = S.points;
+  if (!mesh || !sph || !stick || !wp || !trunkM || !T || !I) return 0;
+  var nCone = 0, nSph = 0, nStk = 0, nWp = 0, nPt = 0, nTr = 0;
   var O = S.occ, nOcc = 0, doOcc = !!(S.real && O);
   var clumpOf = T.spCodes.map(function (c) { return clumpFt(c); });
   var clA = mesh.geometry.attributes.aClump ? mesh.geometry.attributes.aClump.array : null, clB = sph.geometry.attributes.aClump ? sph.geometry.attributes.aClump.array : null;
@@ -1541,17 +1162,20 @@ function renderTrees(t, snap) {
       stick.setMatrixAt(nStk++, _m);
       continue;
     }
+    // trunk from the ground to the crown base. Radius in feet from DBH in inches: diameter in feet = dbh_in / 12,
+    // so radius = dbh_in / 24 (the same as the snag sticks). No floor: a small tree is as thin as its DBH.
+    if (!isNaN(dbh) && base > 0) {
+      var tr = Math.max(0.01, dbh / 24);
+      _p.set(x, base / 2, y); _q.identity(); _s.set(tr, base, tr);
+      _m.compose(_p, _q, _s);
+      trunkM.setMatrixAt(nTr++, _m);
+    }
     if (sp === WPI) {
-      // crown: from the crown ratio in the data (h), wide and blunt; trunk: the bare bole below it
-      // trunk radius in feet from DBH in inches: diameter in feet = dbh_in / 12, so radius = dbh_in / 24 (as the snag sticks)
-      var tr = isNaN(dbh) ? 0.12 : Math.max(0.12, dbh / 24);
+      // crown: from the crown ratio in the data (h), wide and blunt; the bole is the trunk mesh below it
       _p.set(x, base + h / 2, y); _q.identity(); _s.set(radius, h, radius);
       _m.compose(_p, _q, _s);
       wp.setMatrixAt(nWp, _m);
       wp.setColorAt(nWp, pickColour(s, sp, rl));
-      _p.set(x, base / 2, y); _s.set(tr, base, tr);
-      _m.compose(_p, _q, _s);
-      wpT.setMatrixAt(nWp, _m);
       rec(2, nWp, x, y, ht, radius);
       wpSp[nWp] = sp; wpSl[nWp] = s; nWp++;
       continue;
@@ -1599,7 +1223,7 @@ function renderTrees(t, snap) {
   pts.geometry.attributes.aSize.needsUpdate = true;
   pts.geometry.attributes.aCol.needsUpdate = true;
   wp.userData.sp = wpSp;
-  [[mesh, nCone], [sph, nSph], [stick, nStk], [wp, nWp], [wpT, nWp]].forEach(function (pair) {
+  [[mesh, nCone], [sph, nSph], [stick, nStk], [wp, nWp], [trunkM, nTr]].forEach(function (pair) {
     var m = pair[0];
     m.count = pair[1];
     m.instanceMatrix.needsUpdate = true;
@@ -1928,28 +1552,6 @@ el.legend.addEventListener('click', function (e) {
   if (t) toggleSpecies(+t.getAttribute('data-sp'));
 });
 
-function updateNotes() {
-  if (S.stands) {
-    var sis = [];
-    S.stands.forEach(function (rows) { rows.forEach(function (r) { if (!isNaN(r.si)) sis.push(r.si); }); });
-    el.siNote.textContent = sis.length ? 'In this file site index runs from ' + Math.min.apply(null, sis) + ' to ' + Math.max.apply(null, sis) + ' ft (placeholder, not a site survey).' : 'site_index is empty in this file.';
-    var falling = false, constant = true;
-    S.stands.forEach(function (rows) {
-      if (rows.length > 1) {
-        var a = rows[0].tpa, b = rows[rows.length - 1].tpa;
-        if (b < a * 0.98) falling = true;
-        if (Math.abs(b - a) > 0.5) constant = false;
-      }
-    });
-    el.mortNote.textContent = falling
-      ? 'In this file trees per acre fall between logged years, so mortality was on for this run (placeholder model, see docs).'
-      : (constant ? 'In this file trees per acre stay constant across logged years, as expected with mortality off.' : 'In this file trees per acre change, but not all of them fall.');
-  } else {
-    el.siNote.textContent = 'Load stands.csv to see the range in this run.';
-    el.mortNote.textContent = 'Load stands.csv to check whether trees per acre fall in this run.';
-  }
-}
-
 function timeline() {
   // a live run: its simulated years
   if (SIM.frames.length) return SIM.frames.map(function (f) { return f.year; });
@@ -1985,9 +1587,7 @@ function updateYearLabel(t) {
   if (!Y || !Y.length) { el.yearLabel.textContent = 'no years loaded'; return; }
   var br = bracket(Y, t);
   var txt = 'Year ' + t.toFixed(1);
-  if (S.trees && !el.snap.checked && br[0] !== br[1] && br[2] > 0) {
-    txt += '  · interpolated between logged years ' + Y[br[0]] + ' and ' + Y[br[1]];
-  } else if (S.trees && Math.abs(t - Y[br[0]]) < 1e-6) {
+  if (S.trees && Math.abs(t - Y[br[0]]) < 1e-6) {
     txt += '  · logged year';
   } else if (S.trees) {
     txt += '  · nearest logged state ' + Y[br[2] >= 0.5 ? br[1] : br[0]];
@@ -2154,6 +1754,178 @@ function drawStocking(cv, rows, t) {
   }
 }
 
+// ---- tree size by year: waterfall histograms, all trees and then per species ----------
+var SIZE = { cur: null, style: 'bright' };   // style: 'bright' (brightness cells) or 'curve'
+var SIZE_ROWS = 30;                       // at most this many years are drawn, evenly spaced, the last always included
+var SIZE_EARLY = '#c9dcb0', SIZE_LATE = '#1f5c2e';
+function mixHex(a, b, f) {
+  var out = '#';
+  for (var o = 1; o < 6; o += 2) {
+    var va = parseInt(a.substr(o, 2), 16), vb = parseInt(b.substr(o, 2), 16);
+    out += Math.round(va + (vb - va) * f).toString(16).padStart(2, '0');
+  }
+  return out;
+}
+function maxOver(arrs) {
+  var m = 0;
+  arrs.forEach(function (a) { for (var i = 0; i < a.length; i++) if (a[i] > m) m = a[i]; });
+  return m;
+}
+// live trees of the selected stand grouped by year (snags left out), with the histograms for the drawn years.
+// Cached until the stand, the loaded data or the number of simulated frames changes.
+function sizeData() {
+  var sim = SIM.frames.length;
+  var sid = el.stand.value === '' ? (S.trees ? S.trees.sid[0] : 0) : +el.stand.value;
+  var cur = SIZE.cur;
+  if (cur && cur.src === S.trees && cur.sid === sid && cur.nFrames === sim) return cur;
+  var codes = sim ? (SIM.base ? SIM.base.spCodes : []) : (S.trees ? S.trees.spCodes : []);
+  var rows = new Map();
+  function add(yr, T, i) {
+    if (!isFinite(T.dbh[i]) || !isFinite(T.ht[i])) return;
+    var a = rows.get(yr);
+    if (!a) { a = []; rows.set(yr, a); }
+    a.push([T.dbh[i], T.ht[i], T.sp[i]]);
+  }
+  if (sim) {
+    SIM.frames.forEach(function (fr) {
+      var F = simTreesOf(fr);
+      for (var i = 0; i < F.n; i++) if (!F.snag[i]) add(fr.year, F, i);
+    });
+  } else if (S.trees) {
+    var T = S.trees;
+    for (var j = 0; j < T.n; j++) if (T.sid[j] === sid && !T.snag[j]) add(T.yr[j], T, j);
+  }
+  var years = Array.from(rows.keys()).sort(function (a, b) { return a - b; });
+  var D = { src: S.trees, sid: sid, nFrames: sim, years: [], dbh: [], ht: [], sp: [], maxD: 1, maxH: 1, maxS: 1, nbD: 1, nbH: 1, cvs: null };
+  SIZE.cur = D;
+  if (!years.length) return D;
+  var dbhMax = 0, htMax = 0, present = new Set();
+  rows.forEach(function (list) {
+    list.forEach(function (r) { dbhMax = Math.max(dbhMax, r[0]); htMax = Math.max(htMax, r[1]); present.add(r[2]); });
+  });
+  D.nbD = Math.floor(dbhMax) + 1;     // 1-inch classes
+  D.nbH = Math.ceil(htMax / 5) + 1;   // 5-ft classes
+  var sps = Array.from(present).sort(function (a, b) { return a - b; });
+  D.sp = sps.map(function (k) { return { k: k, code: codes[k] || ('sp' + k), counts: [] }; });
+  var step = Math.max(1, Math.ceil(years.length / SIZE_ROWS)), pick = [];
+  for (var y = 0; y < years.length; y += step) pick.push(years[y]);
+  if (pick[pick.length - 1] !== years[years.length - 1]) pick.push(years[years.length - 1]);
+  D.years = pick;
+  pick.forEach(function (yr) {
+    var d = new Float64Array(D.nbD), hh = new Float64Array(D.nbH);
+    var sc = sps.map(function () { return new Float64Array(D.nbD); });
+    rows.get(yr).forEach(function (r) {
+      var bd = Math.max(0, Math.min(D.nbD - 1, Math.floor(r[0])));
+      var bh = Math.max(0, Math.min(D.nbH - 1, Math.floor(r[1] / 5)));
+      d[bd]++; hh[bh]++; sc[sps.indexOf(r[2])][bd]++;
+    });
+    D.dbh.push(d); D.ht.push(hh);
+    sc.forEach(function (a, s) { D.sp[s].counts.push(a); });
+  });
+  D.maxD = maxOver(D.dbh) || 1;
+  D.maxH = maxOver(D.ht) || 1;
+  D.maxS = D.sp.reduce(function (m, s) { return Math.max(m, maxOver(s.counts)); }, 0) || 1;
+  return D;
+}
+// brightness view: one band per year, earliest at the bottom; each size class is a cell whose
+// brightness (alpha) follows its tree count, so no row hides another
+function drawHeat(cv, years, counts, binW, maxC, colorOf, xLabel, xStep, tYear) {
+  var g = prep(cv); if (!g) return;
+  var ctx = g.ctx, w = g.w, h = g.h;
+  var m = { l: 42, r: 10, t: 6, b: 34 };
+  var pw = w - m.l - m.r, ph = h - m.t - m.b;
+  var n = years.length, nb = counts[0].length;
+  var rowH = ph / n, cellW = pw / nb;
+  var hl = 0, best = Infinity;
+  years.forEach(function (yr, i) { if (Math.abs(yr - tYear) < best) { best = Math.abs(yr - tYear); hl = i; } });
+  for (var i = 0; i < n; i++) {
+    var top = m.t + ph - (i + 1) * rowH, c = counts[i];
+    ctx.fillStyle = colorOf(i);
+    for (var b = 0; b < nb; b++) {
+      if (!c[b]) continue;
+      ctx.globalAlpha = Math.min(1, Math.sqrt(c[b] / maxC));
+      ctx.fillRect(m.l + b * cellW, top, cellW + 0.5, rowH + 0.5);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = i === hl ? '#1f2a1d' : '#5b6257'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(years[i]), m.l - 4, top + rowH / 2);
+  }
+  ctx.strokeStyle = '#1f2a1d'; ctx.lineWidth = 1.5;
+  var hTop = m.t + ph - (hl + 1) * rowH;
+  ctx.strokeRect(m.l, hTop, pw, rowH);
+  ctx.strokeStyle = '#8a9185'; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(m.l, m.t + ph); ctx.lineTo(m.l + pw, m.t + ph); ctx.stroke();
+  ctx.fillStyle = '#5b6257'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (var k = 0; k <= nb; k += xStep) ctx.fillText(fmt(k * binW), m.l + k * cellW, m.t + ph + 4);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(xLabel, m.l + pw / 2, h - 1);
+}
+// one waterfall: a curve per year, each row raised above the one below it; the earliest year is at the bottom
+function drawWaterfall(cv, years, counts, binW, maxC, colorOf, xLabel, xStep, tYear) {
+  if (SIZE.style === 'bright') return drawHeat(cv, years, counts, binW, maxC, colorOf, xLabel, xStep, tYear);
+  var g = prep(cv); if (!g) return;
+  var ctx = g.ctx, w = g.w, h = g.h;
+  var m = { l: 42, r: 10, t: 6, b: 34 };
+  var pw = w - m.l - m.r, ph = h - m.t - m.b;
+  var n = years.length, nb = counts[0].length;
+  var amp = n > 1 ? ph * 0.6 : ph, step = n > 1 ? (ph - amp) / (n - 1) : 0;
+  function X(b) { return m.l + b / nb * pw; }
+  var hl = 0, best = Infinity;
+  years.forEach(function (yr, i) { if (Math.abs(yr - tYear) < best) { best = Math.abs(yr - tYear); hl = i; } });
+  for (var i = n - 1; i >= 0; i--) {
+    var base = m.t + ph - i * step, c = counts[i], col = colorOf(i);
+    // a plain curve through the bin centres, no fill, so the rows behind stay visible
+    ctx.strokeStyle = '#e3e6df'; ctx.lineWidth = 1; ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(X(0), base); ctx.lineTo(X(nb), base); ctx.stroke();
+    ctx.beginPath();
+    for (var b = 0; b < nb; b++) {
+      var y = base - c[b] / maxC * amp, xc = X(b + 0.5);
+      if (b) ctx.lineTo(xc, y); else ctx.moveTo(xc, y);
+    }
+    ctx.strokeStyle = col; ctx.lineWidth = i === hl ? 2.4 : 1.3; ctx.stroke();
+    ctx.fillStyle = i === hl ? '#1f2a1d' : '#5b6257'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(years[i]), m.l - 4, base);
+  }
+  ctx.strokeStyle = '#8a9185'; ctx.lineWidth = 1; ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(m.l, m.t + ph); ctx.lineTo(m.l + pw, m.t + ph); ctx.stroke();
+  ctx.fillStyle = '#5b6257'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (var k = 0; k <= nb; k += xStep) ctx.fillText(fmt(k * binW), X(k), m.t + ph + 4);
+  ctx.textBaseline = 'bottom';
+  ctx.fillText(xLabel, m.l + pw / 2, h - 1);
+}
+function drawSizeCharts(t) {
+  var D = sizeData();
+  if (!D.years.length) {
+    [el.cDBHW, el.cHTW].forEach(function (cv) { prep(cv); });
+    el.spGrid.innerHTML = '';
+    el.capDBHW.textContent = 'Diameter by year · no live trees in this stand';
+    el.capHTW.textContent = 'Height by year · no live trees in this stand';
+    el.capSP.textContent = 'Diameter by species and year · no live trees in this stand';
+    return;
+  }
+  var n = D.years.length, y0 = D.years[0], y1 = D.years[n - 1];
+  var span = ' <span>· ' + n + ' years drawn, ' + y0 + '–' + y1 + '</span>';
+  el.capDBHW.innerHTML = 'Diameter by year, trees per acre per 1-inch class' + span;
+  el.capHTW.innerHTML = 'Height by year, trees per acre per 5-ft class' + span;
+  el.capSP.innerHTML = 'Diameter by species and year, trees per acre per 1-inch class' + span + ' <span>· one scale across panels; colours match the species colours in the scene</span>';
+  function ramp(i) { return mixHex(SIZE_EARLY, SIZE_LATE, n > 1 ? i / (n - 1) : 1); }
+  drawWaterfall(el.cDBHW, D.years, D.dbh, 1, D.maxD, ramp, 'diameter at breast height, in', 4, t);
+  drawWaterfall(el.cHTW, D.years, D.ht, 5, D.maxH, ramp, 'total height, ft', 4, t);
+  if (!D.cvs) {
+    el.spGrid.innerHTML = '';
+    D.cvs = D.sp.map(function (s) {
+      var cell = document.createElement('div');
+      var cap = document.createElement('div'); cap.className = 'spcap'; cap.textContent = s.code;
+      var cv = document.createElement('canvas'); cv.className = 'small';
+      cell.appendChild(cap); cell.appendChild(cv); el.spGrid.appendChild(cell);
+      return cv;
+    });
+  }
+  D.sp.forEach(function (s, j) {
+    drawWaterfall(D.cvs[j], D.years, s.counts, 1, D.maxS, function () { return speciesHex(s.k); }, 'diameter, in', 4, t);
+  });
+}
+
 // ---- stand time series -----------------------------------------------------
 function fillStandSelect() {
   var ids = S.stands ? Array.from(S.stands.keys()).sort(function (a, b) { return a - b; }) : [];
@@ -2172,8 +1944,9 @@ function fillStandSelect() {
 function drawCharts(t) {
   var rows = S.stands && S.stands.get(+el.stand.value);
   if (!rows || !rows.length) {
-    el.standInfo.textContent = S.stands ? 'No stand selected.' : 'Load stands.csv for the time series.';
+    el.standInfo.textContent = S.stands ? 'No stand selected.' : 'Press Play to grow the stand.';
     ['cBA', 'cTPA', 'cQMD', 'cSAW', 'cStock'].forEach(function (k) { prep(el[k]); });
+    drawSizeCharts(t);
     return;
   }
   var r0 = rows[0];
@@ -2203,6 +1976,7 @@ function drawCharts(t) {
   drawLine(el.cQMD, lineOpt('qmd', '#9c4221'), t);
   drawLine(el.cSAW, lineOpt('saw', '#6b46c1'), t);
   drawStocking(el.cStock, rows, t);
+  drawSizeCharts(t);
 }
 
 // ---- playback and render loop ----------------------------------------------
@@ -2222,7 +1996,7 @@ function draw() {
       if (k !== SIM.shown) simShowFrame(k);
       t = SIM.frames[k].year;
     }
-    renderTrees(t, SIM.frames.length ? true : el.snap.checked);
+    renderTrees(t, true);
     renderer.render(scene, camera);
   }
   updateYearLabel(S.t);
@@ -2273,7 +2047,6 @@ el.play.addEventListener('click', function () {
   el.play.textContent = S.playing ? 'Pause' : 'Play';
   if (S.playing && Y && S.t >= Y[Y.length - 1]) setT(Y[0]);
 });
-el.snap.addEventListener('change', function () { S.dirty = true; });
 el.colorBy.addEventListener('change', function () { FALL_U.value = el.colorBy.value === 'fall' ? 1 : 0; buildLegend(); S.dirty = true; });
 el.overview.addEventListener('click', overview);
 // saved camera: 40 degrees above the ground, looking due north, close enough that the canopy fills the view
@@ -2624,26 +2397,7 @@ document.getElementById('saveCharts').addEventListener('click', saveChartsPng);
 
 
 el.stand.addEventListener('change', function () { S.selected = +el.stand.value; refreshHighlight(); S.dirty = true; });
-el.pick.addEventListener('click', function () { el.files.click(); });
-el.files.addEventListener('change', function () { handleFiles(el.files.files); el.files.value = ''; });
-el.sample.addEventListener('click', loadSample);
-el.replace.addEventListener('click', function () { el.drop.classList.remove('compact'); });
-el.hidePh.addEventListener('click', function () { el.ph.hidden = true; el.showPh.hidden = false; });
-el.showPh.addEventListener('click', function () { el.ph.hidden = false; el.showPh.hidden = true; });
 window.addEventListener('resize', resizeScene);
-
-window.addEventListener('dragenter', function (e) { e.preventDefault(); document.body.classList.add('dragging'); });
-window.addEventListener('dragover', function (e) {
-  e.preventDefault();
-  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-  document.body.classList.add('dragging');
-});
-window.addEventListener('dragleave', function (e) { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
-window.addEventListener('drop', function (e) {
-  e.preventDefault();
-  document.body.classList.remove('dragging');
-  handleFiles(e.dataTransfer ? e.dataTransfer.files : []);
-});
 
 // orbit, zoom and pick on the scene
 var drag = null;
@@ -2754,23 +2508,17 @@ el.look.addEventListener('change', function () {
   S.dirty = true;
 });
 resizeScene();
-updateNotes();
 updateTimeline();
 buildLegend();
 el.look.dispatchEvent(new Event('change'));
 updateSelUI();
 requestAnimationFrame(frame);
-if (window.FS_MODE === 'sim') {
-  // the simulation page: no data files; species colours on open, realistic look (set above)
-  document.body.classList.add('simmode');
-  el.colorBy.value = 'species';
-  FALL_U.value = 0;
-  buildLegend();
-  S.dirty = true;
-} else {
-  // Standalone: show the built-in run on open. Picking or dropping files replaces it.
-  loadSample();
-}
+// the simulation page: no data files; species colours on open, realistic look (set above)
+document.body.classList.add('simmode');
+el.colorBy.value = 'species';
+FALL_U.value = 0;
+buildLegend();
+S.dirty = true;
 
 })();
 </script>

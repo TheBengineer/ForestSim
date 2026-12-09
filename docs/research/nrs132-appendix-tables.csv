@@ -1,0 +1,904 @@
+source,table,row,column,value,unit,notes
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-1,basal area factor 5,plot radius factor,3.8891,dimensionless,PRF x DBH = max distance (ft) from plot centre to tree centre
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-1,basal area factor 10,plot radius factor,2.75,dimensionless,PRF x DBH = max distance (ft) from plot centre to tree centre
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-1,basal area factor 20,plot radius factor,1.9445,dimensionless,PRF x DBH = max distance (ft) from plot centre to tree centre
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-1,basal area factor 40,plot radius factor,1.375,dimensionless,PRF x DBH = max distance (ft) from plot centre to tree centre
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-1,basal area factor 80,plot radius factor,0.972,dimensionless,PRF x DBH = max distance (ft) from plot centre to tree centre
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 2 in,basal area per tree,0.022,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 2 in,stems per acre at BAF 5,229.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 2 in,stems per acre at BAF 10,458.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 2 in,stems per acre at BAF 20,917.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 2 in,stems per acre at BAF 40,1834.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 2 in,stems per acre at BAF 80,3669.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,basal area per tree,0.049,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 5,101.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 10,203.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 20,407.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 40,814.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 80,1629.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 4 in,basal area per tree,0.087,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 4 in,stems per acre at BAF 5,57.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 4 in,stems per acre at BAF 10,114.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 4 in,stems per acre at BAF 20,229.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 4 in,stems per acre at BAF 40,458.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 4 in,stems per acre at BAF 80,916.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 5 in,basal area per tree,0.136,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 5 in,stems per acre at BAF 5,36.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 5 in,stems per acre at BAF 10,73.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 5 in,stems per acre at BAF 20,146.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 5 in,stems per acre at BAF 40,293.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 5 in,stems per acre at BAF 80,586.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 6 in,basal area per tree,0.196,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 6 in,stems per acre at BAF 5,25.5,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 6 in,stems per acre at BAF 10,50.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 6 in,stems per acre at BAF 20,101.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 6 in,stems per acre at BAF 40,203.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 6 in,stems per acre at BAF 80,407.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 7 in,basal area per tree,0.267,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 7 in,stems per acre at BAF 5,18.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 7 in,stems per acre at BAF 10,37.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 7 in,stems per acre at BAF 20,74.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 7 in,stems per acre at BAF 40,149.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 7 in,stems per acre at BAF 80,299.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 8 in,basal area per tree,0.349,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 8 in,stems per acre at BAF 5,14.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 8 in,stems per acre at BAF 10,28.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 8 in,stems per acre at BAF 20,57.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 8 in,stems per acre at BAF 40,114.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 8 in,stems per acre at BAF 80,229.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 9 in,basal area per tree,0.442,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 9 in,stems per acre at BAF 5,11.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 9 in,stems per acre at BAF 10,22.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 9 in,stems per acre at BAF 20,45.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 9 in,stems per acre at BAF 40,90.5,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 9 in,stems per acre at BAF 80,181.1,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 10 in,basal area per tree,0.545,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 10 in,stems per acre at BAF 5,9.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 10 in,stems per acre at BAF 10,18.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 10 in,stems per acre at BAF 20,36.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 10 in,stems per acre at BAF 40,73.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 10 in,stems per acre at BAF 80,146.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 11 in,basal area per tree,0.660,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 11 in,stems per acre at BAF 5,7.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 11 in,stems per acre at BAF 10,15.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 11 in,stems per acre at BAF 20,30.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 11 in,stems per acre at BAF 40,60.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 11 in,stems per acre at BAF 80,121.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 12 in,basal area per tree,0.785,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 12 in,stems per acre at BAF 5,6.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 12 in,stems per acre at BAF 10,12.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 12 in,stems per acre at BAF 20,25.5,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 12 in,stems per acre at BAF 40,50.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 12 in,stems per acre at BAF 80,101.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 13 in,basal area per tree,0.922,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 13 in,stems per acre at BAF 5,5.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 13 in,stems per acre at BAF 10,10.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 13 in,stems per acre at BAF 20,21.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 13 in,stems per acre at BAF 40,43.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 13 in,stems per acre at BAF 80,86.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 14 in,basal area per tree,1.069,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 14 in,stems per acre at BAF 5,4.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 14 in,stems per acre at BAF 10,9.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 14 in,stems per acre at BAF 20,18.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 14 in,stems per acre at BAF 40,37.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 14 in,stems per acre at BAF 80,74.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 16 in,basal area per tree,1.396,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 16 in,stems per acre at BAF 5,3.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 16 in,stems per acre at BAF 10,7.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 16 in,stems per acre at BAF 20,14.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 16 in,stems per acre at BAF 40,28.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 16 in,stems per acre at BAF 80,57.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 18 in,basal area per tree,1.767,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 18 in,stems per acre at BAF 5,2.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 18 in,stems per acre at BAF 10,5.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 18 in,stems per acre at BAF 20,11.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 18 in,stems per acre at BAF 40,22.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 18 in,stems per acre at BAF 80,45.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 20 in,basal area per tree,2.181,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 20 in,stems per acre at BAF 5,2.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 20 in,stems per acre at BAF 10,4.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 20 in,stems per acre at BAF 20,9.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 20 in,stems per acre at BAF 40,18.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 20 in,stems per acre at BAF 80,36.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 22 in,basal area per tree,2.640,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 22 in,stems per acre at BAF 5,1.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 22 in,stems per acre at BAF 10,3.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 22 in,stems per acre at BAF 20,7.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 22 in,stems per acre at BAF 40,15.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 22 in,stems per acre at BAF 80,30.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 24 in,basal area per tree,3.142,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 24 in,stems per acre at BAF 5,1.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 24 in,stems per acre at BAF 10,3.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 24 in,stems per acre at BAF 20,6.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 24 in,stems per acre at BAF 40,12.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 24 in,stems per acre at BAF 80,25.5,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 26 in,basal area per tree,3.690,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 26 in,stems per acre at BAF 5,1.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 26 in,stems per acre at BAF 10,2.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 26 in,stems per acre at BAF 20,5.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 26 in,stems per acre at BAF 40,10.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 26 in,stems per acre at BAF 80,21.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 28 in,basal area per tree,4.280,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 28 in,stems per acre at BAF 5,1.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 28 in,stems per acre at BAF 10,2.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 28 in,stems per acre at BAF 20,4.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 28 in,stems per acre at BAF 40,9.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 28 in,stems per acre at BAF 80,18.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 30 in,basal area per tree,4.910,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 30 in,stems per acre at BAF 5,1.0,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 30 in,stems per acre at BAF 10,2.0,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 30 in,stems per acre at BAF 20,4.1,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 30 in,stems per acre at BAF 40,8.1,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 30 in,stems per acre at BAF 80,16.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 32 in,basal area per tree,5.590,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 32 in,stems per acre at BAF 5,0.9,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 32 in,stems per acre at BAF 10,1.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 32 in,stems per acre at BAF 20,3.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 32 in,stems per acre at BAF 40,7.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 32 in,stems per acre at BAF 80,14.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 34 in,basal area per tree,6.300,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 34 in,stems per acre at BAF 5,0.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 34 in,stems per acre at BAF 10,1.6,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 34 in,stems per acre at BAF 20,3.2,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 34 in,stems per acre at BAF 40,6.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 34 in,stems per acre at BAF 80,12.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 36 in,basal area per tree,7.070,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 36 in,stems per acre at BAF 5,0.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 36 in,stems per acre at BAF 10,1.4,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 36 in,stems per acre at BAF 20,2.8,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 36 in,stems per acre at BAF 40,5.7,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 36 in,stems per acre at BAF 80,11.3,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,basal area per tree,27,ft2,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 5,22,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 10,19,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 20,18,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 40,16,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-2,DBH 3 in,stems per acre at BAF 80,13,stems/acre,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 1,"percent of BF, tree log height 1 (16-ft logs)",56,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 1,"percent of BF, tree log height 1.5 (16-ft logs)",41,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 1,"percent of BF, tree log height 2 (16-ft logs)",33,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 1,"percent of BF, tree log height 2.5 (16-ft logs)",27,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 1,"percent of BF, tree log height 3 (16-ft logs)",24,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 1,"percent of BF, tree log height 4 (16-ft logs)",20,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 1,"percent of BF, tree log height 5 (16-ft logs)",18,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 2,"percent of BF, tree log height 1 (16-ft logs)",44,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 2,"percent of BF, tree log height 1.5 (16-ft logs)",32,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 2,"percent of BF, tree log height 2 (16-ft logs)",26,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 2,"percent of BF, tree log height 2.5 (16-ft logs)",23,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 2,"percent of BF, tree log height 3 (16-ft logs)",20,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 2,"percent of BF, tree log height 4 (16-ft logs)",17,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 2,"percent of BF, tree log height 5 (16-ft logs)",15,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 3,"percent of BF, tree log height 1.5 (16-ft logs)",27,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 3,"percent of BF, tree log height 2 (16-ft logs)",22,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 3,"percent of BF, tree log height 2.5 (16-ft logs)",19,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 3,"percent of BF, tree log height 3 (16-ft logs)",18,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 3,"percent of BF, tree log height 4 (16-ft logs)",16,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 3,"percent of BF, tree log height 5 (16-ft logs)",13,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 4,"percent of BF, tree log height 2 (16-ft logs)",19,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 4,"percent of BF, tree log height 2.5 (16-ft logs)",17,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 4,"percent of BF, tree log height 3 (16-ft logs)",15,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 4,"percent of BF, tree log height 4 (16-ft logs)",13,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 4,"percent of BF, tree log height 5 (16-ft logs)",12,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 5,"percent of BF, tree log height 2.5 (16-ft logs)",14,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 5,"percent of BF, tree log height 3 (16-ft logs)",13,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 5,"percent of BF, tree log height 4 (16-ft logs)",12,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 5,"percent of BF, tree log height 5 (16-ft logs)",11,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 6,"percent of BF, tree log height 3 (16-ft logs)",10,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 6,"percent of BF, tree log height 4 (16-ft logs)",9,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 6,"percent of BF, tree log height 5 (16-ft logs)",9,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 7,"percent of BF, tree log height 4 (16-ft logs)",8,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 7,"percent of BF, tree log height 5 (16-ft logs)",8,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 8,"percent of BF, tree log height 4 (16-ft logs)",5,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 8,"percent of BF, tree log height 5 (16-ft logs)",6,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 9,"percent of BF, tree log height 5 (16-ft logs)",5,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-4,bolt 10,"percent of BF, tree log height 5 (16-ft logs)",3,percent,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 12 in,"board feet, 0.5 16-ft logs",30,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 12 in,"board feet, 1 16-ft logs",57,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 12 in,"board feet, 1.5 16-ft logs",80,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 12 in,"board feet, 2 16-ft logs",100,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 13 in,"board feet, 0.5 16-ft logs",36,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 13 in,"board feet, 1 16-ft logs",68,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 13 in,"board feet, 1.5 16-ft logs",96,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 13 in,"board feet, 2 16-ft logs",118,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 13 in,"board feet, 2.5 16-ft logs",134,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 14 in,"board feet, 0.5 16-ft logs",42,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 14 in,"board feet, 1 16-ft logs",79,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 14 in,"board feet, 1.5 16-ft logs",110,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 14 in,"board feet, 2 16-ft logs",140,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 14 in,"board feet, 2.5 16-ft logs",163,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 14 in,"board feet, 3 16-ft logs",184,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 15 in,"board feet, 0.5 16-ft logs",50,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 15 in,"board feet, 1 16-ft logs",92,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 15 in,"board feet, 1.5 16-ft logs",128,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 15 in,"board feet, 2 16-ft logs",160,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 15 in,"board feet, 2.5 16-ft logs",188,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 15 in,"board feet, 3 16-ft logs",214,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 15 in,"board feet, 3.5 16-ft logs",232,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 0.5 16-ft logs",59,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 1 16-ft logs",105,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 1.5 16-ft logs",147,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 2 16-ft logs",180,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 2.5 16-ft logs",213,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 3 16-ft logs",247,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 3.5 16-ft logs",274,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 16 in,"board feet, 4 16-ft logs",295,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 0.5 16-ft logs",66,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 1 16-ft logs",118,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 1.5 16-ft logs",166,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 2 16-ft logs",208,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 2.5 16-ft logs",245,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 3 16-ft logs",281,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 3.5 16-ft logs",314,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 17 in,"board feet, 4 16-ft logs",340,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 0.5 16-ft logs",74,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 1 16-ft logs",135,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 1.5 16-ft logs",188,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 2 16-ft logs",235,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 2.5 16-ft logs",278,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 3 16-ft logs",320,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 3.5 16-ft logs",360,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 18 in,"board feet, 4 16-ft logs",400,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 0.5 16-ft logs",83,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 1 16-ft logs",152,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 1.5 16-ft logs",212,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 2 16-ft logs",265,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 2.5 16-ft logs",314,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 3 16-ft logs",360,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 3.5 16-ft logs",405,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 19 in,"board feet, 4 16-ft logs",450,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 0.5 16-ft logs",92,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 1 16-ft logs",170,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 1.5 16-ft logs",236,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 2 16-ft logs",295,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 2.5 16-ft logs",350,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 3 16-ft logs",400,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 3.5 16-ft logs",450,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 20 in,"board feet, 4 16-ft logs",500,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 0.5 16-ft logs",102,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 1 16-ft logs",189,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 1.5 16-ft logs",262,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 2 16-ft logs",328,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 2.5 16-ft logs",390,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 3 16-ft logs",450,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 3.5 16-ft logs",505,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 21 in,"board feet, 4 16-ft logs",550,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 0.5 16-ft logs",112,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 1 16-ft logs",209,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 1.5 16-ft logs",290,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 2 16-ft logs",362,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 2.5 16-ft logs",430,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 3 16-ft logs",495,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 3.5 16-ft logs",555,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 22 in,"board feet, 4 16-ft logs",610,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 0.5 16-ft logs",122,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 1 16-ft logs",228,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 1.5 16-ft logs",316,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 2 16-ft logs",396,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 2.5 16-ft logs",470,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 3 16-ft logs",540,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 3.5 16-ft logs",610,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 23 in,"board feet, 4 16-ft logs",680,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 0.5 16-ft logs",133,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 1 16-ft logs",252,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 1.5 16-ft logs",346,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 2 16-ft logs",430,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 2.5 16-ft logs",510,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 3 16-ft logs",595,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 3.5 16-ft logs",670,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 24 in,"board feet, 4 16-ft logs",740,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 0.5 16-ft logs",145,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 1 16-ft logs",275,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 1.5 16-ft logs",376,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 2 16-ft logs",470,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 2.5 16-ft logs",555,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 3 16-ft logs",645,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 3.5 16-ft logs",730,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 25 in,"board feet, 4 16-ft logs",810,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 0.5 16-ft logs",158,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 1 16-ft logs",300,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 1.5 16-ft logs",410,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 2 16-ft logs",510,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 2.5 16-ft logs",605,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 3 16-ft logs",700,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 3.5 16-ft logs",790,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 26 in,"board feet, 4 16-ft logs",880,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 0.5 16-ft logs",172,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 1 16-ft logs",325,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 1.5 16-ft logs",440,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 2 16-ft logs",550,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 2.5 16-ft logs",650,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 3 16-ft logs",760,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 3.5 16-ft logs",850,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 27 in,"board feet, 4 16-ft logs",950,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 0.5 16-ft logs",187,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 1 16-ft logs",348,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 1.5 16-ft logs",480,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 2 16-ft logs",595,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 2.5 16-ft logs",700,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 3 16-ft logs",810,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 3.5 16-ft logs",920,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 28 in,"board feet, 4 16-ft logs",1020,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 0.5 16-ft logs",203,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 1 16-ft logs",378,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 1.5 16-ft logs",515,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 2 16-ft logs",640,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 2.5 16-ft logs",760,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 3 16-ft logs",870,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 3.5 16-ft logs",990,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 29 in,"board feet, 4 16-ft logs",1100,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 0.5 16-ft logs",220,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 1 16-ft logs",410,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 1.5 16-ft logs",550,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 2 16-ft logs",685,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 2.5 16-ft logs",810,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 3 16-ft logs",930,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 3.5 16-ft logs",1060,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 30 in,"board feet, 4 16-ft logs",1180,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 0.5 16-ft logs",237,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 1 16-ft logs",440,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 1.5 16-ft logs",595,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 2 16-ft logs",740,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 2.5 16-ft logs",870,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 3 16-ft logs",1000,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 3.5 16-ft logs",1140,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 31 in,"board feet, 4 16-ft logs",1260,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 0.5 16-ft logs",254,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 1 16-ft logs",470,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 1.5 16-ft logs",635,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 2 16-ft logs",790,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 2.5 16-ft logs",930,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 3 16-ft logs",1070,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 3.5 16-ft logs",1210,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 32 in,"board feet, 4 16-ft logs",1350,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 0.5 16-ft logs",270,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 1 16-ft logs",500,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 1.5 16-ft logs",680,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 2 16-ft logs",840,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 2.5 16-ft logs",990,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 3 16-ft logs",1140,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 3.5 16-ft logs",1290,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 33 in,"board feet, 4 16-ft logs",1440,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 0.5 16-ft logs",291,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 1 16-ft logs",530,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 1.5 16-ft logs",725,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 2 16-ft logs",900,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 2.5 16-ft logs",1060,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 3 16-ft logs",1210,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 3.5 16-ft logs",1380,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 34 in,"board feet, 4 16-ft logs",1530,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 0.5 16-ft logs",311,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 1 16-ft logs",565,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 1.5 16-ft logs",770,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 2 16-ft logs",950,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 2.5 16-ft logs",1120,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 3 16-ft logs",1290,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 3.5 16-ft logs",1460,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 35 in,"board feet, 4 16-ft logs",1630,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 0.5 16-ft logs",333,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 1 16-ft logs",600,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 1.5 16-ft logs",820,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 2 16-ft logs",1010,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 2.5 16-ft logs",1190,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 3 16-ft logs",1370,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 3.5 16-ft logs",1550,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-3,DBH 36 in,"board feet, 4 16-ft logs",1725,"board feet (Int 1/4 in rule, 8 in top)",
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 3 in,12,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 4 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 5 in,38,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 6 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 7 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 8 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 9 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 16-ft logs",% scale deduction at absolute sweep 10 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 3 in,11,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 4 in,22,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 5 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 6 in,44,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 7 in,56,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 8 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 9 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 16-ft logs",% scale deduction at absolute sweep 10 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 3 in,10,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 4 in,20,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 5 in,30,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 6 in,40,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 7 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 8 in,60,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 9 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 16-ft logs",% scale deduction at absolute sweep 10 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 3 in,9,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 4 in,18,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 5 in,27,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 6 in,36,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 7 in,45,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 8 in,54,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 9 in,64,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 16-ft logs",% scale deduction at absolute sweep 10 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 3 in,8,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 4 in,17,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 5 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 6 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 7 in,42,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 8 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 9 in,58,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 16-ft logs",% scale deduction at absolute sweep 10 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 3 in,8,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 4 in,15,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 5 in,23,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 6 in,31,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 7 in,38,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 8 in,46,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 9 in,54,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 16-ft logs",% scale deduction at absolute sweep 10 in,62,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 3 in,7,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 4 in,14,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 5 in,21,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 6 in,29,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 7 in,36,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 8 in,43,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 9 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 16-ft logs",% scale deduction at absolute sweep 10 in,57,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 3 in,7,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 4 in,13,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 5 in,20,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 6 in,27,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 7 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 8 in,40,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 9 in,47,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 16-ft logs",% scale deduction at absolute sweep 10 in,53,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 3 in,6,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 4 in,12,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 5 in,19,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 6 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 7 in,31,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 8 in,38,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 9 in,44,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 16-ft logs",% scale deduction at absolute sweep 10 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 3 in,6,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 4 in,12,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 5 in,18,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 6 in,24,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 7 in,29,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 8 in,35,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 9 in,41,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 16-ft logs",% scale deduction at absolute sweep 10 in,47,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 3 in,6,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 4 in,11,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 5 in,17,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 6 in,22,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 7 in,28,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 8 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 9 in,39,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 16-ft logs",% scale deduction at absolute sweep 10 in,44,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 3 in,5,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 4 in,11,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 5 in,16,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 6 in,21,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 7 in,26,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 8 in,32,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 9 in,37,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 16-ft logs",% scale deduction at absolute sweep 10 in,42,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 3 in,5,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 4 in,10,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 5 in,15,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 6 in,20,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 7 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 8 in,30,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 9 in,35,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 16-ft logs",% scale deduction at absolute sweep 10 in,40,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 3 in,5,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 4 in,9,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 5 in,14,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 6 in,18,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 7 in,23,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 8 in,27,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 9 in,32,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 16-ft logs",% scale deduction at absolute sweep 10 in,36,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 8-ft logs",% scale deduction at absolute sweep 2 in,12,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 8-ft logs",% scale deduction at absolute sweep 3 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 8-ft logs",% scale deduction at absolute sweep 4 in,38,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 8-ft logs",% scale deduction at absolute sweep 5 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 8-ft logs",% scale deduction at absolute sweep 6 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 8-ft logs",% scale deduction at absolute sweep 7 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 8 in, 8-ft logs",% scale deduction at absolute sweep 8 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 8-ft logs",% scale deduction at absolute sweep 2 in,11,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 8-ft logs",% scale deduction at absolute sweep 3 in,22,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 8-ft logs",% scale deduction at absolute sweep 4 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 8-ft logs",% scale deduction at absolute sweep 5 in,44,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 8-ft logs",% scale deduction at absolute sweep 6 in,56,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 8-ft logs",% scale deduction at absolute sweep 7 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 9 in, 8-ft logs",% scale deduction at absolute sweep 8 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 8-ft logs",% scale deduction at absolute sweep 2 in,10,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 8-ft logs",% scale deduction at absolute sweep 3 in,20,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 8-ft logs",% scale deduction at absolute sweep 4 in,30,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 8-ft logs",% scale deduction at absolute sweep 5 in,40,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 8-ft logs",% scale deduction at absolute sweep 6 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 8-ft logs",% scale deduction at absolute sweep 7 in,60,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 10 in, 8-ft logs",% scale deduction at absolute sweep 8 in,C,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 8-ft logs",% scale deduction at absolute sweep 2 in,9,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 8-ft logs",% scale deduction at absolute sweep 3 in,18,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 8-ft logs",% scale deduction at absolute sweep 4 in,27,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 8-ft logs",% scale deduction at absolute sweep 5 in,36,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 8-ft logs",% scale deduction at absolute sweep 6 in,45,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 8-ft logs",% scale deduction at absolute sweep 7 in,54,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 11 in, 8-ft logs",% scale deduction at absolute sweep 8 in,64,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 8-ft logs",% scale deduction at absolute sweep 2 in,8,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 8-ft logs",% scale deduction at absolute sweep 3 in,17,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 8-ft logs",% scale deduction at absolute sweep 4 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 8-ft logs",% scale deduction at absolute sweep 5 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 8-ft logs",% scale deduction at absolute sweep 6 in,42,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 8-ft logs",% scale deduction at absolute sweep 7 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 12 in, 8-ft logs",% scale deduction at absolute sweep 8 in,58,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 8-ft logs",% scale deduction at absolute sweep 2 in,8,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 8-ft logs",% scale deduction at absolute sweep 3 in,15,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 8-ft logs",% scale deduction at absolute sweep 4 in,23,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 8-ft logs",% scale deduction at absolute sweep 5 in,31,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 8-ft logs",% scale deduction at absolute sweep 6 in,38,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 8-ft logs",% scale deduction at absolute sweep 7 in,46,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 13 in, 8-ft logs",% scale deduction at absolute sweep 8 in,54,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 8-ft logs",% scale deduction at absolute sweep 2 in,7,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 8-ft logs",% scale deduction at absolute sweep 3 in,14,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 8-ft logs",% scale deduction at absolute sweep 4 in,21,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 8-ft logs",% scale deduction at absolute sweep 5 in,29,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 8-ft logs",% scale deduction at absolute sweep 6 in,36,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 8-ft logs",% scale deduction at absolute sweep 7 in,43,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 14 in, 8-ft logs",% scale deduction at absolute sweep 8 in,50,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 8-ft logs",% scale deduction at absolute sweep 2 in,7,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 8-ft logs",% scale deduction at absolute sweep 3 in,13,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 8-ft logs",% scale deduction at absolute sweep 4 in,20,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 8-ft logs",% scale deduction at absolute sweep 5 in,27,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 8-ft logs",% scale deduction at absolute sweep 6 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 8-ft logs",% scale deduction at absolute sweep 7 in,40,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 15 in, 8-ft logs",% scale deduction at absolute sweep 8 in,47,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 8-ft logs",% scale deduction at absolute sweep 2 in,6,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 8-ft logs",% scale deduction at absolute sweep 3 in,12,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 8-ft logs",% scale deduction at absolute sweep 4 in,19,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 8-ft logs",% scale deduction at absolute sweep 5 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 8-ft logs",% scale deduction at absolute sweep 6 in,31,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 8-ft logs",% scale deduction at absolute sweep 7 in,38,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 16 in, 8-ft logs",% scale deduction at absolute sweep 8 in,44,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 8-ft logs",% scale deduction at absolute sweep 2 in,6,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 8-ft logs",% scale deduction at absolute sweep 3 in,12,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 8-ft logs",% scale deduction at absolute sweep 4 in,18,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 8-ft logs",% scale deduction at absolute sweep 5 in,24,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 8-ft logs",% scale deduction at absolute sweep 6 in,29,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 8-ft logs",% scale deduction at absolute sweep 7 in,35,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 17 in, 8-ft logs",% scale deduction at absolute sweep 8 in,41,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 8-ft logs",% scale deduction at absolute sweep 2 in,6,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 8-ft logs",% scale deduction at absolute sweep 3 in,11,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 8-ft logs",% scale deduction at absolute sweep 4 in,17,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 8-ft logs",% scale deduction at absolute sweep 5 in,22,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 8-ft logs",% scale deduction at absolute sweep 6 in,28,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 8-ft logs",% scale deduction at absolute sweep 7 in,33,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 18 in, 8-ft logs",% scale deduction at absolute sweep 8 in,39,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 8-ft logs",% scale deduction at absolute sweep 2 in,5,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 8-ft logs",% scale deduction at absolute sweep 3 in,11,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 8-ft logs",% scale deduction at absolute sweep 4 in,16,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 8-ft logs",% scale deduction at absolute sweep 5 in,21,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 8-ft logs",% scale deduction at absolute sweep 6 in,26,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 8-ft logs",% scale deduction at absolute sweep 7 in,32,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 19 in, 8-ft logs",% scale deduction at absolute sweep 8 in,37,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 8-ft logs",% scale deduction at absolute sweep 2 in,5,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 8-ft logs",% scale deduction at absolute sweep 3 in,10,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 8-ft logs",% scale deduction at absolute sweep 4 in,15,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 8-ft logs",% scale deduction at absolute sweep 5 in,20,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 8-ft logs",% scale deduction at absolute sweep 6 in,25,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 8-ft logs",% scale deduction at absolute sweep 7 in,30,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 20 in, 8-ft logs",% scale deduction at absolute sweep 8 in,35,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 8-ft logs",% scale deduction at absolute sweep 2 in,5,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 8-ft logs",% scale deduction at absolute sweep 3 in,9,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 8-ft logs",% scale deduction at absolute sweep 4 in,14,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 8-ft logs",% scale deduction at absolute sweep 5 in,18,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 8-ft logs",% scale deduction at absolute sweep 6 in,23,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 8-ft logs",% scale deduction at absolute sweep 7 in,27,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-6,"scaling diameter 22 in, 8-ft logs",% scale deduction at absolute sweep 8 in,32,percent (C = cull),
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Ash, white",green weight per cord,4300,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Ash, white",green weight per MBF lumber,4000,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Ash, white",green weight per ft3,48,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Ash, white",air dry weight per ft3,41,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Aspen,green weight per cord,3900,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Aspen,green weight per MBF lumber,3600,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Aspen,green weight per ft3,42,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Aspen,air dry weight per ft3,27,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Basswood,green weight per cord,3800,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Basswood,green weight per MBF lumber,3500,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Basswood,green weight per ft3,41,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Basswood,air dry weight per ft3,26,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Beech,green weight per cord,4900,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Beech,green weight per MBF lumber,4500,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Beech,green weight per ft3,55,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Beech,air dry weight per ft3,44,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, yellow",green weight per cord,5100,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, yellow",green weight per MBF lumber,4800,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, yellow",green weight per ft3,58,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, yellow",air dry weight per ft3,43,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, white",green weight per cord,4500,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, white",green weight per MBF lumber,4200,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, white",green weight per ft3,50,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Birch, white",air dry weight per ft3,39,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Cherry, black",green weight per cord,4000,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Cherry, black",green weight per MBF lumber,3800,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Cherry, black",green weight per ft3,46,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Cherry, black",air dry weight per ft3,35,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Elm,green weight per cord,5000,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Elm,green weight per MBF lumber,4600,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Elm,green weight per ft3,56,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Elm,air dry weight per ft3,37,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hemlock,green weight per cord,4500,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hemlock,green weight per MBF lumber,4200,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hemlock,green weight per ft3,49,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hemlock,air dry weight per ft3,28,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hickory,green weight per cord,5700,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hickory,green weight per MBF lumber,5300,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hickory,green weight per ft3,64,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Hickory,air dry weight per ft3,51,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Locust, black",green weight per cord,5200,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Locust, black",green weight per MBF lumber,4800,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Locust, black",green weight per ft3,58,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Locust, black",air dry weight per ft3,49,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, hard",green weight per cord,5300,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, hard",green weight per MBF lumber,4600,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, hard",green weight per ft3,56,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, hard",air dry weight per ft3,44,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, soft",green weight per cord,4300,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, soft",green weight per MBF lumber,3900,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, soft",green weight per ft3,50,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Maple, soft",air dry weight per ft3,38,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, red",green weight per cord,5700,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, red",green weight per MBF lumber,5200,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, red",green weight per ft3,63,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, red",air dry weight per ft3,44,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, white",green weight per cord,5600,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, white",green weight per MBF lumber,5200,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, white",green weight per ft3,62,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Oak, white",air dry weight per ft3,48,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, red",green weight per cord,3800,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, red",green weight per MBF lumber,3500,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, red",green weight per ft3,42,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, red",air dry weight per ft3,33,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, white",green weight per cord,3200,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, white",green weight per MBF lumber,3000,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, white",green weight per ft3,36,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,"Pine, white",air dry weight per ft3,25,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Spruce,green weight per cord,3000,lb/cord,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Spruce,green weight per MBF lumber,2800,lb/MBF,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Spruce,green weight per ft3,34,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-8,Spruce,air dry weight per ft3,28,lb/ft3,
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 6 in,"cubic feet inside bark, 1 x 8-ft bolts",1.3,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 6 in,"cubic feet inside bark, 2 x 8-ft bolts",2.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 6 in,"cubic feet inside bark, 3 x 8-ft bolts",3.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 8 in,"cubic feet inside bark, 1 x 8-ft bolts",2.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 8 in,"cubic feet inside bark, 2 x 8-ft bolts",3.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 8 in,"cubic feet inside bark, 3 x 8-ft bolts",5.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 8 in,"cubic feet inside bark, 4 x 8-ft bolts",6.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 8 in,"cubic feet inside bark, 5 x 8-ft bolts",8.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 10 in,"cubic feet inside bark, 1 x 8-ft bolts",3.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 10 in,"cubic feet inside bark, 2 x 8-ft bolts",6.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 10 in,"cubic feet inside bark, 3 x 8-ft bolts",8.8,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 10 in,"cubic feet inside bark, 4 x 8-ft bolts",10.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 10 in,"cubic feet inside bark, 5 x 8-ft bolts",12.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 10 in,"cubic feet inside bark, 6 x 8-ft bolts",14.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 12 in,"cubic feet inside bark, 1 x 8-ft bolts",5.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 12 in,"cubic feet inside bark, 2 x 8-ft bolts",9.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 12 in,"cubic feet inside bark, 3 x 8-ft bolts",13.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 12 in,"cubic feet inside bark, 4 x 8-ft bolts",15.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 12 in,"cubic feet inside bark, 5 x 8-ft bolts",17.8,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 12 in,"cubic feet inside bark, 6 x 8-ft bolts",20.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 12 in,"cubic feet inside bark, 7 x 8-ft bolts",23.7,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 1 x 8-ft bolts",7.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 2 x 8-ft bolts",13.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 3 x 8-ft bolts",18.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 4 x 8-ft bolts",21.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 5 x 8-ft bolts",24.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 6 x 8-ft bolts",27.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 7 x 8-ft bolts",31.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 14 in,"cubic feet inside bark, 8 x 8-ft bolts",37.1,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 1 x 8-ft bolts",9.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 2 x 8-ft bolts",17.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 3 x 8-ft bolts",23.7,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 4 x 8-ft bolts",29.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 5 x 8-ft bolts",33.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 6 x 8-ft bolts",37.1,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 7 x 8-ft bolts",41.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 16 in,"cubic feet inside bark, 8 x 8-ft bolts",46.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 1 x 8-ft bolts",12.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 2 x 8-ft bolts",22.3,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 3 x 8-ft bolts",30.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 4 x 8-ft bolts",37.1,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 5 x 8-ft bolts",43.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 6 x 8-ft bolts",47.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 7 x 8-ft bolts",51.3,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 18 in,"cubic feet inside bark, 8 x 8-ft bolts",57.7,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 1 x 8-ft bolts",15.3,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 2 x 8-ft bolts",27.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 3 x 8-ft bolts",37.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 4 x 8-ft bolts",46.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 5 x 8-ft bolts",53.7,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 6 x 8-ft bolts",60.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 7 x 8-ft bolts",64.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 20 in,"cubic feet inside bark, 8 x 8-ft bolts",70.3,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 1 x 8-ft bolts",19.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 2 x 8-ft bolts",34.8,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 3 x 8-ft bolts",47.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 4 x 8-ft bolts",57.7,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 5 x 8-ft bolts",66.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 6 x 8-ft bolts",73.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 7 x 8-ft bolts",79.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 22 in,"cubic feet inside bark, 8 x 8-ft bolts",84.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 1 x 8-ft bolts",22.8,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 2 x 8-ft bolts",41.1,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 3 x 8-ft bolts",56.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 4 x 8-ft bolts",69.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 5 x 8-ft bolts",79.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 6 x 8-ft bolts",88.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 7 x 8-ft bolts",95.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 24 in,"cubic feet inside bark, 8 x 8-ft bolts",101.1,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 1 x 8-ft bolts",26.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 2 x 8-ft bolts",49.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 3 x 8-ft bolts",66.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 4 x 8-ft bolts",82.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 5 x 8-ft bolts",94.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 6 x 8-ft bolts",105.1,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 7 x 8-ft bolts",113.8,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 26 in,"cubic feet inside bark, 8 x 8-ft bolts",119.3,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 1 x 8-ft bolts",30.7,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 2 x 8-ft bolts",56.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 3 x 8-ft bolts",76.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 4 x 8-ft bolts",94.8,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 5 x 8-ft bolts",109.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 6 x 8-ft bolts",122.4,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 7 x 8-ft bolts",131.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 28 in,"cubic feet inside bark, 8 x 8-ft bolts",139.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 1 x 8-ft bolts",34.0,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 2 x 8-ft bolts",63.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 3 x 8-ft bolts",86.9,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 4 x 8-ft bolts",108.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 5 x 8-ft bolts",125.6,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 6 x 8-ft bolts",134.3,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 7 x 8-ft bolts",152.5,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-5,DBH 30 in,"cubic feet inside bark, 8 x 8-ft bolts",161.2,ft3,variable top >4 in d.i.b.
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 5 in,"d.b.h. (in), beech",4,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 5 in,"d.b.h. (in), red/sugar maple",4,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 5 in,"d.b.h. (in), yellow/black birch",4,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 5 in,"d.b.h. (in), aspen",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 5 in,"d.b.h. (in), red oak",4,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 5 in,"d.b.h. (in), white ash",4,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 5 in,"d.b.h. (in), white pine",4,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 6 in,"d.b.h. (in), beech",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 6 in,"d.b.h. (in), red/sugar maple",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 6 in,"d.b.h. (in), yellow/black birch",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 6 in,"d.b.h. (in), aspen",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 6 in,"d.b.h. (in), red oak",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 6 in,"d.b.h. (in), white ash",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 6 in,"d.b.h. (in), white pine",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 7 in,"d.b.h. (in), beech",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 7 in,"d.b.h. (in), red/sugar maple",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 7 in,"d.b.h. (in), yellow/black birch",5,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 7 in,"d.b.h. (in), aspen",7,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 7 in,"d.b.h. (in), red oak",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 7 in,"d.b.h. (in), white ash",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 7 in,"d.b.h. (in), white pine",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 8 in,"d.b.h. (in), beech",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 8 in,"d.b.h. (in), red/sugar maple",7,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 8 in,"d.b.h. (in), yellow/black birch",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 8 in,"d.b.h. (in), aspen",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 8 in,"d.b.h. (in), red oak",6,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 8 in,"d.b.h. (in), white ash",7,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 8 in,"d.b.h. (in), white pine",7,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 9 in,"d.b.h. (in), beech",7,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 9 in,"d.b.h. (in), red/sugar maple",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 9 in,"d.b.h. (in), yellow/black birch",7,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 9 in,"d.b.h. (in), aspen",9,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 9 in,"d.b.h. (in), red oak",7,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 9 in,"d.b.h. (in), white ash",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 9 in,"d.b.h. (in), white pine",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 10 in,"d.b.h. (in), beech",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 10 in,"d.b.h. (in), red/sugar maple",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 10 in,"d.b.h. (in), yellow/black birch",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 10 in,"d.b.h. (in), aspen",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 10 in,"d.b.h. (in), red oak",8,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 10 in,"d.b.h. (in), white ash",9,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 10 in,"d.b.h. (in), white pine",9,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 11 in,"d.b.h. (in), beech",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 11 in,"d.b.h. (in), red/sugar maple",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 11 in,"d.b.h. (in), yellow/black birch",9,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 11 in,"d.b.h. (in), aspen",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 11 in,"d.b.h. (in), red oak",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 11 in,"d.b.h. (in), white ash",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 11 in,"d.b.h. (in), white pine",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 12 in,"d.b.h. (in), beech",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 12 in,"d.b.h. (in), red/sugar maple",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 12 in,"d.b.h. (in), yellow/black birch",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 12 in,"d.b.h. (in), aspen",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 12 in,"d.b.h. (in), red oak",10,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 12 in,"d.b.h. (in), white ash",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 12 in,"d.b.h. (in), white pine",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 13 in,"d.b.h. (in), beech",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 13 in,"d.b.h. (in), red/sugar maple",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 13 in,"d.b.h. (in), yellow/black birch",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 13 in,"d.b.h. (in), aspen",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 13 in,"d.b.h. (in), red oak",11,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 13 in,"d.b.h. (in), white ash",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 13 in,"d.b.h. (in), white pine",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 14 in,"d.b.h. (in), beech",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 14 in,"d.b.h. (in), red/sugar maple",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 14 in,"d.b.h. (in), yellow/black birch",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 14 in,"d.b.h. (in), aspen",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 14 in,"d.b.h. (in), red oak",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 14 in,"d.b.h. (in), white ash",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 14 in,"d.b.h. (in), white pine",12,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 15 in,"d.b.h. (in), beech",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 15 in,"d.b.h. (in), red/sugar maple",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 15 in,"d.b.h. (in), yellow/black birch",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 15 in,"d.b.h. (in), aspen",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 15 in,"d.b.h. (in), red oak",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 15 in,"d.b.h. (in), white ash",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 15 in,"d.b.h. (in), white pine",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 16 in,"d.b.h. (in), beech",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 16 in,"d.b.h. (in), red/sugar maple",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 16 in,"d.b.h. (in), yellow/black birch",13,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 16 in,"d.b.h. (in), aspen",16,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 16 in,"d.b.h. (in), red oak",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 16 in,"d.b.h. (in), white ash",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 16 in,"d.b.h. (in), white pine",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 17 in,"d.b.h. (in), beech",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 17 in,"d.b.h. (in), red/sugar maple",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 17 in,"d.b.h. (in), yellow/black birch",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 17 in,"d.b.h. (in), red oak",14,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 17 in,"d.b.h. (in), white ash",16,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 17 in,"d.b.h. (in), white pine",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 18 in,"d.b.h. (in), beech",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 18 in,"d.b.h. (in), red/sugar maple",16,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 18 in,"d.b.h. (in), yellow/black birch",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 18 in,"d.b.h. (in), red oak",15,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 18 in,"d.b.h. (in), white ash",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 18 in,"d.b.h. (in), white pine",16,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 19 in,"d.b.h. (in), beech",16,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 19 in,"d.b.h. (in), red/sugar maple",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 19 in,"d.b.h. (in), yellow/black birch",16,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 19 in,"d.b.h. (in), red oak",16,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 19 in,"d.b.h. (in), white ash",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 19 in,"d.b.h. (in), white pine",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 20 in,"d.b.h. (in), beech",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 20 in,"d.b.h. (in), red/sugar maple",18,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 20 in,"d.b.h. (in), yellow/black birch",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 20 in,"d.b.h. (in), red oak",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 20 in,"d.b.h. (in), white ash",18,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 20 in,"d.b.h. (in), white pine",18,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 in,"d.b.h. (in), beech",18,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 in,"d.b.h. (in), red/sugar maple",19,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 in,"d.b.h. (in), yellow/black birch",17,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 in,"d.b.h. (in), red oak",18,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 in,"d.b.h. (in), white ash",19,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 22 in,"d.b.h. (in), beech",19,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 22 in,"d.b.h. (in), red/sugar maple",20,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 22 in,"d.b.h. (in), yellow/black birch",18,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 22 in,"d.b.h. (in), red oak",18,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 22 in,"d.b.h. (in), white ash",20,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 23 in,"d.b.h. (in), beech",19,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 23 in,"d.b.h. (in), red/sugar maple",20,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 23 in,"d.b.h. (in), yellow/black birch",19,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 23 in,"d.b.h. (in), red oak",19,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 23 in,"d.b.h. (in), white ash",21,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 24 in,"d.b.h. (in), beech",20,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 24 in,"d.b.h. (in), red/sugar maple",21,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 24 in,"d.b.h. (in), yellow/black birch",20,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 24 in,"d.b.h. (in), red oak",20,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 24 in,"d.b.h. (in), white ash",22,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 25 in,"d.b.h. (in), beech",21,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 25 in,"d.b.h. (in), red/sugar maple",22,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 25 in,"d.b.h. (in), yellow/black birch",21,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 25 in,"d.b.h. (in), red oak",21,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 25 in,"d.b.h. (in), white ash",22,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 26 in,"d.b.h. (in), beech",21,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 26 in,"d.b.h. (in), red/sugar maple",23,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 26 in,"d.b.h. (in), red oak",21,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 26 in,"d.b.h. (in), white ash",23,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 (printed after 26; likely 27) in,"d.b.h. (in), beech",22,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 (printed after 26; likely 27) in,"d.b.h. (in), red/sugar maple",24,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 (printed after 26; likely 27) in,"d.b.h. (in), red oak",22,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 21 (printed after 26; likely 27) in,"d.b.h. (in), white ash",24,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 28 in,"d.b.h. (in), beech",23,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 28 in,"d.b.h. (in), red oak",23,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 29 in,"d.b.h. (in), beech",24,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46
+"Leak, Yamasaki & Holleran 2014, NRS-132 Appendix (U.S. Forest Service 2008 tables)",A-7,stump d.i.b. 29 in,"d.b.h. (in), red oak",24,in,stump height 0.5 ft (5–10 in stumps) or 1.0 ft (>11 in); transcribed from page image PDF p.46

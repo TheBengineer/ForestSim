@@ -381,7 +381,18 @@ pub const SEEDLING_SURVIVAL: f64 = 1.00;
 pub const ESTABLISH_MIN_LIGHT: f64 = 0.80;
 
 pub const SEEDLING_DBH_IN: f64 = 0.5;
-pub const SEEDLING_HT_FT: f64 = 1.5;
+/// Seedlings enter at about 2 in tall. PLACEHOLDER, from the professor's description (4-6 in after
+/// the first year or two).
+pub const SEEDLING_HT_FT: f64 = 0.15;
+/// Seedlings below this height grow slowly, at SEEDLING_SLOW_FT_PER_YR, whatever their light: the
+/// first years are slow (4-6 in after 1-2 years, professor's description), then the curve takes
+/// over. PLACEHOLDER, not sourced.
+pub const SEEDLING_RELEASE_HT_FT: f64 = 0.5;
+pub const SEEDLING_SLOW_FT_PER_YR: f64 = 0.15;
+/// Young trees' height growth also responds to the light on their crown, up to this height; above
+/// it the BAL modifier alone applies. Without it, BAL puts every seedling in a stand on the same
+/// suppression (the stand's whole basal area is larger than a seedling). PLACEHOLDER.
+pub const HT_LIGHT_FADE_FT: f64 = 15.0;
 /// Crown width for a tree without a crown-width row (red spruce), as ft per inch of DBH.
 /// Placeholder; used only for forest-floor light.
 pub const FALLBACK_CROWN_WIDTH_PER_DBH: f64 = 1.0;
@@ -444,3 +455,10 @@ pub const VIGOR_DECLINE: f64 = 0.3;
 pub const DISEASE_RATE_PER_YEAR: f64 = 0.15;
 /// Annual outright death chance at any vigor (windthrow, injury).
 pub const BACKGROUND_OUTRIGHT_PER_YEAR: f64 = 0.002;
+/// Self-thinning: above DD_ONSET_RD, the stand loses trees at up to SELF_THIN_RATE_PER_YEAR a year
+/// (scaled by relative density), biased to small trees: full weight at or below SELF_THIN_FULL_DBH_IN,
+/// none at or above SELF_THIN_ZERO_DBH_IN. The professor's description: 0.5 in trees are the main
+/// mortality in the first 30 years. PLACEHOLDER, not sourced.
+pub const SELF_THIN_RATE_PER_YEAR: f64 = 0.30;
+pub const SELF_THIN_FULL_DBH_IN: f64 = 0.5;
+pub const SELF_THIN_ZERO_DBH_IN: f64 = 4.0;

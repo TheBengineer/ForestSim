@@ -346,5 +346,5 @@ fn relative_light_sun_with(trees: &[Tree], wrap: Option<f64>, samples: &[SunSamp
 
 /// Growth multiplier from relative light, per species (placeholder curve, see constants).
 pub fn growth_multiplier(species: usize, rel_light: f64) -> f64 {
-    rel_light.max(0.0).powf(SHADE_EXPONENT[species])
+    rel_light.max(0.0).powf(crate::params::active().shade_exponent[species])
 }

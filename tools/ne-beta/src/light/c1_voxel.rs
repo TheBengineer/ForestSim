@@ -10,16 +10,26 @@
 //! fraction of one voxel, so it receives its k-share of that voxel's absorption:
 //! it reads the voxel field.
 //!
+//! Leaf-off spring. In the spring pass, deciduous crowns are transparent: their
+//! extinction is zero for that pass (SPEC §2.1), so they absorb nothing and do not
+//! attenuate the rays. Conifer crowns keep their extinction in every pass. Deciduous
+//! cells still receive `entering` flux in spring, as in the other passes.
+//!
+//! Voxel size comes from `LightConfig.voxel_m`. [`C1Voxel::new`] is a convenience
+//! for tests: it overrides the configured size. A model with no size set (neither
+//! the constructor nor `cfg.voxel_m`) panics.
+//!
 //! Rays. Ground rays start at the centres of a square grid of spacing
-//! `h = min(voxel_m, floor_cell_m)`. Each carries the ground area `h²` of direction
-//! weight `w`, so its flux is `w·h²` (mol PAR per block, the unit that the energy
-//! identity sums). A 3D-DDA walk (Amanatides and Woo) runs from the ground up toward
-//! the source through the voxel grid. The horizontal axes wrap at the block side
-//! (torus). The flux enters from the source side, so the walk is processed top
-//! down: in a voxel with extinction `K` over path length `ℓ`, absorbed flux is
-//! `T_in·(1 − e^(−Kℓ))·w·h²`, shared among the owners by `k_j f_j / K`, and the flux
-//! leaving downward is `T_in·e^(−Kℓ)`. The floor value of a floor cell is the mean
-//! transmission of the rays inside it, times the direction weight.
+//! `h = cfg.ray_m`. Each carries the ground area `h²` of direction weight `w`, so
+//! its flux is `w·h²` (mol PAR per block, the unit that the energy identity sums).
+//! The voxel size and the floor cell size must be integer multiples of `h`. A 3D-DDA
+//! walk (Amanatides and Woo) runs from the ground up toward the source through the
+//! voxel grid. The horizontal axes wrap at the block side (torus). The flux enters
+//! from the source side, so the walk is processed top down: in a voxel with
+//! extinction `K` over path length `ℓ`, absorbed flux is `T_in·(1 − e^(−Kℓ))·w·h²`,
+//! shared among the owners by `k_j f_j / K`, and the flux leaving downward is
+//! `T_in·e^(−Kℓ)`. The floor value of a floor cell is the mean transmission of the
+//! rays inside it, times the direction weight.
 //!
 //! Energy closes per ray, so per pass `Σ absorbed + transmitted = incident × area`
 //! holds to rounding.
@@ -29,39 +39,44 @@
 //! Cells with zero extinction still get `entering`, so the regrowth payback (M2) can
 //! use it.
 //!
-//! Limits. Crowns are wrapped as periodic images, so they must be narrower than half
-//! the block. `LightConfig.torus` is ignored: C1 always wraps, because the block is
-//! a torus (SPEC §12 item 9). Absorption is in mol PAR per block, the same unit as
-//! `incident × area`; see the questions in the T14 report.
+//! Limits. Crowns are wrapped as periodic images, so each crown radius must be below
+//! half the block side (asserted). The block is a torus (SPEC §12 item 9), so
+//! `LightConfig.torus = false` is rejected with a panic: v1 is torus-only in
+//! production, and R0 keeps the non-torus path for tests. Absorption is in mol PAR
+//! per block, the same unit as `incident × area`.
 
-use super::{cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, PerPass};
+use super::{cell_offsets, incident_per_pass, Direction, FloorGrid, LightConfig, LightModel, LightResult, Pass, PerPass};
 use crate::geom::{crown_geometry, shell_scale, slice_index, Cone, Crown, Ellipsoid};
-use crate::state::Stand;
+use crate::state::{Stand, Tree};
 
-/// Default voxel edge, m (SPEC §12 item 9; BUILD_PLAN T14).
+/// Default voxel edge, m (SPEC §12 item 9; BUILD_PLAN T14). Registry row `voxel_m`
+/// default is [`super::VOXEL_M_DEFAULT`]; this constant matches it.
 pub const DEFAULT_VOXEL_M: f64 = 0.5;
 
 /// Sub-samples per voxel axis for the occupancy estimate (SUBSAMPLES³ points per voxel).
 const SUBSAMPLES: usize = 4;
 
-/// Voxel light model. `voxel_m` must divide the block side exactly.
+/// Voxel light model. The voxel size is read from `LightConfig.voxel_m` unless the
+/// model was built with [`C1Voxel::new`], which overrides it. Production runs use
+/// `C1Voxel::default()` and the configured size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct C1Voxel {
-    /// Voxel edge, m.
-    pub voxel_m: f64,
+    /// Voxel edge override, m. `None` reads `cfg.voxel_m`.
+    voxel_m: Option<f64>,
 }
 
 impl Default for C1Voxel {
     fn default() -> Self {
-        C1Voxel { voxel_m: DEFAULT_VOXEL_M }
+        C1Voxel { voxel_m: None }
     }
 }
 
 impl C1Voxel {
-    /// A model with voxels of `voxel_m` m. Panics unless the size is finite and positive.
+    /// A model whose voxel size is `voxel_m` m, overriding `cfg.voxel_m`. A convenience
+    /// for tests. Panics unless the size is finite and positive.
     pub fn new(voxel_m: f64) -> Self {
         assert!(voxel_m.is_finite() && voxel_m > 0.0, "voxel size must be finite and > 0");
-        C1Voxel { voxel_m }
+        C1Voxel { voxel_m: Some(voxel_m) }
     }
 }
 
@@ -72,8 +87,34 @@ struct Owner {
     cell: usize,
     /// Occupied volume fraction of the voxel, 0 < occ ≤ 1.
     occ: f64,
-    /// Extinction contribution `k · occ`, m⁻¹.
-    k_occ: f64,
+}
+
+/// Per-cell extinction for one pass, indexed by global cell. In the spring pass
+/// deciduous crowns get zero extinction (leaf-off transparency).
+fn cell_extinction(stand: &Stand, offsets: &[usize], spring: bool) -> Vec<f64> {
+    let mut k = vec![0.0; *offsets.last().unwrap_or(&0)];
+    for (ti, tree) in stand.trees.iter().enumerate() {
+        if spring && !tree.species.is_conifer() {
+            continue;
+        }
+        for (c, &kc) in tree.cells.k_per_m.iter().enumerate() {
+            k[offsets[ti] + c] = kc;
+        }
+    }
+    k
+}
+
+/// Crown radius must be below half the block side so periodic images do not overlap.
+fn assert_crown_radii(trees: &[Tree], side: f64) {
+    for t in trees {
+        assert!(
+            t.crown_radius_m < 0.5 * side,
+            "crown radius {} m of tree {} must be below half the block side ({} m)",
+            t.crown_radius_m,
+            t.id,
+            0.5 * side
+        );
+    }
 }
 
 /// Sparse voxel grid: CSR list of owners per voxel.
@@ -168,7 +209,6 @@ fn build_grid(stand: &Stand, v: f64, offsets: &[usize]) -> VoxelGrid {
     let s = SUBSAMPLES;
     let s_f = s as f64;
     let n_f = n as f64;
-    let mut k_global: Vec<f64> = vec![0.0; *offsets.last().unwrap_or(&0)];
 
     for (ti, tree) in stand.trees.iter().enumerate() {
         let crown = match crown_geometry(tree) {
@@ -177,9 +217,6 @@ fn build_grid(stand: &Stand, v: f64, offsets: &[usize]) -> VoxelGrid {
         };
         let n_shell = tree.cells.n_shell as usize;
         let n_slice = tree.cells.n_slice as usize;
-        for (c, &k) in tree.cells.k_per_m.iter().enumerate() {
-            k_global[offsets[ti] + c] = k;
-        }
         let (cx, cy) = tree.crown_centre_m();
         let rh = tree.crown_radius_m;
         let (z_lo, z_hi) = (tree.crown_base_m.max(0.0), tree.height_m);
@@ -239,8 +276,7 @@ fn build_grid(stand: &Stand, v: f64, offsets: &[usize]) -> VoxelGrid {
             j += 1;
         }
         let occ = (j - i) as f64 / total;
-        let k = k_global[cell];
-        owners.push(Owner { cell, occ, k_occ: occ * k });
+        owners.push(Owner { cell, occ });
         counts[vox + 1] += 1;
         i = j;
     }
@@ -308,11 +344,13 @@ fn walk(grid: &VoxelGrid, x0: f64, y0: f64, d: [f64; 3], segs: &mut Vec<(usize, 
 }
 
 /// Carry one ray's flux `e_r` down through the segments (top first). Adds absorbed
-/// flux and entering flux per global cell. Returns the transmission to the ground.
+/// flux and entering flux per global cell. `k` is the per-cell extinction for this
+/// pass. Returns the transmission to the ground.
 fn attenuate(
     grid: &VoxelGrid,
     segs: &[(usize, f64)],
     e_r: f64,
+    k: &[f64],
     absorbed: &mut [f64],
     entering: &mut [f64],
 ) -> f64 {
@@ -327,13 +365,14 @@ fn attenuate(
             }
         }
         prev = owners;
-        let k_tot: f64 = owners.iter().map(|o| o.k_occ).sum();
+        let k_tot: f64 = owners.iter().map(|o| o.occ * k[o.cell]).sum();
         if k_tot > 0.0 {
             let a = (-k_tot * len).exp();
             let taken = t_in * (1.0 - a);
             for o in owners {
-                if o.k_occ > 0.0 {
-                    absorbed[o.cell] += e_r * taken * o.k_occ / k_tot;
+                let k_occ = o.occ * k[o.cell];
+                if k_occ > 0.0 {
+                    absorbed[o.cell] += e_r * taken * k_occ / k_tot;
                 }
             }
             t_in *= a;
@@ -344,10 +383,19 @@ fn attenuate(
 
 impl LightModel for C1Voxel {
     fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
+        assert!(
+            cfg.torus,
+            "C1Voxel requires a torus block (LightConfig.torus = true); torus = false is not supported by C1 in v1"
+        );
         let side = stand.site.block_side_m;
+        assert_crown_radii(&stand.trees, side);
+        let v = self.voxel_m.or(cfg.voxel_m).unwrap_or_else(|| {
+            panic!("C1Voxel needs a voxel size: set LightConfig.voxel_m or use C1Voxel::new")
+        });
+        assert!(v.is_finite() && v > 0.0, "voxel size must be finite and > 0");
         let f = cfg.floor_cell_m;
-        let v = self.voxel_m;
-        let h = v.min(f);
+        let h = cfg.ray_m;
+        assert!(h.is_finite() && h > 0.0, "ray spacing must be finite and > 0");
         let ratio_v = v / h;
         let ratio_f = f / h;
         assert!(
@@ -362,6 +410,9 @@ impl LightModel for C1Voxel {
         let offsets = cell_offsets(&stand.trees);
         let ncell = *offsets.last().unwrap_or(&0);
         let grid = build_grid(stand, v, &offsets);
+        // Extinction per pass: spring is leaf-off, so deciduous crowns are transparent.
+        let k_leaf_on = cell_extinction(stand, &offsets, false);
+        let k_spring = cell_extinction(stand, &offsets, true);
 
         let mut absorbed = [vec![0.0; ncell], vec![0.0; ncell], vec![0.0; ncell]];
         let mut entering = [vec![0.0; ncell], vec![0.0; ncell], vec![0.0; ncell]];
@@ -374,6 +425,7 @@ impl LightModel for C1Voxel {
                 continue;
             }
             let pi = d.pass.index();
+            let k = if d.pass == Pass::Spring { &k_spring } else { &k_leaf_on };
             let norm = (d.dir[0] * d.dir[0] + d.dir[1] * d.dir[1] + d.dir[2] * d.dir[2]).sqrt();
             assert!(norm.is_finite() && norm > 0.0, "direction must be finite and non-zero");
             let dir = [d.dir[0] / norm, d.dir[1] / norm, d.dir[2] / norm];
@@ -383,7 +435,7 @@ impl LightModel for C1Voxel {
                     let x0 = (i as f64 + 0.5) * h;
                     let y0 = (j as f64 + 0.5) * h;
                     walk(&grid, x0, y0, dir, &mut segs);
-                    let t_ground = attenuate(&grid, &segs, e_r, &mut absorbed[pi], &mut entering[pi]);
+                    let t_ground = attenuate(&grid, &segs, e_r, k, &mut absorbed[pi], &mut entering[pi]);
                     let fi = (j / per_cell) * nf + i / per_cell;
                     floor_acc[pi][fi] += d.weight * t_ground / rays_per_floor_cell;
                 }
@@ -472,15 +524,115 @@ mod tests {
     }
 
     #[test]
-    fn default_voxel_is_half_metre_and_new_checks_size() {
-        assert_eq!(C1Voxel::default().voxel_m, 0.5);
-        assert_eq!(C1Voxel::new(0.25).voxel_m, 0.25);
+    fn default_reads_voxel_size_from_config_and_new_overrides_it() {
+        assert_eq!(C1Voxel::default().voxel_m, None);
+        assert_eq!(C1Voxel::new(0.25).voxel_m, Some(0.25));
+        assert_eq!(DEFAULT_VOXEL_M, super::super::VOXEL_M_DEFAULT);
     }
 
     #[test]
     #[should_panic(expected = "voxel size")]
     fn new_rejects_zero_voxel() {
         let _ = C1Voxel::new(0.0);
+    }
+
+    #[test]
+    fn voxel_size_is_read_from_config() {
+        let stand = stand_of(vec![tree(1, Species::SugarMaple, 20.0, 30.0, 4.0, 12.0, 2.5, 0.5)]);
+        let dirs = vertical_sun(1.0);
+        let by_config = LightConfig { voxel_m: Some(0.25), ..cfg(0.5) };
+        let a = C1Voxel::default().compute(&stand, &dirs, &by_config);
+        let b = C1Voxel::new(0.25).compute(&stand, &dirs, &cfg(0.5));
+        assert_eq!(a, b);
+        // The override wins over the configured size.
+        let c = C1Voxel::new(0.25).compute(&stand, &dirs, &LightConfig { voxel_m: Some(0.5), ..cfg(0.5) });
+        assert_eq!(a, c);
+    }
+
+    #[test]
+    #[should_panic(expected = "needs a voxel size")]
+    fn missing_voxel_size_panics() {
+        let stand = stand_of(vec![tree(1, Species::SugarMaple, 20.0, 30.0, 4.0, 12.0, 2.5, 0.5)]);
+        let no_voxel = LightConfig { voxel_m: None, ..cfg(1.0) };
+        let _ = C1Voxel::default().compute(&stand, &vertical_sun(1.0), &no_voxel);
+    }
+
+    #[test]
+    fn ray_spacing_is_read_from_config() {
+        let stand = stand_of(vec![tree(1, Species::SugarMaple, 20.0, 30.0, 4.0, 12.0, 2.5, 0.5)]);
+        let dirs = vertical_sun(1.0);
+        let coarse = LightConfig { ray_m: 0.5, ..cfg(1.0) };
+        let res = C1Voxel::default().compute(&stand, &dirs, &coarse);
+        // The energy identity closes at any ray spacing, and the coarser grid still shades.
+        let r = res.energy_residual();
+        assert!(r.summer.abs() < 1e-9 * res.floor.area_m2());
+        assert!(res.transmitted.summer < res.incident.summer * res.floor.area_m2());
+        // A voxel that is not a multiple of the configured ray spacing is rejected.
+        let bad = LightConfig { ray_m: 0.3, ..cfg(1.0) };
+        let panicked = std::panic::catch_unwind(|| {
+            C1Voxel::default().compute(&stand, &dirs, &bad);
+        });
+        assert!(panicked.is_err());
+    }
+
+    #[test]
+    #[should_panic(expected = "torus")]
+    fn rejects_non_torus_block() {
+        let stand = stand_of(vec![tree(1, Species::SugarMaple, 20.0, 30.0, 4.0, 12.0, 2.5, 0.5)]);
+        let open = LightConfig::with_defaults(1.0, false);
+        let _ = C1Voxel::default().compute(&stand, &vertical_sun(1.0), &open);
+    }
+
+    #[test]
+    #[should_panic(expected = "half the block side")]
+    fn rejects_crown_wider_than_half_the_block() {
+        // Radius 33 m in a 64 m block is at least half the side.
+        let stand = stand_of(vec![tree(1, Species::SugarMaple, 20.0, 30.0, 4.0, 12.0, 33.0, 0.5)]);
+        let _ = C1Voxel::default().compute(&stand, &vertical_sun(1.0), &cfg(1.0));
+    }
+
+    #[test]
+    fn deciduous_only_spring_floor_equals_incident() {
+        // Leaf-off: deciduous crowns are transparent in spring, so the spring floor
+        // receives all of its incident light and the spring absorption is zero.
+        let trees = vec![
+            tree(1, Species::SugarMaple, 10.0, 10.0, 4.0, 12.0, 2.5, 0.8),
+            tree(2, Species::YellowBirch, 40.0, 25.0, 3.0, 11.0, 2.0, 0.6),
+        ];
+        let stand = stand_of(trees);
+        let dirs = [
+            Direction { dir: [0.0, 0.7, 0.7], weight: 0.25, pass: Pass::Spring },
+            Direction { dir: [0.0, -0.7, 0.7], weight: 0.25, pass: Pass::Spring },
+            Direction { dir: [0.5, 0.3, 0.8], weight: 0.4, pass: Pass::Summer },
+        ];
+        let res = C1Voxel::default().compute(&stand, &dirs, &cfg(1.0));
+        assert!((res.incident.spring - 0.5).abs() < 1e-12);
+        for &v in &res.floor.values.spring {
+            assert!((v - res.incident.spring).abs() < 1e-12, "spring floor {v}");
+        }
+        assert!(res.absorbed.spring.iter().all(|&a| a == 0.0));
+        assert!((res.transmitted.spring - res.incident.spring * res.floor.area_m2()).abs() < 1e-9);
+        let r = res.energy_residual();
+        assert!(r.spring.abs() < 1e-9 * res.floor.area_m2());
+        assert_eq!(res.check_cells(), Ok(()));
+        // The same crowns still shade in summer, so the test is not vacuous.
+        assert!(res.transmitted.summer < res.incident.summer * res.floor.area_m2());
+    }
+
+    #[test]
+    fn conifers_still_shade_in_spring() {
+        let trees = vec![
+            tree(1, Species::EasternHemlock, 10.0, 10.0, 3.0, 14.0, 2.0, 0.9),
+            tree(2, Species::SugarMaple, 40.0, 25.0, 3.0, 11.0, 2.0, 0.6),
+        ];
+        let stand = stand_of(trees);
+        let dirs = [Direction { dir: [0.0, 0.0, 1.0], weight: 1.0, pass: Pass::Spring }];
+        let res = C1Voxel::default().compute(&stand, &dirs, &cfg(1.0));
+        assert!(crown_total(&res, 0, Pass::Spring) > 0.0, "hemlock absorbs in spring");
+        assert_eq!(crown_total(&res, 1, Pass::Spring), 0.0, "maple is leaf-off in spring");
+        assert!(res.transmitted.spring < res.incident.spring * res.floor.area_m2());
+        let r = res.energy_residual();
+        assert!(r.spring.abs() < 1e-9 * res.floor.area_m2());
     }
 
     #[test]

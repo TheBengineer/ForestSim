@@ -31,8 +31,12 @@
 //!
 //! Approximation: the fine samples are drawn uniformly inside each run rather than
 //! weighted by the sun's energy inside it, so the residual term is unbiased only to
-//! first order in the run width. Coefficients can be negative, so a cell's value
-//! can dip below zero in principle. The T17 harness measures this.
+//! first order in the run width. Coefficients can be negative, so a cell's combined
+//! absorbed or entering value can dip below zero. `compute` clips those to zero
+//! (the energy taken out is an energy note: see `clip_negative`) and then runs
+//! `check_cells`, which panics on any other violation.
+//!
+//! C3 is an optional wrapper. It is not used in production until T18 adopts it.
 //!
 //! Scrambled Sobol: the first two dimensions of the Sobol sequence (van der Corput
 //! and the `x + 1` polynomial), Owen-scrambled with Burley's hash-based nested
@@ -110,6 +114,16 @@ impl<M> C3Cv<M> {
 
 impl<M: LightModel> LightModel for C3Cv<M> {
     fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
+        // Every engine: crown radius below half the block side (periodic images must not overlap).
+        for t in &stand.trees {
+            assert!(
+                t.crown_radius_m < 0.5 * stand.site.block_side_m,
+                "crown radius {} m of tree {} must be below half the block side ({} m)",
+                t.crown_radius_m,
+                t.id,
+                0.5 * stand.site.block_side_m
+            );
+        }
         if dirs.is_empty() {
             return self.inner.compute(stand, dirs, cfg);
         }
@@ -133,8 +147,41 @@ impl<M: LightModel> LightModel for C3Cv<M> {
                 reduce_pass(&self.inner, stand, cfg, &group, a, &sobol, &mut acc);
             }
         }
-        acc.finish(stand, cfg, incident_per_pass(dirs))
+        let mut res = acc.finish(stand, cfg, incident_per_pass(dirs));
+        let _clipped = clip_negative(&mut res);
+        if let Err(msg) = res.check_cells() {
+            panic!("C3Cv: combined response violates the cell checks after clipping: {msg}");
+        }
+        res
     }
+}
+
+/// Clip negative absorbed and entering light to zero, per cell and pass.
+///
+/// The control-variate coefficients can be negative, so a cell's combined response
+/// can dip below zero. Clipping adds `Σ |clipped absorbed|` per pass to the absorbed
+/// total, so the energy residual of a clipped result is that amount (an energy note,
+/// not silently closed). The clipped absorbed energy per pass is returned, mol.
+fn clip_negative(res: &mut LightResult) -> PerPass<f64> {
+    fn clip(v: &mut [f64]) -> f64 {
+        let mut total = 0.0;
+        for x in v.iter_mut() {
+            if *x < 0.0 {
+                total += -*x;
+                *x = 0.0;
+            }
+        }
+        total
+    }
+    let absorbed = PerPass {
+        spring: clip(&mut res.absorbed.spring),
+        summer: clip(&mut res.absorbed.summer),
+        sky: clip(&mut res.absorbed.sky),
+    };
+    clip(&mut res.entering.spring);
+    clip(&mut res.entering.summer);
+    clip(&mut res.entering.sky);
+    absorbed
 }
 
 /// Budget for `n` directions at `fraction`, rounded down.
@@ -958,6 +1005,61 @@ mod tests {
                 assert!(tot <= 0.05, "seed {seed} {pass:?}: stand total error {tot}");
             }
         }
+    }
+
+    /// Test-only: open sky, but cell 0 reports a negative absorbed value, −0.1 per
+    /// unit of incident light. Linear in the direction weights, like a real response.
+    #[derive(Clone, Copy, Debug)]
+    struct NegativeCell;
+
+    impl LightModel for NegativeCell {
+        fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
+            let mut res = OpenSky.compute(stand, dirs, cfg);
+            if !res.absorbed.spring.is_empty() {
+                res.absorbed.spring[0] = -0.1 * res.incident.spring;
+                res.absorbed.summer[0] = -0.1 * res.incident.summer;
+                res.absorbed.sky[0] = -0.1 * res.incident.sky;
+            }
+            res
+        }
+    }
+
+    #[test]
+    fn clip_negative_zeroes_absorbed_and_entering_and_reports_energy() {
+        let mut res = OpenSky.compute(&test_stand(1), &[], &light_cfg());
+        res.offsets = vec![0, 2];
+        res.absorbed = PerPass { spring: vec![-0.5, 1.0], summer: vec![0.2, 0.3], sky: vec![0.0, -0.25] };
+        res.entering = PerPass { spring: vec![0.4, 2.0], summer: vec![0.5, 0.4], sky: vec![0.0, 0.0] };
+        let clipped = clip_negative(&mut res);
+        assert!((clipped.spring - 0.5).abs() < 1e-15);
+        assert_eq!(clipped.summer, 0.0);
+        assert!((clipped.sky - 0.25).abs() < 1e-15);
+        assert_eq!(res.absorbed.spring, vec![0.0, 1.0]);
+        assert_eq!(res.absorbed.sky, vec![0.0, 0.0]);
+        assert_eq!(res.entering.summer, vec![0.5, 0.4]);
+        assert!(res.absorbed.spring.iter().chain(&res.absorbed.summer).chain(&res.absorbed.sky).all(|&a| a >= 0.0));
+        assert_eq!(res.check_cells(), Ok(()));
+    }
+
+    #[test]
+    fn wrapper_clips_negative_absorbed_light_and_passes_the_cell_checks() {
+        let stand = test_stand(6);
+        let dirs = year_set(6, 2034);
+        let cfg = light_cfg();
+        // Every pass has a negative combined response in cell 0 before clipping.
+        let model = C3Cv::new(NegativeCell, C3Config::new(6, 2034));
+        let res = model.compute(&stand, &dirs, &cfg);
+        for pass in Pass::ALL {
+            assert_eq!(res.absorbed.get(pass)[0], 0.0, "{pass:?} cell 0 not clipped");
+            assert!(res.absorbed.get(pass).iter().all(|&a| a >= 0.0), "{pass:?} has negative absorbed");
+        }
+        assert_eq!(res.check_cells(), Ok(()));
+        // The inner open-sky model closes energy, and clipping raises cell 0 from its
+        // negative value to zero. Here the absorbed total is then zero and the floor
+        // takes all incident light, so the identity still closes exactly.
+        let r = res.energy_residual();
+        let area = res.floor.area_m2();
+        assert!(r.summer.abs() < 1e-9 * res.incident.summer.max(1.0) * area, "summer residual {}", r.summer);
     }
 
     #[test]

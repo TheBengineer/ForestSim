@@ -105,6 +105,18 @@
       </div>
     </div>
     <div class="card" style="margin-top:16px;"><h3>Provenance</h3><div id="rProv" class="kv"></div></div>
+    <div class="card" id="vox" style="margin-top:16px;" hidden>
+      <h3>Voxels (light c1, torus)</h3>
+      <div style="display:flex; gap:10px; align-items:center; margin-bottom:8px;">
+        <label>Year <input type="range" id="vYear" min="0" max="0" value="0" style="width:260px;"></label>
+        <span id="vYr" class="muted" style="white-space:nowrap;"></span>
+        <span class="hint">Left: column optical depth, sum of k·voxel size over height, per ground cell. Right: mean extinction k per height layer.</span>
+      </div>
+      <div class="grid">
+        <div><canvas id="vTop" style="height:340px;"></canvas></div>
+        <div><canvas id="vProf" style="height:340px;"></canvas></div>
+      </div>
+    </div>
   </section>
 
   <section id="compare" hidden>
@@ -118,6 +130,7 @@
 </main>
 
 <script>
+const START_AGE = 2000;
 const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600'];
 const STAGES = ['s1','s2','s3','s4','g1','h1','h2','h3','smoke','validate','verify'];
 const REG = {};
@@ -235,7 +248,61 @@ async function showRun(stage, point) {
     ['git commit', meta.git_commit || '–'], ['params hash', meta.params_hash || '–'], ['registry version', meta.registry_version || '–'],
     ['sun config', meta.sun_config || '–'], ['initial stand', meta.initial_stand || '–'], ['years · seed', `${meta.years ?? '–'} · ${meta.seed ?? '–'}`],
     ['seconds', fmt(meta.seconds, 1)], ['known bad', meta.known_bad || 'no']].map(([a,b]) => `<div>${a}</div><div>${esc(b)}</div>`).join('');
+  if (meta.has_voxels) await showVoxels(stage, point); else document.getElementById('vox').hidden = true;
 }
+
+/* ---------- voxels ---------- */
+let voxCache = null, voxKey = null;
+async function showVoxels(stage, point) {
+  const box = document.getElementById('vox');
+  const key2 = stage + '/' + point;
+  if (voxKey !== key2) {
+    voxCache = await getJSON('data/vox_' + stage + '_' + point + '.json');
+    voxKey = key2;
+    const sl = document.getElementById('vYear');
+    sl.min = 0; sl.max = voxCache.years.length - 1; sl.value = sl.max;
+  }
+  box.hidden = false;
+  drawVoxelYear(Number(document.getElementById('vYear').value));
+}
+function drawVoxelYear(i) {
+  if (!voxCache) return;
+  const y = voxCache.years[i];
+  document.getElementById('vYr').textContent = `year ${y} (age ${y - START_AGE})`;
+  const n = voxCache.n, grid = voxCache.top[String(y)];
+  const cv = document.getElementById('vTop');
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const vmax = Math.max(1e-9, ...grid);
+  const side = Math.min(w, h - 20), cell = side / n, ox = (w - side) / 2, oy = 6;
+  for (let iy = 0; iy < n; iy++) for (let ix = 0; ix < n; ix++) {
+    const t = Math.min(1, grid[iy * n + ix] / vmax);
+    g.fillStyle = `rgba(0,138,23,${(0.05 + 0.95 * t).toFixed(3)})`;
+    g.fillRect(ox + ix * cell, oy + iy * cell, cell + 0.5, cell + 0.5);
+  }
+  g.fillStyle = '#888'; g.font = '11px system-ui';
+  g.fillText(`max ${vmax.toFixed(2)} (k·m per column)`, 8, h - 6);
+  // layer profile: mean k per height layer
+  const pc = document.getElementById('vProf');
+  const pw = pc.clientWidth, ph = pc.clientHeight;
+  pc.width = pw * dpr; pc.height = ph * dpr;
+  const q = pc.getContext('2d'); q.setTransform(dpr,0,0,dpr,0,0); q.clearRect(0,0,pw,ph);
+  const vals = voxCache.layers[String(y)], hs = voxCache.height_m;
+  const kmax = Math.max(1e-9, ...vals);
+  const left = 48, right = 10, top = 8, bottom = 22, bw = pw - left - right, bh = ph - top - bottom;
+  const rowH = bh / Math.max(1, vals.length);
+  q.font = '11px system-ui'; q.fillStyle = '#888';
+  vals.forEach((v, j) => {
+    const y0 = top + bh - (j + 1) * rowH;
+    q.fillStyle = 'rgba(37,125,224,0.75)';
+    q.fillRect(left, y0 + 1, (v / kmax) * bw, Math.max(1, rowH - 2));
+    if (j % Math.ceil(vals.length / 12) === 0) { q.fillStyle = '#888'; q.fillText(hs[j].toFixed(1) + ' m', 4, y0 + rowH / 2 + 4); }
+  });
+  q.fillStyle = '#888';
+  q.fillText(`mean k per layer, max ${kmax.toFixed(3)} /m`, left, ph - 6);
+}
+document.getElementById('vYear').addEventListener('input', e => drawVoxelYear(Number(e.target.value)));
 
 /* ---------- compare view ---------- */
 async function showCompare() {

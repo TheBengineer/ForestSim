@@ -893,6 +893,17 @@ pub fn step_year_with_light(
 ///
 /// The stand is updated in place. Rows are returned in order; the caller writes them.
 pub fn run(stand: &mut Stand, s: &Settings, model: &dyn LightModel) -> Result<RunOutput, String> {
+    run_observed(stand, s, model, |_, _| {})
+}
+
+/// As [`run`], calling `on_year(stand, year)` after each simulated year, with the stand in its state
+/// at the end of that year. Used to export per-year voxel data.
+pub fn run_observed<F: FnMut(&Stand, i32)>(
+    stand: &mut Stand,
+    s: &Settings,
+    model: &dyn LightModel,
+    mut on_year: F,
+) -> Result<RunOutput, String> {
     stand.validate()?;
     let start = stand.year;
     let mut out = RunOutput::default();
@@ -908,6 +919,7 @@ pub fn run(stand: &mut Stand, s: &Settings, model: &dyn LightModel) -> Result<Ru
         out.tree_rows.extend(year_out.tree_rows);
         out.stand_rows.push(year_out.stand_row);
         out.checks.extend(year_out.checks);
+        on_year(stand, year);
     }
     Ok(out)
 }

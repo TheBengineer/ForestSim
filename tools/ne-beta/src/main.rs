@@ -178,25 +178,35 @@ fn cmd_run(args: &[String]) -> Result<String, String> {
     let model = sim::light_model(settings.options.light, &settings)?;
     let mut stand = built.stand;
     let started = std::time::Instant::now();
-    let out = sim::run(&mut stand, &settings, model.as_ref())?;
-    let secs = started.elapsed().as_secs_f64();
-    if let Some(vpath) = opt(args, "--voxels-out") {
-        if settings.options.light != LightKind::C1 {
-            return Err("--voxels-out needs --light c1 (the voxel model)".into());
+    let voxel_path = opt(args, "--voxels-out");
+    if voxel_path.is_some() && settings.options.light != LightKind::C1 {
+        return Err("--voxels-out needs --light c1 (the voxel model)".into());
+    }
+    // Voxels are exported after every simulated year, so the file holds the whole run.
+    let mut vox_csv = String::from("year,ix,iy,iz,x_m,y_m,z_m,voxel_m,k_per_m,owners,dominant_tree\n");
+    let mut vox_rows = 0usize;
+    let v = settings.voxel_m;
+    let out = sim::run_observed(&mut stand, &settings, model.as_ref(), |st, year| {
+        if voxel_path.is_none() {
+            return;
         }
-        let v = settings.voxel_m;
-        let rows = ne_beta::light::c1_voxel::voxel_rows(&stand, v);
-        let mut csv = String::from("year,ix,iy,iz,x_m,y_m,z_m,voxel_m,k_per_m,owners,dominant_tree\n");
-        for r in &rows {
-            csv.push_str(&format!(
+        for r in &ne_beta::light::c1_voxel::voxel_rows(st, v) {
+            vox_csv.push_str(&format!(
                 "{},{},{},{},{:.3},{:.3},{:.3},{},{:.6},{},{}\n",
-                stand.year, r.ix, r.iy, r.iz,
+                year, r.ix, r.iy, r.iz,
                 (r.ix as f64 + 0.5) * v, (r.iy as f64 + 0.5) * v, (r.iz as f64 + 0.5) * v,
                 v, r.k_per_m, r.owners, r.dominant_tree
             ));
+            vox_rows += 1;
         }
-        std::fs::write(vpath, csv).map_err(|e| format!("{vpath}: {e}"))?;
-        eprintln!("wrote {} occupied voxels to {vpath}", rows.len());
+    })?;
+    let secs = started.elapsed().as_secs_f64();
+    if let Some(vpath) = voxel_path {
+        if let Some(parent) = std::path::Path::new(vpath).parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{vpath}: {e}"))?;
+        }
+        std::fs::write(vpath, vox_csv).map_err(|e| format!("{vpath}: {e}"))?;
+        eprintln!("wrote {vox_rows} voxel rows over {} years to {vpath}", settings.options.years);
     }
     let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit());
     sim::write_run(&out_dir, &out, &manifest).map_err(|e| format!("{}: {e}", out_dir.display()))?;

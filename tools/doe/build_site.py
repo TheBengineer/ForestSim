@@ -122,6 +122,50 @@ def registry_defaults():
     return out
 
 
+def build_voxels(run_dir, out_path):
+    """Aggregate a voxels.csv (from sim --voxels-out, light c1) per year.
+
+    Writes {"years": [...], "n": grid side, "voxel_m": ..., "height_m": [...], "top": {year: [...]},
+    "layers": {year: [...]}} where top is the column optical depth sum(k_per_m * voxel_m) over z
+    per (ix, iy), row-major, and layers is the mean k_per_m of occupied voxels per z layer.
+    """
+    path = run_dir / "voxels.csv"
+    if not path.exists():
+        return False
+    cols = {}   # year -> {(ix,iy): depth}
+    layer = {}  # year -> {iz: [sum k, count]}
+    n = 0
+    voxel_m = None
+    z_of = {}
+    for r in csv.DictReader(path.open()):
+        y = int(r["year"]); ix = int(r["ix"]); iy = int(r["iy"]); iz = int(r["iz"])
+        k = float(r["k_per_m"]); vm = float(r["voxel_m"])
+        voxel_m = vm
+        n = max(n, ix + 1, iy + 1)
+        z_of[iz] = float(r["z_m"])
+        cols.setdefault(y, {})
+        cols[y][(ix, iy)] = cols[y].get((ix, iy), 0.0) + k * vm
+        lay = layer.setdefault(y, {})
+        acc = lay.setdefault(iz, [0.0, 0])
+        acc[0] += k; acc[1] += 1
+    if not cols:
+        return False
+    years = sorted(cols)
+    zs = sorted(z_of)
+    top = {}
+    layers = {}
+    for y in years:
+        grid = [0.0] * (n * n)
+        for (ix, iy), v in cols[y].items():
+            grid[iy * n + ix] = round(v, 3)
+        top[str(y)] = grid
+        layers[str(y)] = [round(layer[y][iz][0] / layer[y][iz][1], 4) if iz in layer[y] else 0.0 for iz in zs]
+    out = {"years": years, "n": n, "voxel_m": voxel_m, "height_m": [round(z_of[iz], 2) for iz in zs],
+           "top": top, "layers": layers}
+    out_path.write_text(json.dumps(out, separators=(",", ":")))
+    return True
+
+
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
     results = read_results()
@@ -162,6 +206,8 @@ def main():
                 "params": {k[2:]: to_float(v) for k, v in res.items() if k.startswith("p_")} if res else {},
             }
             index.append(entry)
+            has_vox = build_voxels(run_dir, DATA / f"vox_{stage}_{point}.json")
+            entry["has_voxels"] = has_vox
             if (run_dir / "stand_annual.csv").exists():
                 by_stage.setdefault(stage, {})[point] = {
                     "series": read_stand(run_dir / "stand_annual.csv"),

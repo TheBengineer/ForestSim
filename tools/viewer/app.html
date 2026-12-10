@@ -2108,7 +2108,8 @@ function drawWaterfall(cv, years, counts, binW, maxC, colorOf, xLabel, xStep, tY
 function drawSizeCharts(t) {
   var D = sizeData();
   if (!D.years.length) {
-    [el.cDBHW, el.cHTW].forEach(function (cv) { prep(cv); });
+    var note = S.stands ? 'No live trees in this year.' : CHART_EMPTY;
+    chartNote(el.cDBHW, note); chartNote(el.cHTW, note);
     el.spGrid.innerHTML = '';
     el.capDBHW.textContent = 'Diameter by year · no live trees in this stand';
     el.capHTW.textContent = 'Height by year · no live trees in this stand';
@@ -2153,16 +2154,28 @@ function fillStandSelect() {
   if (ids.length) S.selected = +el.stand.value;
 }
 
+// an empty chart says why it is empty, instead of showing a blank box
+var CHART_EMPTY = 'Press Play to grow the stand. Each simulated year adds a point.';
+function chartNote(cv, text) {
+  var g = prep(cv); if (!g) return;
+  g.ctx.fillStyle = '#5b6257'; g.ctx.textAlign = 'center'; g.ctx.textBaseline = 'middle';
+  g.ctx.font = '12px system-ui, sans-serif';
+  g.ctx.fillText(text, g.w / 2, g.h / 2);
+}
+
 function drawCharts(t) {
   var rows = S.stands && S.stands.get(+el.stand.value);
   if (!rows || !rows.length) {
     el.standInfo.textContent = S.stands ? 'No stand selected.' : 'Press Play to grow the stand.';
-    ['cBA', 'cTPA', 'cQMD', 'cSAW', 'cStock'].forEach(function (k) { prep(el[k]); });
+    ['cBA', 'cTPA', 'cQMD', 'cSAW'].forEach(function (k) { chartNote(el[k], S.stands ? 'No stand selected.' : CHART_EMPTY); });
+    chartNote(el.cStock, S.stands ? 'No stand selected.' : CHART_EMPTY);
     drawSizeCharts(t);
     return;
   }
   var r0 = rows[0];
-  el.standInfo.textContent = 'stand ' + r0.id + ' · origin (' + fmt(r0.ox) + ', ' + fmt(r0.oy) + ') ft · ba_target ' + fmt(r0.bt) + ' ft²/ac · site index ' + fmt(r0.si) + ' ft (placeholder)';
+  // the beta engine reports no target basal area or site index (0 is its placeholder), so those are shown only when set
+  el.standInfo.textContent = 'stand ' + r0.id + ' · origin (' + fmt(r0.ox) + ', ' + fmt(r0.oy) + ') ft' +
+    (r0.bt ? ' · ba_target ' + fmt(r0.bt) + ' ft²/ac' : '') + (r0.si ? ' · site index ' + fmt(r0.si) + ' ft' : '');
   var lastYear = rows[rows.length - 1].yr;
   function series(key) { return rows.map(function (r) { return [r.yr, r[key]]; }).filter(function (p) { return isFinite(p[1]); }); }
   function lineOpt(key, color, extra) {
@@ -2181,6 +2194,8 @@ function drawCharts(t) {
   cap('capSAW', 'Sawtimber basal area, ft²/ac (&gt; 10.5 in)', 'saw');
 
   drawLine(el.cBA, lineOpt('ba', '#2b6cb0', function (o) {
+    // the beta engine reports bt = 0 (a placeholder): no target line is drawn then
+    if (!r0.bt) return;
     o.hLines.push({ y: r0.bt, color: '#888', label: 'ba_target ' + fmt(r0.bt) });
     o.yMax = Math.max(o.yMax, r0.bt * 1.1);
   }), t);
@@ -2201,24 +2216,34 @@ function setT(t) {
 function draw() {
   var t = S.t;
   if (renderer) {
-    applyCamera();
-    if (SIM.frames.length) {
-      // a live run: the frame of the slider's year, drawn as logged (no interpolation)
-      var k = simFrameIndex(t);
-      if (k !== SIM.shown) simShowFrame(k);
-      t = SIM.frames[k].year;
+    try {
+      applyCamera();
+      if (SIM.frames.length) {
+        // a live run: the frame of the slider's year, drawn as logged (no interpolation)
+        var k = simFrameIndex(t);
+        if (k !== SIM.shown) simShowFrame(k);
+        t = SIM.frames[k].year;
+      }
+      renderTrees(t, true);
+      renderer.render(scene, camera);
+    } catch (err) {
+      // a 3D error must not stop the charts or the playback loop
+      console.error('3D view:', err);
     }
-    renderTrees(t, true);
-    renderer.render(scene, camera);
   }
   updateYearLabel(S.t);
-  drawCharts(S.t);
+  try {
+    drawCharts(S.t);
+  } catch (err) {
+    console.error('charts:', err);
+  }
 }
 
 function frame(ts) {
   var Y = timeline();
   if (S.playing && Y && Y.length) {
-    var dt = S.lastTs ? (ts - S.lastTs) / 1000 : 0;
+    // at most half a second of playback per step: a throttled hidden tab must not jump the playhead
+    var dt = S.lastTs ? Math.min(0.5, (ts - S.lastTs) / 1000) : 0;
     var t = S.t + dt * (+el.speed.value);
     if (t > Y[Y.length - 1]) {
       if (SIM_MODE) {
@@ -2234,7 +2259,6 @@ function frame(ts) {
   }
   S.lastTs = S.playing ? ts : 0;
   if (S.dirty) { S.dirty = false; draw(); }
-  requestAnimationFrame(frame);
 }
 
 // ---- events ----------------------------------------------------------------
@@ -2724,7 +2748,12 @@ updateTimeline();
 buildLegend();
 el.look.dispatchEvent(new Event('change'));
 updateSelUI();
-requestAnimationFrame(frame);
+// the frame loop runs on animation frames. A hidden tab or pane gets none, so when no frame has
+// come for half a second, a timer runs the same loop (the charts and the run keep going)
+var lastAnimFrame = 0;
+function loop(ts) { lastAnimFrame = performance.now(); requestAnimationFrame(loop); frame(ts); }
+requestAnimationFrame(loop);
+setInterval(function () { if (performance.now() - lastAnimFrame > 500) frame(performance.now()); }, 250);
 // the simulation page: no data files; species colours on open, realistic look (set above)
 document.body.classList.add('simmode');
 el.colorBy.value = 'species';

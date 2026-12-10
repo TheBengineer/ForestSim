@@ -1340,38 +1340,39 @@ mod tests {
         assert!(err.contains("light_ray_m"), "error names the pending row: {err}");
     }
 
-    /// Test double: each crown cell absorbs a fixed share of the light that enters it,
-    /// and the floor gets the rest, so energy closes by construction. It exercises
-    /// growth, carry-over and mortality, which OpenSky never does.
+    /// Test double: a uniform partial canopy. The floor transmits half the incident light,
+    /// and each tree takes an equal share of the rest, spread over its cells by leaf area.
+    /// Units are light times plot area, so energy closes by construction
+    /// (incident = transmitted + absorbed). It exercises growth, carry-over and mortality,
+    /// which OpenSky never does.
     struct TestCanopy;
 
     impl LightModel for TestCanopy {
         fn compute(&self, stand: &Stand, dirs: &[crate::light::Direction], cfg: &LightConfig) -> LightResult {
             let mut res = OpenSky.compute(stand, dirs, cfg);
             let inc = res.incident.clone();
-            let mut total = PerPass { spring: 0.0, summer: 0.0, sky: 0.0 };
+            let area = res.floor.area_m2();
+            let transmit = 0.5;
+            let n_trees = stand.trees.len().max(1) as f64;
             let mut k = 0;
             for t in &stand.trees {
+                let la_tree: f64 = t.cells.leaf_area_m2.iter().sum::<f64>().max(1e-12);
                 for c in 0..t.cells.n_cells() {
-                    let f = (0.05 * t.cells.leaf_area_m2[c]).min(1.0);
-                    res.absorbed.spring[k] = f * inc.spring;
-                    res.absorbed.summer[k] = f * inc.summer;
-                    res.absorbed.sky[k] = f * inc.sky;
-                    res.entering.spring[k] = inc.spring;
-                    res.entering.summer[k] = inc.summer;
-                    res.entering.sky[k] = inc.sky;
-                    total.spring += res.absorbed.spring[k];
-                    total.summer += res.absorbed.summer[k];
-                    total.sky += res.absorbed.sky[k];
+                    let w = (1.0 - transmit) / n_trees * t.cells.leaf_area_m2[c] / la_tree;
+                    res.absorbed.spring[k] = w * inc.spring * area;
+                    res.absorbed.summer[k] = w * inc.summer * area;
+                    res.absorbed.sky[k] = w * inc.sky * area;
+                    res.entering.spring[k] = inc.spring * area;
+                    res.entering.summer[k] = inc.summer * area;
+                    res.entering.sky[k] = inc.sky * area;
                     k += 1;
                 }
             }
-            let area = res.floor.area_m2();
-            let floor = |i: f64, t: f64| ((i * area - t) / area).max(0.0);
+            let n_floor = res.floor.n * res.floor.n;
             res.floor.values = PerPass {
-                spring: vec![floor(inc.spring, total.spring); res.floor.n * res.floor.n],
-                summer: vec![floor(inc.summer, total.summer); res.floor.n * res.floor.n],
-                sky: vec![floor(inc.sky, total.sky); res.floor.n * res.floor.n],
+                spring: vec![transmit * inc.spring; n_floor],
+                summer: vec![transmit * inc.summer; n_floor],
+                sky: vec![transmit * inc.sky; n_floor],
             };
             res.transmitted = PerPass {
                 spring: res.floor.values.spring[0] * area,
@@ -1649,7 +1650,7 @@ mod tests {
     }
 
     #[test]
-    fn trees_grow_and_some_die_under_a_partial_canopy() {
+    fn trees_grow_under_a_partial_canopy() {
         let s = settings(2, 30);
         let mut stand = demo(&s);
         let start_dbh: f64 = stand.trees.iter().map(|t| t.dbh_cm).sum();

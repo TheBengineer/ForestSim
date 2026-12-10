@@ -1,0 +1,59 @@
+compartment,gross_acres,single_tree,groups,shelterwood,clearcut,patch,d_limit,thin,reserve,uncommitted,second_growth,cut_years_noted,treatment_note,pdf_page
+1,36,,,,,,,,,X,yes,,Farm woodlot study; C-1 second-growth portion,1
+2,38,X,,,,,,,,,yes,1963;1964;early 1990s,Solomon density study (C-2/13/14); 1/3-ac plots; 2nd treatment thinned,1
+3,22,,,,,,,,,X,yes,,No past silvicultural use of note,1
+4,38,,,X,,,,,,,?,1959;2017 (planned),1st selective cut 1959; planned low-density shelterwood 2017,1
+5,46,,X,,,,,,,,no,1937-1941;1951;1960-1961;1992-1994;2017 (planned),Group selection since 1937,1
+6,64,,X,,,,,,,,no,1937-1941;1951;1960-1961;1992-1994;2017 (planned),Group selection since 1937,1
+7,28,,,X,,,,,,,yes,2005-2007,White pine shelterwood; NOGO nesting/foraging buffer,2
+8,29,,,X,,,,,,,yes,2005-2007,White pine shelterwood; NOGO nesting/foraging buffer,2
+9,51,,,,,,,,,X,yes,,Devoted to pathology projects,2
+10,28,,,,,,,,,X,yes,,Devoted to pathology projects,2
+11,46,,,,,X,,,,,yes,,Ameriflux/NEON plots throughout (column read as Patch),2
+12,25,,,,,X,,,,,yes,2017 (planned),Patch cut planned to regenerate aspen (column read as Patch),2
+13,52,X,,,,,,,,,yes,1963;1964;early 1990s,Solomon density study (C-2/13/14),2
+14,40,X,,,,,,,,,yes,1963;1964;early 1990s,Solomon density study (C-2/13/14); fertilization plots (Safford 1974) location unknown,2
+15,63,,X,,,,,,,,yes,1954;2006-2007,Group selection; 12 groups cut 1954; 2006-2007 conifer and hardwood groups,3
+16,54,,,,,,,,,X,yes,1936,Jensen thinning study 1936; 1938 hurricane damage; future deferred shelterwood possible,3
+17,39,X,,,,,,,,,"yes, northern 1/4",1962;1963;1964,Marquis strip cuts 1962-64 in northern 1/4; CPL intensity plots,3
+18,61,,,,,X,,,,,yes,1968;1998;2017 (planned),10-ac clearcut/fertilized 1968; 2 patch cuts 1998; 1 patch planned 2017 (column read as Patch),3
+19,26,,,,,,,,X,,partly yes,,Reserve; softwood old growth near brook,3
+20,40,,,,X,,,,,,partly yes,,Terrestrial salamander study (column read as Clearcut),3
+21,47,,,X,,,,,,,no,1984;1992-1994,Farm woodlot study; Tubbs and Leak dense shelterwood 1984; overstory removal 1992-94,3
+22,48,,,,X,,,X,,,no,1933-1935;1964 (uncertain);2003,Clearcut 1933-35; Marquis thinning ~1964; commercial thinning 2003 (Thin vs Reserve column read from image; verify),3
+23,48,X,,,,,,,,,no,1952;1986-1988;2010-2014,STS improvement cut 1952; cuts 1986-88 and 2010-14,3
+24,46,,,,,,,,,X,yes,,No past use; too noisy for bird surveys,4
+25,58,,,,,,,,X,,?,,Reserve; old softwoods (column read as Reserve),4
+26,79,,,,,,,,X,,no,,Reserve; old hardwood/softwood,4
+27,77,X,,,,,,,,,no,1951;1986-1988;2010-2014,STS study; improvement cut 1951; cuts 1986-88 and 2010-14,4
+28,53,,,,X,,,,,,no,1967,49-acre block clearcut late 1967; NPK fertilized and limed,4
+29,71,,,,,,,,,X,no,,Old softwood; very rocky,4
+30,51,,,,,,,,,X,no,1958;early-mid 1960s,STS improvement cut 1958; harvest early-mid 1960s,4
+31,56,,X,,,,,,,,no,1953;1957;1962-1964;1999-2000,Group selection; re-entered 1999-2000,4
+32,63,,,,,,,,,X,no,1956,STS improvement cut 1956,4
+33,61,,,,,,,,,X,no,1955,STS improvement cut 1955; Bartlett Ridge old growth,5
+34,37,,,,,,,,,X,no,1951-1955,Liquidation harvest to 25 ft2 BA,5
+35,35,,,X,,,,,,X,no,1953-1965;1956;2000-2001,STS improvement 1956; STS harvest 1953-65; low-density shelterwood winter 2000-01 (Uncommitted column read as x^h),5
+36,53,,,,X,,,,,X,no,1951-1955;1998-2000,D-limit 1951-55; late fall clearcut lower 15+ acres 1998-2000 (Clearcut and Uncommitted read from image),5
+37,47,,,,,,X,,,X,no,1951-1955;1998-2000,D-limit 1951-55 and second D-limit 1998-2000,5
+38,47,,,,,,,,,X,no,1954,STS improvement cut 1954,5
+39,74,,,,,,,,X,,no,,No past silvicultural use of note; reserve,5
+40,213,,,,,,,,X,,no,,No past silvicultural use of note; reserve,5
+41,69,,,,,,,,,X,no,1952;mid-1960s,STS improvement cut 1952; Sedon harvest mid-1960s,5
+42,35,X,,,,,,,,,no,1952;1976;1992;2017-2019 (planned),STS 4th cut planned 2017-2019,6
+43,68,X,,,,,,,,,no,1957;1998-2000,STS improvement cut 1957; second cut 1998-2000,6
+44,37,,,,,X,,,,,no,1956;2012;2017 (planned),Small patches (column read as Patch); 1st cut year unreadable,6
+45,59,,,,,X,,,,,no,1958;1958-1959;1998-1999;2017 (planned),Patch openings 1958; patch cuts 1998-99; patch planned 2017,6
+46,68,X,,,X,,,,,,no,1957;1998-2000,STS improvement 1957; second cut 1998-2000 (Clearcut column read from image),6
+47,38,,,,,,,,,X,no,1957,STS improvement cut 1957,6
+48,112,,,,,,,,X,,no,,No past silvicultural use of note; reserve,6
+E1,114,,,,,,,,,X,no,,Old northern red oak; BEF expansion 2005,6
+E2,221,,,X,X,,,,,,?,1970s;1990;2010-2014;2017-2019 (planned),Perkey clearcuts 1970s; small clearcut 1990; shelterwood 2010-14,7
+E3,111,,,,,,,,,X,?,1970s,Large Perkey clearcut 1970s; CTM treatments,7
+E4,68,,,,,,,,,X,no,1970s,Large Perkey clearcut 1970s,7
+E5,61,,,,,,,,,X,no,1970s,Large Perkey clearcut 1970s,7
+E6,97,,,,,,,,,X,no,,No past silvicultural use of note,7
+E7,87,,,X,,,,,,,partly yes,2010-2014,First softwood strip cuts 2010-14 (Shelterwood column read as x^c),7
+E8,92,,,,,,,,,X,partly yes,1970s,Large Perkey clearcut 1970s,7
+E9,33,,,,,,,,,X,?,,No past silvicultural use of note,7
+E10,25,,,,,,,,,X,?,,No past silvicultural use of note,7

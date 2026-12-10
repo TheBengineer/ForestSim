@@ -1,0 +1,922 @@
+[
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-1491lne93-037-0002-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/1491LNE93-037_0002.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-23687-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/23687.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-40927-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/40927.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-47053-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/47053.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-53507-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/53507.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-63551-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/63551.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-66536-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/66536.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-govpub-a13-purl-gpo38112-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/GOVPUB-A13-PURL-gpo38112.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-hibbs-ecology-1983-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/Hibbs_Ecology_1983.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-ne-rp139-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/ne_rp139.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-ne-rp606-pdf",
+  "path": "/home/ben/projects/Kairon/research/PDFs/ne_rp606.pdf",
+  "group": "dump-pdf",
+  "method": "agent",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-hf029-01-sum-csv",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/hf029-01-sum.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-hf029-02-pollen-csv",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/hf029-02-pollen.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-hf037-01-stand-csv",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/hf037-01-stand.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-hf037-02-summary-csv",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/hf037-02-summary.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-cms-methodology-compa",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_CMS_Methodology_CompartmentPlotList.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-cms-methodology-dataa",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_CMS_Methodology_DataAvailability_byPlot.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-compartment-history-c",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Compartment_History.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-inventory-height-2015",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Inventory_Height_2015-2017.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-inventory-overstory-1",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Inventory_Overstory_1931-1992.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-inventory-overstory-2",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Inventory_Overstory_2001-2003.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-inventory-overstory-2",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Inventory_Overstory_2015-2017.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-inventory-sapling-201",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Inventory_Sapling_2015-2017.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-inventory-seedling-20",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Inventory_Seedling_2015-2017.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-bef-literature-prior-to-2",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/BEF_Literature_prior_to_2000.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-data-variable-descriptions-csv",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Data/_variable_descriptions.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-codes-spec",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Codes_SpeciesList.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-graphics-o",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Graphics_OverviewMaps.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-graphics-p",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Graphics_PlotLayouts.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-methodolog",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Methodology_CompartmentAcreage_TreatmentList.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-methodolog",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Methodology_FieldManual_1954.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-methodolog",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Methodology_Field_1931-2017.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-methodolog",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Methodology_Monumentation.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-size",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_SizeOfOpeningStudyPlan_1997.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-size",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_SizeOfOpeningStudyPlan_Supplement_2006.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-size",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_SizeOfOpeningStudyPlan_Update_2004.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-size",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_SizeOfOpeningStudyPlan_Update_2010.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-size",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_SizeOfOpeningStudyPlan_Update_2013.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-size",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_SizeOfOpeningStudyPlan_Update_2014.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-work",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_WorkingPlanRevision_Part1_1961.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-plans-work",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_Plans_WorkingPlan_1951.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-cms-qaqc-treet",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_CMS_QAQC_Treetap_guide_data_reconciliation_2003.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-expansion-map-",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_Expansion_Map_East.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "home-ben-projects-kairon-research-pdfs-data-rds-2017-0036-2-supplements-bef-expansion-map-",
+  "path": "/home/ben/projects/Kairon/research/PDFs/data/RDS-2017-0036-2/Supplements/BEF_Expansion_Map_South.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-decision-memo-1990-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Decision_Memo_1990.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-decision-memo-2011-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Decision_Memo_2011.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-density-equations-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Density_Equations.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-environmental-analysis-1990-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Environmental_Analysis_1990.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-herbicides-record-1985-1987-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Herbicides_Record_1985-1987.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-maple-decline-report-1987-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Maple_Decline_Report_1987.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-maps-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Maps.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-species-code-key-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Species_Code_Key.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-study-plan-1979-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Study_Plan_1979.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-study-plan-2015-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Study_Plan_2015.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-supplements-kaneef-s76-work-history-pdf",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Supplements/KaneEF_S76_Work_History.pdf",
+  "group": "dump-supplement",
+  "method": "catalog",
+  "kind": "pdf",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-data-kaneef-s76-block1-additional-info-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Data/KaneEF_S76_Block1_Additional_Info.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-data-kaneef-s76-block1-diameter-data-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Data/KaneEF_S76_Block1_Diameter_Data.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-data-kaneef-s76-block2-additional-info-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Data/KaneEF_S76_Block2_Additional_Info.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-data-kaneef-s76-block2-diameter-data-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Data/KaneEF_S76_Block2_Diameter_Data.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-data-kaneef-s76-block3-additional-info-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Data/KaneEF_S76_Block3_Additional_Info.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-sources-rds-2016-0002-data-kaneef-s76-block3-diameter-data-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/sources/RDS-2016-0002/Data/KaneEF_S76_Block3_Diameter_Data.csv",
+  "group": "dump-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-bartlett-compartment-stand-metrics-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/bartlett-compartment-stand-metrics.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-fia-species-dbh-northeast-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/fia-species-dbh-northeast.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-maine-stumpage-2024-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/maine-stumpage-2024.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-forest-response-model-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-forest-response-model.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-geology-cross-section-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-geology-cross-section.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-geology-index-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-geology-index.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-geology-maine-nh-ct-notes-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-geology-maine-nh-ct-notes.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-geology-vermont-marble-band-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-geology-vermont-marble-band.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-map-reading-procedure-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-map-reading-procedure.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-session-handoff-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-session-handoff.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-site-class-design-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-site-class-design.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-site-index-curves-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-site-index-curves.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-soils-calcareous-and-drainage-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-soils-calcareous-and-drainage.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-source-access-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-source-access.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-stand-data-comparison-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-stand-data-comparison.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-stand-generator-plan-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-stand-generator-plan.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-ne-usda-guide-site-and-soil-notes-md",
+  "path": "/home/ben/projects/ForestSim/docs/research/ne-usda-guide-site-and-soil-notes.md",
+  "group": "research-md",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-nh-fs615-2020-product-output-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/nh-fs615-2020-product-output.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-nrs132-appendix-tables-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/nrs132-appendix-tables.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-published-stand-data-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/published-stand-data.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-research-stand-observations-csv",
+  "path": "/home/ben/projects/ForestSim/docs/research/stand-observations.csv",
+  "group": "research-csv",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-notes-python-simulator-retired-md",
+  "path": "/home/ben/projects/ForestSim/docs/notes/python-simulator-retired.md",
+  "group": "notes",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-handoff-2026-12-07-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/handoff-2026-12-07.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-handoff-island-forest-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/handoff-island-forest.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-ne-crown-light-handoff-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/ne-crown-light-handoff.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-ne-island-design-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/ne-island-design.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-ne-island-forest-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/ne-island-forest.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-ne-sim-engine-design-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/ne-sim-engine-design.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-ne-stand-session-handoff-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/ne-stand-session-handoff.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-plans-ne-stand-simulator-design-md",
+  "path": "/home/ben/projects/ForestSim/docs/plans/ne-stand-simulator-design.md",
+  "group": "plans",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-scenes-forest-md",
+  "path": "/home/ben/projects/ForestSim/docs/scenes/forest.md",
+  "group": "scenes",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-scenes-ne-stand-batch-output-md",
+  "path": "/home/ben/projects/ForestSim/docs/scenes/ne-stand-batch-output.md",
+  "group": "scenes",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-scenes-ne-stand-generator-one-stand-trees-csv",
+  "path": "/home/ben/projects/ForestSim/docs/scenes/ne-stand-generator-one-stand-trees.csv",
+  "group": "scenes",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-scenes-ne-stand-generator-one-stand-md",
+  "path": "/home/ben/projects/ForestSim/docs/scenes/ne-stand-generator-one-stand.md",
+  "group": "scenes",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "docs-scenes-ne-stand-simulated-run-md",
+  "path": "/home/ben/projects/ForestSim/docs/scenes/ne-stand-simulated-run.md",
+  "group": "scenes",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-blockers-opus-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/BLOCKERS_OPUS.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-brief-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/BRIEF.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-build-plan-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/BUILD_PLAN.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-drainage-draft-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/DRAINAGE_DRAFT.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-plan-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/PLAN.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-plan-v3-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/PLAN_V3.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-plan-v3-r3-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/PLAN_V3_R3.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-plan-v4-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/PLAN_V4.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-research-approx-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/RESEARCH_APPROX.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-spec-beta-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/SPEC_BETA.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-wave1-decisions-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/WAVE1_DECISIONS.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-wave1-questions-txt",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/WAVE1_QUESTIONS.txt",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "txt",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-wave2-decisions-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/WAVE2_DECISIONS.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-wave2-questions-txt",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/WAVE2_QUESTIONS.txt",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "txt",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-wave3-decisions-md",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/WAVE3_DECISIONS.md",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-wave3-questions-txt",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/WAVE3_QUESTIONS.txt",
+  "group": "tuning-doc",
+  "method": "agent",
+  "kind": "txt",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-tuning-registry-csv",
+  "path": "/home/ben/projects/ForestSim/tools/tuning/registry.csv",
+  "group": "tuning-data",
+  "method": "script",
+  "kind": "csv",
+  "title_hint": ""
+ },
+ {
+  "slug": "tools-stand-plots-readme-md",
+  "path": "/home/ben/projects/ForestSim/tools/stand_plots/README.md",
+  "group": "tools",
+  "method": "agent",
+  "kind": "md",
+  "title_hint": ""
+ },
+ {
+  "slug": "literature-search-2026-12",
+  "path": "workflow journals (wf_14808344-3c7, wf_19da292e-1b3)",
+  "group": "literature-search",
+  "method": "builder",
+  "kind": "workflow",
+  "title_hint": "Literature and web search records, Dec 2026"
+ }
+]

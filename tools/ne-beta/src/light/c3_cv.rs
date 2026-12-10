@@ -173,7 +173,7 @@ fn clip_negative(res: &mut LightResult) -> PerPass<f64> {
         }
         total
     }
-    let absorbed = PerPass {
+    let mut absorbed = PerPass {
         spring: clip(&mut res.absorbed.spring),
         summer: clip(&mut res.absorbed.summer),
         sky: clip(&mut res.absorbed.sky),
@@ -181,7 +181,25 @@ fn clip_negative(res: &mut LightResult) -> PerPass<f64> {
     clip(&mut res.entering.spring);
     clip(&mut res.entering.summer);
     clip(&mut res.entering.sky);
+    // The absorbed and entering totals are combined with separate control-variate weights, so after
+    // clipping a cell can still absorb more than enters it. Cap absorbed at entering and count the
+    // excess in the same clipped-energy total.
+    absorbed.spring += cap_at_entering(&mut res.absorbed.spring, &res.entering.spring);
+    absorbed.summer += cap_at_entering(&mut res.absorbed.summer, &res.entering.summer);
+    absorbed.sky += cap_at_entering(&mut res.absorbed.sky, &res.entering.sky);
     absorbed
+}
+
+/// Cap each cell's absorbed light at its entering light; returns the total removed, mol.
+fn cap_at_entering(absorbed: &mut [f64], entering: &[f64]) -> f64 {
+    let mut total = 0.0;
+    for (a, &e) in absorbed.iter_mut().zip(entering.iter()) {
+        if *a > e {
+            total += *a - e;
+            *a = e;
+        }
+    }
+    total
 }
 
 /// Budget for `n` directions at `fraction`, rounded down.
@@ -1038,6 +1056,21 @@ mod tests {
         assert_eq!(res.absorbed.sky, vec![0.0, 0.0]);
         assert_eq!(res.entering.summer, vec![0.5, 0.4]);
         assert!(res.absorbed.spring.iter().chain(&res.absorbed.summer).chain(&res.absorbed.sky).all(|&a| a >= 0.0));
+        assert_eq!(res.check_cells(), Ok(()));
+    }
+
+    #[test]
+    fn clip_negative_caps_absorbed_at_entering_and_reports_the_excess() {
+        let mut res = OpenSky.compute(&test_stand(1), &[], &light_cfg());
+        res.offsets = vec![0, 2];
+        res.absorbed = PerPass { spring: vec![0.3, 0.0], summer: vec![0.2, 0.1], sky: vec![0.334, 0.0] };
+        res.entering = PerPass { spring: vec![0.1, 0.0], summer: vec![0.2, 0.1], sky: vec![-0.1, 0.0] };
+        let clipped = clip_negative(&mut res);
+        // spring cell 0 absorbs 0.3 into 0.1 entering: 0.2 is capped; sky cell 0 has entering clipped to 0
+        assert!((clipped.spring - 0.2).abs() < 1e-12);
+        assert!((clipped.sky - 0.334).abs() < 1e-12);
+        assert_eq!(res.absorbed.spring, vec![0.1, 0.0]);
+        assert_eq!(res.absorbed.sky, vec![0.0, 0.0]);
         assert_eq!(res.check_cells(), Ok(()));
     }
 

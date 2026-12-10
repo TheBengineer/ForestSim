@@ -53,7 +53,7 @@ def summarise(out, scale, years_every=(5, 10, 15, 20, 25, 50, 100, 150, 200, 249
 def main():
     OUT.mkdir(exist_ok=True)
     results = {}
-    for light in ["open", "r0", "c2"]:  # c3 panics in c3_cv.rs:153 (sky cell absorbed > entering); excluded until fixed
+    for light in ["open", "r0", "c2", "c3"]:
         results[f"light_{light}"] = summarise(run(f"light_{light}_30y", ["--light", light, "--years", "30"]), BASE_SCALE)
     for m in SCALES:
         val = BASE_SCALE * m

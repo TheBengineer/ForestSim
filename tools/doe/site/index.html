@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForestSim run browser</title>
+<style>
+  :root { --fg:#1a1a1a; --mut:#666; --line:#e4e4e4; --bg:#fff; --soft:#f6f6f4; --accent:#257de0; --bad:#ec4647; --good:#0aac23; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#efefef; --mut:#9c9c9c; --line:#333; --bg:#161616; --soft:#1f1f1f; --accent:#338ced; --bad:#eb6263; --good:#0aac23; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.45 system-ui, sans-serif; color:var(--fg); background:var(--bg); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+  header h1 { font-size:16px; font-weight:500; margin:0 16px 0 0; }
+  nav button { background:none; border:1px solid var(--line); color:var(--fg); padding:5px 12px; border-radius:6px; cursor:pointer; margin-right:4px; }
+  nav button.on { border-color:var(--accent); color:var(--accent); }
+  select, input { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:4px 8px; font:inherit; }
+  main { padding:16px; }
+  .muted { color:var(--mut); }
+  table { border-collapse:collapse; width:100%; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { font-weight:500; color:var(--mut); cursor:pointer; user-select:none; }
+  #tbl th { position:sticky; top:0; background:var(--bg); }
+  tr.row { cursor:pointer; }
+  tr.row:hover { background:var(--soft); }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; }
+  .tag { display:inline-block; padding:1px 7px; border-radius:10px; font-size:12px; border:1px solid var(--line); color:var(--mut); }
+  .tag.bad { color:var(--bad); border-color:var(--bad); }
+  .tag.ok { color:var(--good); border-color:var(--good); }
+  .warn { color:var(--bad); }
+  .grid { display:grid; grid-template-columns: 1fr 1fr; gap:16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .card h3 { font-size:14px; font-weight:500; margin:0 0 6px; }
+  canvas { width:100%; height:240px; display:block; }
+  .legend { display:flex; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--mut); margin:4px 0 8px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .kv { display:grid; grid-template-columns: max-content 1fr; gap:2px 12px; font-size:13px; }
+  .kv div:nth-child(odd) { color:var(--mut); }
+  .scroll { max-height:360px; overflow:auto; }
+  .pick { margin-right:4px; }
+  .hint { font-size:12px; color:var(--mut); }
+</style>
+</head>
+<body>
+<header>
+  <h1>ForestSim run browser</h1>
+  <nav>
+    <button data-view="board" class="on">Leaderboard</button>
+    <button data-view="run">Run</button>
+    <button data-view="compare">Compare <span id="ncmp" class="muted"></span></button>
+  </nav>
+  <span id="status" class="muted"></span>
+</header>
+<main>
+  <section id="board">
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;">
+      <label>Stage <select id="fStage"></select></label>
+      <label>Commit <select id="fCommit"></select></label>
+      <label>Status <select id="fStatus">
+        <option value="">all</option><option value="ok">scored</option><option value="failed">failed</option><option value="no comparison">no comparison</option><option value="known">known bad</option>
+      </select></label>
+      <label>Search <input id="fText" placeholder="point id"></label>
+      <span class="hint">Click a column to sort. Tick up to 4 runs to compare. Losses from different commits are not directly comparable.</span>
+    </div>
+    <div class="scroll">
+      <table id="tbl">
+        <thead><tr>
+          <th></th>
+          <th data-k="stage">stage</th><th data-k="point">run</th><th data-k="loss">loss</th>
+          <th data-k="rmse_log_ba">rmse BA</th><th data-k="rmse_log_tpa">rmse TPA</th>
+          <th data-k="n_passed">passed</th><th data-k="git_commit">commit</th>
+          <th data-k="params_hash">params</th><th data-k="registry_version">registry</th>
+          <th data-k="status">status</th><th data-k="years">yrs</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="run" hidden>
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px;">
+      <label>Stage <select id="rStage"></select></label>
+      <label>Run <select id="rPoint"></select></label>
+      <span id="rWarn"></span>
+    </div>
+    <div id="rHead" class="muted" style="margin-bottom:10px;"></div>
+    <div class="grid">
+      <div class="card"><h3>Basal area (ft²/ac, 5 in+)</h3><div class="legend" id="lgBA"></div><canvas id="cBA"></canvas></div>
+      <div class="card"><h3>Trees per acre (5 in+)</h3><div class="legend" id="lgTPA"></div><canvas id="cTPA"></canvas></div>
+      <div class="card"><h3>LAI and seedlings</h3><div class="legend" id="lgLAI"></div><canvas id="cLAI"></canvas></div>
+      <div class="card"><h3>Mortality (stems/ac, by cause)</h3><div class="legend" id="lgMort"></div><canvas id="cMort"></canvas></div>
+    </div>
+    <div class="grid" style="margin-top:16px;">
+      <div class="card">
+        <h3>Loss and observations</h3>
+        <div id="rLoss" class="kv"></div>
+        <div class="scroll" style="margin-top:8px;"><table id="tObs"></table></div>
+      </div>
+      <div class="card">
+        <h3>Parameters against the registry</h3>
+        <p class="hint" style="margin:0 0 6px;">Registry values are the current registry; the run used the registry of its own version, shown above.</p>
+        <div class="scroll"><table id="tPar"></table></div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px;"><h3>Provenance</h3><div id="rProv" class="kv"></div></div>
+  </section>
+
+  <section id="compare" hidden>
+    <div id="cSel" class="muted" style="margin-bottom:10px;"></div>
+    <div class="grid">
+      <div class="card"><h3>Basal area (ft²/ac, 5 in+)</h3><div class="legend" id="cgBA"></div><canvas id="kBA"></canvas></div>
+      <div class="card"><h3>Trees per acre (5 in+)</h3><div class="legend" id="cgTPA"></div><canvas id="kTPA"></canvas></div>
+    </div>
+    <div class="card" style="margin-top:16px;"><h3>Parameters that differ between the selected runs</h3><div class="scroll"><table id="kPar"></table></div></div>
+  </section>
+</main>
+
+<script>
+const PALETTE = ['#257de0', '#f47230', '#00b894', '#f2a600'];
+const STAGES = ['s1','s2','s3','s4','g1','h1','h2','h3','smoke','validate','verify'];
+const REG = {};
+let index = [];
+let stageCache = {};
+let compareSet = [];
+let sortKey = 'loss', sortDir = 1;
+const fmt = (v, d=3) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : Number(v).toFixed(d);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const short = h => h ? String(h).slice(0, 8) : '–';
+const key = r => r.stage + '/' + r.point;
+
+async function getJSON(u) { const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); }
+
+async function loadStage(stage) {
+  if (!stageCache[stage]) {
+    const d = await getJSON('data/' + stage + '.json');
+    stageCache[stage] = d.runs;
+  }
+  return stageCache[stage];
+}
+
+function setView(v) {
+  for (const s of ['board','run','compare']) document.getElementById(s).hidden = (s !== v);
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+}
+
+/* ---------- leaderboard ---------- */
+function filtered() {
+  const st = document.getElementById('fStage').value, cm = document.getElementById('fCommit').value;
+  const sf = document.getElementById('fStatus').value, tx = document.getElementById('fText').value.trim().toLowerCase();
+  return index.filter(r =>
+    (!st || r.stage === st) && (!cm || r.git_commit === cm) &&
+    (!sf || (sf === 'known' ? !!r.known_bad : sf === 'failed' ? r.status.startsWith('failed') : r.status === sf)) &&
+    (!tx || r.point.toLowerCase().includes(tx)));
+}
+function renderBoard() {
+  const rows = filtered();
+  const val = r => r[sortKey] ?? (sortDir > 0 ? Infinity : -Infinity);
+  rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+  const tb = document.querySelector('#tbl tbody');
+  tb.innerHTML = rows.map(r => {
+    const k = key(r);
+    const chk = compareSet.includes(k) ? 'checked' : '';
+    const stTag = r.known_bad ? '<span class="tag bad">known bad</span>'
+      : r.status === 'ok' ? '<span class="tag ok">scored</span>'
+      : `<span class="tag bad">${esc(r.status)}</span>`;
+    return `<tr class="row" data-stage="${esc(r.stage)}" data-point="${esc(r.point)}">
+      <td><input type="checkbox" class="pick" data-k="${esc(k)}" ${chk}></td>
+      <td>${esc(r.stage)}</td><td>${esc(r.point)}</td>
+      <td class="num">${fmt(r.loss)}</td><td class="num">${fmt(r.rmse_log_ba)}</td><td class="num">${fmt(r.rmse_log_tpa)}</td>
+      <td class="num">${r.n_passed ?? '–'}/${r.n_compared ?? '–'}</td>
+      <td>${esc(short(r.git_commit))}</td><td>${esc(short(r.params_hash))}</td><td>${esc(short(r.registry_version))}</td>
+      <td>${stTag}</td><td class="num">${r.years ?? '–'}</td></tr>`;
+  }).join('');
+  document.getElementById('status').textContent = `${rows.length} of ${index.length} runs`;
+  document.getElementById('ncmp').textContent = compareSet.length ? `(${compareSet.length})` : '';
+}
+function buildFilters() {
+  const stages = [...new Set(index.map(r => r.stage))].sort((a,b)=>STAGES.indexOf(a)-STAGES.indexOf(b));
+  document.getElementById('fStage').innerHTML = '<option value="">all</option>' + stages.map(s => `<option>${s}</option>`).join('');
+  const commits = [...new Set(index.map(r => r.git_commit).filter(Boolean))].sort();
+  document.getElementById('fCommit').innerHTML = '<option value="">all</option>' + commits.map(c => `<option value="${c}">${short(c)}</option>`).join('');
+  document.getElementById('rStage').innerHTML = stages.map(s => `<option>${s}</option>`).join('');
+}
+
+/* ---------- run view ---------- */
+async function showRun(stage, point) {
+  document.getElementById('rStage').value = stage;
+  const pts = index.filter(r => r.stage === stage).map(r => r.point);
+  document.getElementById('rPoint').innerHTML = pts.map(p => `<option ${p===point?'selected':''}>${esc(p)}</option>`).join('');
+  const runs = await loadStage(stage);
+  const meta = index.find(r => r.stage === stage && r.point === point);
+  const d = runs[point];
+  if (!meta || !d) { document.getElementById('rHead').textContent = 'No series for this run (no stand_annual.csv).'; return; }
+  const s = d.series, c = d.comparison;
+  document.getElementById('rHead').innerHTML = `<b>${esc(stage)} / ${esc(point)}</b> · loss ${fmt(meta.loss)} · ${esc(meta.status)}` + (meta.known_bad ? ` · <span class="warn">${esc(meta.known_bad)}</span>` : '');
+  const warn = [];
+  if (meta.status.startsWith('failed')) warn.push('<span class="tag bad">failed run</span>');
+  if (!c) warn.push('<span class="tag bad">no comparison file</span>');
+  document.getElementById('rWarn').innerHTML = warn.join(' ');
+  const ages = s.age;
+  const sel = k => ({ch: ages, ys: s[k]});
+  // Basal area: sim BA5 with observation bands from the comparison
+  const baBands = (c?.comparisons || []).filter(o => o.metric === 'ba');
+  const tpaBands = (c?.comparisons || []).filter(o => o.metric === 'tpa');
+  drawChart('cBA', 'lgBA', ages, [{name:'sim BA5', ys: s.ba5_ft2_ac, color: PALETTE[0]}, {name:'sim BA all', ys: s.ba_all_ft2_ac, color: PALETTE[0], dash:[4,3]}], baBands, 'ft²/ac');
+  drawChart('cTPA', 'lgTPA', ages, [{name:'sim TPA5', ys: s.tpa5_ac, color: PALETTE[1]}, {name:'sim TPA all', ys: s.tpa_all_ac, color: PALETTE[1], dash:[4,3]}], tpaBands, 'trees/ac');
+  drawChart('cLAI', 'lgLAI', ages, [{name:'LAI', ys: s.lai, color: PALETTE[2]}, {name:'seedlings/ac ÷ 100', ys: s.seedlings_ac.map(v => v==null?null:v/100), color: PALETTE[3], dash:[2,3]}], [], 'LAI · seedlings ÷100');
+  drawChart('cMort', 'lgMort', ages, [{name:'starve', ys: s.dead_starve_ac, color: PALETTE[1]}, {name:'background', ys: s.dead_background_ac, color: PALETTE[3]}, {name:'size', ys: s.dead_size_ac, color: PALETTE[0]}], [], 'stems/ac per year');
+  // loss block
+  document.getElementById('rLoss').innerHTML = [
+    ['loss', fmt(meta.loss, 4)], ['rmse log BA', fmt(meta.rmse_log_ba, 3)], ['rmse log TPA', fmt(meta.rmse_log_tpa, 3)],
+    ['passed', c ? `${c.n_passed}/${c.n_compared}` : '–'], ['skipped', c ? c.n_skipped : '–'],
+    ['loss in csv', fmt(meta.loss_csv, 4)]].map(([a,b]) => `<div>${a}</div><div>${b}</div>`).join('');
+  const obsRows = (c?.comparisons || []).map(o => `<tr><td>${esc(o.obs_id)}</td><td>${esc(o.metric)}</td><td>${esc(o.obs_age)}</td>
+    <td class="num">${fmt(o.sim_value,1)}</td><td class="num">${fmt(o.obs_value,1)}</td><td class="num">${fmt(o.band_lo,1)}–${fmt(o.band_hi,1)}</td>
+    <td>${o.passed ? '<span class="tag ok">pass</span>' : '<span class="tag bad">miss</span>'}</td></tr>`).join('');
+  document.getElementById('tObs').innerHTML = obsRows ? `<thead><tr><th>obs</th><th>metric</th><th>age</th><th>sim</th><th>obs</th><th>band</th><th></th></tr></thead><tbody>${obsRows}</tbody>` : '<tr><td class="muted">No comparisons recorded.</td></tr>';
+  // parameters
+  const par = meta.params || {};
+  const parRows = Object.keys(par).map(k => {
+    const v = par[k], reg = REG[k] || {};
+    const dflt = reg.value !== null && reg.value !== undefined && reg.value !== '' ? Number(reg.value) : null;
+    const lo = reg.lo !== '' && reg.lo != null ? Number(reg.lo) : null, hi = reg.hi !== '' && reg.hi != null ? Number(reg.hi) : null;
+    const span = (lo != null && hi != null && hi > lo) ? (v - lo) / (hi - lo) : null;
+    const edge = span != null && (span < 0.02 || span > 0.98);
+    const diff = (dflt && v != null) ? (v - dflt) / Math.abs(dflt) * 100 : null;
+    return `<tr><td>${esc(k)}</td><td class="num">${fmt(v,4)}</td><td class="num">${dflt==null?'–':fmt(dflt,4)}</td>
+      <td class="num">${diff==null?'–':fmt(diff,1)+'%'}</td><td>${edge?'<span class="tag bad">at edge</span>':''}</td></tr>`;
+  }).join('');
+  document.getElementById('tPar').innerHTML = `<thead><tr><th>parameter</th><th>run</th><th>registry</th><th>diff</th><th></th></tr></thead><tbody>${parRows}</tbody>`;
+  // provenance
+  document.getElementById('rProv').innerHTML = [
+    ['git commit', meta.git_commit || '–'], ['params hash', meta.params_hash || '–'], ['registry version', meta.registry_version || '–'],
+    ['sun config', meta.sun_config || '–'], ['initial stand', meta.initial_stand || '–'], ['years · seed', `${meta.years ?? '–'} · ${meta.seed ?? '–'}`],
+    ['seconds', fmt(meta.seconds, 1)], ['known bad', meta.known_bad || 'no']].map(([a,b]) => `<div>${a}</div><div>${esc(b)}</div>`).join('');
+}
+
+/* ---------- compare view ---------- */
+async function showCompare() {
+  const sel = document.getElementById('cSel');
+  if (!compareSet.length) { sel.textContent = 'Tick up to 4 runs on the leaderboard to compare them.'; clearCanvas(['kBA','kTPA']); document.getElementById('kPar').innerHTML=''; document.getElementById('cgBA').innerHTML=''; document.getElementById('cgTPA').innerHTML=''; return; }
+  sel.innerHTML = 'Comparing: ' + compareSet.map(k => `<span class="tag">${esc(k)}</span>`).join(' ');
+  const series = [];
+  for (const k of compareSet) {
+    const [stage, point] = k.split('/');
+    const runs = await loadStage(stage);
+    const d = runs[point];
+    if (d) series.push({ k, s: d.series, meta: index.find(r => key(r) === k) });
+  }
+  const colors = series.map((_, i) => PALETTE[i % PALETTE.length]);
+  const legendFor = (id, key2) => document.getElementById(id).innerHTML = series.map((x,i) => `<span><i style="background:${colors[i]}"></i>${esc(x.k)}</span>`).join('');
+  const ages = series.length ? series[0].s.age : [];
+  drawChart('kBA', 'cgBA', ages, series.map((x,i)=>({name:x.k, ys:x.s.ba5_ft2_ac, color:colors[i]})), [], 'ft²/ac');
+  drawChart('kTPA', 'cgTPA', ages, series.map((x,i)=>({name:x.k, ys:x.s.tpa5_ac, color:colors[i]})), [], 'trees/ac');
+  // parameters that differ across the selected runs
+  const names = new Set(); series.forEach(x => Object.keys(x.meta.params || {}).forEach(n => names.add(n)));
+  const rows = [];
+  for (const n of names) {
+    const vals = series.map(x => (x.meta.params || {})[n]);
+    const distinct = new Set(vals.map(v => v == null ? 'null' : Number(v).toPrecision(9)));
+    if (distinct.size > 1) rows.push(`<tr><td>${esc(n)}</td>${vals.map(v => `<td class="num">${v==null?'not recorded':fmt(v,4)}</td>`).join('')}</tr>`);
+  }
+  document.getElementById('kPar').innerHTML = `<thead><tr><th>parameter</th>${series.map(x=>`<th>${esc(x.k)}</th>`).join('')}</tr></thead><tbody>${rows.join('') || '<tr><td class="muted">None differ.</td></tr>'}</tbody>`;
+  const commits = new Set(series.map(x => x.meta.git_commit));
+  if (commits.size > 1) document.getElementById('cSel').insertAdjacentHTML('beforeend', ` <span class="warn">Mixed commits (${[...commits].map(short).join(', ')}): losses are not directly comparable.</span>`);
+}
+function clearCanvas(ids) { for (const id of ids) { const c = document.getElementById(id); c.getContext('2d').clearRect(0,0,c.width,c.height); } }
+
+/* ---------- charts ---------- */
+function drawChart(canvasId, legendId, xs, lines, bands, unit) {
+  const cv = document.getElementById(canvasId);
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
+  const pad = {l:46, r:10, t:8, b:24};
+  const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+  let xmax = Math.max(250, ...(xs.length ? [xs[xs.length-1]] : [0]));
+  let ymax = 0;
+  for (const l of lines) for (const v of l.ys) if (v != null && isFinite(v)) ymax = Math.max(ymax, v);
+  for (const b of bands) { if (b.band_hi != null) ymax = Math.max(ymax, b.band_hi); }
+  ymax = ymax > 0 ? ymax * 1.08 : 1;
+  const X = v => pad.l + (v / xmax) * pw;
+  const Y = v => pad.t + ph - (v / ymax) * ph;
+  g.strokeStyle = 'rgba(128,128,128,0.25)'; g.lineWidth = 1; g.fillStyle = '#888'; g.font = '11px system-ui';
+  for (let i = 0; i <= 4; i++) {
+    const y = pad.t + (ph * i) / 4, v = ymax * (1 - i/4);
+    g.beginPath(); g.moveTo(pad.l, y); g.lineTo(w - pad.r, y); g.stroke();
+    g.fillText(v >= 100 ? v.toFixed(0) : v.toFixed(1), 4, y + 4);
+  }
+  for (let x = 0; x <= xmax; x += 50) { g.fillText(String(x), X(x) - 8, h - 6); }
+  g.fillText(unit, pad.l + 4, pad.t + 10);
+  // observation bands: box from age window, vertical from band_lo to band_hi, dot at obs value
+  for (const b of bands) {
+    if (b.age_lo == null || b.band_lo == null || b.band_hi == null) continue;
+    const x0 = X(b.age_lo), x1 = X(Math.min(b.age_hi ?? xmax, xmax)), y0 = Y(b.band_hi), y1 = Y(b.band_lo);
+    g.fillStyle = 'rgba(37,125,224,0.10)';
+    g.fillRect(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+    g.strokeStyle = 'rgba(37,125,224,0.45)'; g.lineWidth = 0.8;
+    g.strokeRect(x0, y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0));
+    if (b.obs_value != null) {
+      const mid = ((b.age_lo + (b.age_hi ?? b.age_lo)) / 2);
+      g.beginPath(); g.fillStyle = b.passed ? '#0aac23' : '#ec4647'; g.arc(X(mid), Y(b.obs_value), 3, 0, 6.3); g.fill();
+    }
+  }
+  // lines, skipping nulls
+  lines.forEach(l => {
+    g.strokeStyle = l.color; g.lineWidth = 1.6; g.setLineDash(l.dash || []);
+    g.beginPath(); let pen = false;
+    xs.forEach((x, i) => {
+      const v = l.ys[i];
+      if (v == null || !isFinite(v)) { pen = false; return; }
+      if (!pen) { g.moveTo(X(x), Y(v)); pen = true; } else g.lineTo(X(x), Y(v));
+    });
+    g.stroke(); g.setLineDash([]);
+  });
+  document.getElementById(legendId).innerHTML = lines.map(l => `<span><i style="background:${l.color}"></i>${esc(l.name)}</span>`).join('')
+    + (bands.length ? `<span><i style="background:rgba(37,125,224,.25)"></i>observed range</span><span><i style="background:#0aac23"></i>obs point, pass</span><span><i style="background:#ec4647"></i>obs point, miss</span>` : '');
+}
+
+/* ---------- wiring ---------- */
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.view === 'board') location.hash = '';
+  else if (b.dataset.view === 'compare') location.hash = 'compare';
+  else if (lastRun) location.hash = `run/${lastRun[0]}/${lastRun[1]}`;
+  route();
+}));
+document.querySelectorAll('#tbl th[data-k]').forEach(th => th.addEventListener('click', () => {
+  const k = th.dataset.k; sortDir = (sortKey === k) ? -sortDir : 1; sortKey = k; renderBoard();
+}));
+['fStage','fCommit','fStatus','fText'].forEach(id => document.getElementById(id).addEventListener('input', renderBoard));
+document.querySelector('#tbl tbody').addEventListener('click', e => {
+  const cb = e.target.closest('input.pick');
+  if (cb) {
+    const k = cb.dataset.k;
+    if (cb.checked) { if (compareSet.length >= 4) { cb.checked = false; return; } compareSet.push(k); }
+    else compareSet = compareSet.filter(x => x !== k);
+    document.getElementById('ncmp').textContent = compareSet.length ? `(${compareSet.length})` : '';
+    return;
+  }
+  const tr = e.target.closest('tr.row'); if (!tr) return;
+  location.hash = `run/${tr.dataset.stage}/${tr.dataset.point}`;
+});
+document.getElementById('rStage').addEventListener('change', async e => {
+  const pts = index.filter(r => r.stage === e.target.value);
+  document.getElementById('rPoint').innerHTML = pts.map(p => `<option>${esc(p.point)}</option>`).join('');
+  location.hash = `run/${e.target.value}/${pts[0]?.point ?? ''}`;
+});
+document.getElementById('rPoint').addEventListener('change', e => location.hash = `run/${document.getElementById('rStage').value}/${e.target.value}`);
+window.addEventListener('resize', () => { if (!document.getElementById('run').hidden && lastRun) showRun(...lastRun); });
+
+let lastRun = null;
+function route() {
+  const h = location.hash.replace(/^#/, '');
+  if (h.startsWith('run/')) {
+    const [, stage, point] = h.split('/');
+    lastRun = [stage, point];
+    setView('run'); showRun(stage, point);
+  } else if (h === 'compare') { setView('compare'); showCompare(); }
+  else setView('board');
+}
+window.addEventListener('hashchange', route);
+
+(async function init() {
+  try {
+    const [idx, reg] = await Promise.all([getJSON('data/index.json'), getJSON('data/registry.json')]);
+    index = idx.runs;
+    Object.assign(REG, reg);
+    buildFilters();
+    renderBoard();
+    route();
+  } catch (err) {
+    document.getElementById('status').textContent = 'Could not load data: ' + err.message + ' (run build_site.py, then serve this folder)';
+  }
+})();
+</script>
+</body>
+</html>

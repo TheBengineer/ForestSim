@@ -176,13 +176,13 @@
       <button id="saveCharts" type="button">Save charts as PNG</button>
     </div>
     <div class="grid">
-      <figure><figcaption id="capBA">Basal area, ft²/ac</figcaption><canvas id="cBA" class="chart"></canvas></figure>
-      <figure><figcaption id="capTPA">Trees per acre</figcaption><canvas id="cTPA" class="chart"></canvas></figure>
+      <figure><figcaption id="capBA">Basal area, ft²/ac, all tree sizes</figcaption><canvas id="cBA" class="chart"></canvas></figure>
+      <figure><figcaption id="capTPA">Trees per acre, seedlings and all tree sizes</figcaption><canvas id="cTPA" class="chart"></canvas></figure>
       <figure><figcaption id="capQMD">Quadratic mean DBH, in</figcaption><canvas id="cQMD" class="chart"></canvas></figure>
       <figure><figcaption id="capSAW">Sawtimber basal area, ft²/ac (&gt; 10.5 in)</figcaption><canvas id="cSAW" class="chart"></canvas></figure>
       <figure class="wide"><figcaption>Stocking: basal area against trees per acre <span>· the lines are the B, C and A stocking lines from the silviculture note</span></figcaption>
         <canvas id="cStock" class="stock"></canvas>
-        <p class="note">A-line 125 → 90 ft²/ac over 0–1000 TPA; B-line 65 → 55 over 0–600 TPA; C-line 50 → 35 over 0–400 TPA. The notes read these by eye (about ±5–10 ft²/ac and ±50 TPA). Dashed parts are linear extrapolation past each line's range. Dots are logged years; the ring is the interpolated position at the year set in the 3D scene.</p>
+        <p class="note">A-line 125 → 90 ft²/ac over 0–1000 TPA; B-line 65 → 55 over 0–600 TPA; C-line 50 → 35 over 0–400 TPA. The notes read these by eye (about ±5–10 ft²/ac and ±50 TPA). Trees per acre and basal area here count all sizes and seedlings, so they are not the sizes the lines were drawn for. Dashed parts are linear extrapolation past each line's range. Dots are logged years; the ring is the interpolated position at the year set in the 3D scene.</p>
       </figure>
     </div>
   </section>
@@ -735,7 +735,8 @@ function simWorkerMain() {
     var bytes = new Uint8Array(n);
     bytes.set(new Uint8Array(ex.memory.buffer, ptr, n));
     self.postMessage({ type: 'year', run: run, year: ex.ne_sim_year(), total: total, ms: ms,
-      tpa: ex.ne_sim_summary(0), ba: ex.ne_sim_summary(1), qmd: ex.ne_sim_summary(2),
+      // trees per acre and basal area count every size, seedlings included (summary indices 5 and 6)
+      tpa: ex.ne_sim_summary(5), ba: ex.ne_sim_summary(6), qmd: ex.ne_sim_summary(2),
       saw: ex.ne_sim_summary(3), ht: ex.ne_sim_summary(4), hash: fnv1a(bytes), frame: bytes.buffer }, [bytes.buffer]);
   };
   // one year split over the workers: unit u goes to participant u mod (H+1); 0 is this coordinator
@@ -2188,8 +2189,8 @@ function drawCharts(t) {
   function cap(id, label, key) {
     el[id].innerHTML = label + ' <span>· year ' + t.toFixed(1) + ': ' + fmt(interpAt(series(key), t)) + (SIM.frames.length ? ' (simulated)' : ' (interpolated)') + '</span>';
   }
-  cap('capBA', 'Basal area, ft²/ac', 'ba');
-  cap('capTPA', 'Trees per acre', 'tpa');
+  cap('capBA', 'Basal area, ft²/ac, all tree sizes', 'ba');
+  cap('capTPA', 'Trees per acre, seedlings and all tree sizes', 'tpa');
   cap('capQMD', 'Quadratic mean DBH, in', 'qmd');
   cap('capSAW', 'Sawtimber basal area, ft²/ac (&gt; 10.5 in)', 'saw');
 

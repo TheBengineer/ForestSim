@@ -162,7 +162,7 @@ pub extern "C" fn ne_sim_year() -> u32 {
 #[no_mangle]
 pub extern "C" fn ne_sim_summary(which: u32) -> f64 {
     LIVE.with(|l| match l.borrow().as_ref() {
-        Some(live) => output::summary_imperial(&live.last)[(which as usize).min(4)],
+        Some(live) => output::summary_imperial(&live.last)[(which as usize).min(7)],
         None => -1.0,
     })
 }
@@ -409,6 +409,10 @@ mod tests {
         for v in [tpa, ba, qmd, ht] {
             assert!(v.is_finite() && v > 0.0, "summary {v} is not finite and positive");
         }
+        // all sizes: every live tree and seedling counts, so these are never below the 5 in values
+        let (tpa_all, ba_all) = (ne_sim_summary(5), ne_sim_summary(6));
+        assert!(tpa_all.is_finite() && tpa_all >= tpa, "trees per acre (all sizes) {tpa_all} below {tpa}");
+        assert!(ba_all.is_finite() && ba_all >= ba, "basal area (all sizes) {ba_all} below {ba}");
         assert!(saw.is_finite() && saw >= 0.0, "sawtimber basal area {saw} is not finite and ≥ 0");
 
         let n = ne_sim_frame();
@@ -425,7 +429,7 @@ mod tests {
 
     /// The summaries and frame bytes of the current state, as bit patterns and bytes.
     fn state_bits() -> (Vec<u64>, Vec<u8>) {
-        let summary: Vec<u64> = (0..5).map(|w| ne_sim_summary(w).to_bits()).collect();
+        let summary: Vec<u64> = (0..8).map(|w| ne_sim_summary(w).to_bits()).collect();
         let n = ne_sim_frame();
         (summary, frame_bytes(n))
     }

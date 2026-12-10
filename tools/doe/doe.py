@@ -70,6 +70,24 @@ SEARCH_RANGE = {
     "mast_multiplier": (1.0, 4.0),
 }
 
+# Growth-model parameters (light, carbon, leaf economy). Added in stage g1; stages s1-s4 do not use them.
+GROWTH = [
+    "par_scale", "amax_ref", "lma", "construction_cost", "maint_g_c_per_g_dry_yr",
+    "theta", "alpha_g_c_per_mol", "extinction_per_m", "leaf_lifespan", "c3_max_fraction",
+]
+SEARCH_RANGE.update({
+    "par_scale": (1.5, 6.0),              # light brightness scale (registry 0-10)
+    "amax_ref": (200.0, 800.0),           # maximum photosynthesis (registry 100-1000)
+    "lma": (40.0, 200.0),                 # leaf mass per area, g/m2 (registry 20-300)
+    "construction_cost": (0.1, 1.5),      # leaf and tissue build cost; the old registry value 1.35 is inside this range
+    "maint_g_c_per_g_dry_yr": (0.0, 0.06),
+    "theta": (0.3, 0.95),                 # light-response curvature
+    "alpha_g_c_per_mol": (0.3, 0.9),      # light-use efficiency
+    "extinction_per_m": (0.2, 1.0),       # canopy light extinction
+    "leaf_lifespan": (0.5, 4.0),          # years
+    "c3_max_fraction": (0.1, 0.6),
+})
+
 YEARS = 250
 START_YEAR = 2000
 SEED = 1
@@ -185,7 +203,7 @@ def append_result(stage: str, row: dict) -> None:
 
 def cmd_design(args) -> int:
     reg = read_registry()
-    names = TUNABLE
+    names = TUNABLE + (GROWTH if args.growth else [])
     box = bounds(names, reg)
     points = latin_hypercube(args.n, names, box, args.seed)
     stage = args.stage
@@ -218,12 +236,17 @@ def cmd_run(args) -> int:
     return 0
 
 
+def stage_names(stage: str) -> list[str]:
+    with (DIR / f"design_{stage}.csv").open(newline="", encoding="utf-8") as fh:
+        return [c for c in next(csv.reader(fh))[2:]]
+
+
 def cmd_zoom(args) -> int:
     reg = read_registry()
     results = [r for r in load_results(args.from_stage) if r.get("loss") not in (None, "", "nan")]
     results.sort(key=lambda r: float(r["loss"]))
     top = results[: args.top]
-    names = TUNABLE
+    names = stage_names(args.from_stage)
     full = bounds(names, reg)
     box = {}
     for n in names:
@@ -261,14 +284,15 @@ def cmd_analyze(args) -> int:
         "| parameter | best value | registry value |", "|---|---|---|",
     ]
     reg = read_registry()
-    for n in TUNABLE:
+    best_names = stage_names(best["_stage"])
+    for n in best_names:
         report.append(f"| {n} | {float(best[f'p_{n}']):.6g} | {reg[n]['value']} |")
     report += ["", "## Top 10", "", "| rank | stage | point | loss | RMSE log BA | RMSE log TPA |", "|---|---|---|---|---|---|"]
     for i, r in enumerate(rows[:10], 1):
         report.append(f"| {i} | {r['_stage']} | {r['point']} | {float(r['loss']):.4f} | "
                       f"{float(r['rmse_log_ba']):.3f} | {float(r['rmse_log_tpa']):.3f} |")
     # Main effects: slope of loss on each parameter (standardised), least squares on all runs.
-    effects = main_effects(rows)
+    effects = main_effects(rows, names=stage_names(best["_stage"]))
     report += ["", "## Parameter effects", "",
                "Standardised slope of the loss on each parameter: the sign is the direction (positive means a higher value raises the loss), "
                "the size is the strength. Estimated from the scored runs, so it is a rough guide.", "",
@@ -280,18 +304,18 @@ def cmd_analyze(args) -> int:
     with (DIR / "best_params.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["parameter", "best_value", "registry_value"])
-        for n in TUNABLE:
+        for n in best_names:
             w.writerow([n, repr(float(best[f"p_{n}"])), reg[n]["value"]])
     print(f"wrote {out.relative_to(ROOT)} and best_params.csv (best loss {float(best['loss']):.4f})")
     return 0
 
 
-def main_effects(rows: list[dict]) -> dict[str, float]:
+def main_effects(rows: list[dict], names: list[str]) -> dict[str, float]:
     """Least-squares slope of loss on each standardised parameter (one at a time)."""
     y = [float(r["loss"]) for r in rows]
     my = sum(y) / len(y)
     out = {}
-    for n in TUNABLE:
+    for n in names:
         x = [float(r[f"p_{n}"]) for r in rows]
         mx = sum(x) / len(x)
         sx = math.sqrt(sum((v - mx) ** 2 for v in x) / max(1, len(x) - 1)) or 1.0
@@ -307,6 +331,7 @@ def main(argv=None) -> int:
     d.add_argument("--stage", default="s1")
     d.add_argument("-n", type=int, default=64)
     d.add_argument("--seed", type=int, default=20261210)
+    d.add_argument("--growth", action="store_true", help="include the growth-model parameters")
     d.set_defaults(fn=cmd_design)
     r = sub.add_parser("run")
     r.add_argument("--stage", default="s1")

@@ -17,6 +17,7 @@ pub mod lateral;
 pub mod mortality;
 pub mod recruit;
 pub mod sim;
+pub mod grow;
 pub mod verify;
 pub mod light;
 pub mod wasm;

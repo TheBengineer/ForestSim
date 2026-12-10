@@ -1,0 +1,760 @@
+//! Voxel growth, phase 1: one tree grows the voxels it owns in an open torus block.
+//!
+//! Spec: `docs/notes/voxel-growth-design.md`, phase 1. The tree is a set of owned
+//! voxels. It has no `CrownCells`, no shell and no slice. Its crown radius and height
+//! are read from the voxel footprint.
+//!
+//! Each year, in this order:
+//!
+//! 1. Light. A first-order voxel transfer runs along the summer and sky directions
+//!    (the leaf-off spring pass is zero for this deciduous tree). Each owned voxel
+//!    takes `E · (1 − e^{−k·v}) · v²` of ground-normalised light, where `E` is the
+//!    light entering the voxel and `k = ½ Ω LAD` is its extinction.
+//! 2. Decision light. Each voxel keeps an exponential moving average of the light
+//!    that decides its leaves (absorbed when leafy, the light it would absorb when
+//!    leafless), as in `leaf.rs`.
+//! 3. Leaves per voxel. A leafy voxel whose payback is negative drops its leaves. A
+//!    leafless voxel whose payback clears the branch cost regrows them. The voxel
+//!    stays owned either way: it is wood.
+//! 4. Growth. Candidates are free voxels face-adjacent to owned voxels. Each is scored
+//!    by its leaf payback minus two reach costs: a height term and a lateral term. The
+//!    best candidates are taken, in order, while they fit in this year's carbon
+//!    surplus. Ties break on voxel id.
+//! 5. Carbon. Gross assimilation, maintenance and turnover, then the costs of new and
+//!    regrown leaves and of branch wood, then the reserve or stem. A per-year ledger
+//!    checks that every gram is accounted for.
+//!
+//! Units: SI. Light is mol PAR per m² of ground over the pass period (the
+//! `light::directions` convention). Carbon is g C. Leaf area is m². Lengths are m.
+//!
+//! Not in phase 1: stand interaction, mortality, recruitment, a voxel-owned stem
+//! model, and wiring into the stand loop (`sim.rs`). The model is reached through
+//! [`GrowTree`] and `examples/grow_single.rs`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::alloc::{self, HdSpec};
+use crate::carbon::{self, CarbonEnv, CarbonParams};
+use crate::leaf::{self, LeafParams};
+use crate::light::directions::{sky_pass, summer_pass, DirConfig};
+use crate::light::{Direction, Pass, PerPass};
+use crate::sim::{CLUMPING, LIGHT_EMA_WEIGHT, PAR_SCALE_DEFAULT};
+use crate::species::Species;
+
+/// Seedling leaf-area density, m² m⁻³. Same value as the recruit default
+/// (`recruit.rs`, `RecruitParams::leaf_area_density_m2_m3`), so one voxel of side
+/// 0.5 m carries 0.03125 m² of leaf.
+pub const LAD_SEED_M2_M3: f64 = 0.25;
+
+/// PLACEHOLDER, pending the site-index fit (design, "Cost of reach"). Species height
+/// asymptote `H_max`, m. The value is a fixture, not a fitted number.
+pub const H_MAX_PLACEHOLDER_M: f64 = 30.0;
+
+/// PLACEHOLDER. Height reach cost scale `k_h`, g C per metre of climb, multiplied by
+/// `1/(H_max − h)`. Not calibrated.
+pub const K_H_PLACEHOLDER: f64 = 10.0;
+
+/// PLACEHOLDER. Lateral bending cost `k_L`, in g C per (g C of leaf mass · m²).
+/// Not calibrated against the open-grown crown radius (design: open point 5).
+pub const K_L_PLACEHOLDER: f64 = 0.2;
+
+/// Height of the seedling's first voxel, m (the handover height, `recruit.rs`).
+pub const START_HEIGHT_M: f64 = 1.37;
+
+/// Default voxel side, m. Matches `light::mod::VOXEL_M_DEFAULT`.
+pub const DEFAULT_VOXEL_M: f64 = 0.5;
+
+/// Default number of voxel layers. 80 layers of 0.5 m is 40 m, above `H_max`.
+pub const DEFAULT_NZ: usize = 80;
+
+/// Stop a ray once its optical depth passes this value. The transmission is then
+/// below 1e-13, so the cap does not change any result that matters.
+const TAU_CAP: f64 = 30.0;
+
+/// Smallest height gap used in the height reach term, m. It stops the term from
+/// diverging once the tree is at `H_max`.
+const MIN_HEIGHT_GAP_M: f64 = 0.5;
+
+/// Configuration of one open-sky growth run.
+#[derive(Clone, Debug)]
+pub struct GrowConfig {
+    /// Species. Sets the H:D relation and the crown-width coefficients.
+    pub species: Species,
+    /// Torus block side, m (`Site::block_side_m`). Must be a whole number of voxels.
+    pub side_m: f64,
+    /// Voxel side, m.
+    pub voxel_m: f64,
+    /// Voxel layers above the ground.
+    pub nz: usize,
+    /// Clumping Ω, dimensionless (`sim::CLUMPING` by default).
+    pub clumping: f64,
+    /// Leaf-area density of a new voxel, m² m⁻³.
+    pub lad_seed_m2_m3: f64,
+    /// PLACEHOLDER height asymptote, m. See [`H_MAX_PLACEHOLDER_M`].
+    pub h_max_m: f64,
+    /// PLACEHOLDER height reach scale, g C per m. See [`K_H_PLACEHOLDER`].
+    pub k_h: f64,
+    /// PLACEHOLDER lateral reach scale. See [`K_L_PLACEHOLDER`].
+    pub k_l: f64,
+    /// Latitude, degrees north.
+    pub latitude_deg: f64,
+    /// PAR scale of the season (`sim::PAR_SCALE_DEFAULT`).
+    pub par_scale: f64,
+    /// Diffuse share of leaf-on light.
+    pub diffuse_share: f64,
+    /// Carbon parameters (code defaults).
+    pub carbon: CarbonParams,
+    /// Leaf economics (code defaults).
+    pub leaf: LeafParams,
+    /// Carbon environment (fertility, temperature).
+    pub env: CarbonEnv,
+    /// Run seed. It feeds the direction sets, so a run is a pure function of the seed.
+    pub seed: u64,
+    /// EMA weight on the new year's light (`sim::LIGHT_EMA_WEIGHT`).
+    pub light_ema_weight: f64,
+}
+
+impl GrowConfig {
+    /// Open-sky configuration: sugar maple, 64 m torus, 0.5 m voxels, code defaults.
+    pub fn open_sky(seed: u64) -> GrowConfig {
+        GrowConfig {
+            species: Species::SugarMaple,
+            side_m: 64.0,
+            voxel_m: DEFAULT_VOXEL_M,
+            nz: DEFAULT_NZ,
+            clumping: CLUMPING,
+            lad_seed_m2_m3: LAD_SEED_M2_M3,
+            h_max_m: H_MAX_PLACEHOLDER_M,
+            k_h: K_H_PLACEHOLDER,
+            k_l: K_L_PLACEHOLDER,
+            latitude_deg: 44.0,
+            par_scale: PAR_SCALE_DEFAULT,
+            diffuse_share: 0.3,
+            carbon: CarbonParams::default(),
+            leaf: LeafParams::default(),
+            env: CarbonEnv::default(),
+            seed,
+            light_ema_weight: LIGHT_EMA_WEIGHT,
+        }
+    }
+
+    /// Voxels per side of the torus.
+    pub fn n(&self) -> usize {
+        (self.side_m / self.voxel_m).round() as usize
+    }
+
+    fn validate(&self) {
+        let n = self.n();
+        assert!(n >= 4, "torus must hold at least 4 voxels per side");
+        assert!(
+            (n as f64 * self.voxel_m - self.side_m).abs() < 1e-9,
+            "voxel side must divide the torus side exactly"
+        );
+        assert!(self.nz >= 4, "need at least 4 voxel layers");
+        assert!(self.lad_seed_m2_m3 > 0.0, "seedling LAD must be positive");
+        assert!((0.0..=1.0).contains(&self.clumping), "clumping must lie in [0, 1]");
+        assert!(self.h_max_m > 0.0, "H_max must be positive");
+    }
+}
+
+/// One owned voxel. Leaf area is 0 when the voxel is wood only.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Voxel {
+    /// Leaf area in this voxel, m². 0 when leafless.
+    pub leaf_area_m2: f64,
+    /// EMA of the decision light, leaf-on summer pass, absorbed-equivalent.
+    pub lag_summer: f64,
+    /// EMA of the decision light, sky pass, absorbed-equivalent.
+    pub lag_sky: f64,
+}
+
+/// Carbon ledger of one year. Every flow is g C.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CarbonLedger {
+    /// Gross assimilation of the leafy voxels this year.
+    pub gross_g_c: f64,
+    /// Maintenance respiration of foliage and its roots.
+    pub maintenance_g_c: f64,
+    /// Annual foliage and fine-root turnover.
+    pub turnover_g_c: f64,
+    /// Construction respiration and root share of new or regrown foliage.
+    pub construction_g_c: f64,
+    /// Leaf carbon moved into new or regrown foliage (a pool transfer).
+    pub leaf_new_g_c: f64,
+    /// Branch wood carbon for new voxels (a pool transfer into the stem pool).
+    pub branch_g_c: f64,
+    /// Leaf carbon lost with dropped leaves (a loss to litter).
+    pub litter_g_c: f64,
+    /// Change in reserve + stem + foliage carbon over the year.
+    pub pool_delta_g_c: f64,
+    /// `gross − maintenance − turnover − construction − litter − pool_delta`. Zero
+    /// within float tolerance when the books close.
+    pub residual_g_c: f64,
+}
+
+/// Summary of one simulated year.
+#[derive(Clone, Debug, PartialEq)]
+pub struct YearReport {
+    /// Year index, 1 for the first simulated year.
+    pub year: u32,
+    /// Top of the owned voxels, m.
+    pub height_m: f64,
+    /// DBH from height at the species H:D, cm.
+    pub dbh_cm: f64,
+    /// Lowest leafy voxel bottom, m (crown base).
+    pub crown_base_m: f64,
+    /// Owned voxels, leafy or wood.
+    pub owned: usize,
+    /// Owned voxels with leaves.
+    pub leafy: usize,
+    /// New voxels this year.
+    pub grown: usize,
+    /// Leafless voxels that regrew leaves this year.
+    pub regrown: usize,
+    /// Leafy voxels that dropped their leaves this year.
+    pub dropped: usize,
+    /// Crown radius from the leafy voxels, m (farthest leafy voxel centre + ½ voxel).
+    pub crown_radius_m: f64,
+    /// Total leaf area, m².
+    pub leaf_area_m2: f64,
+    /// Mean leaf-on absorbed light per m² of leaf this year, mol PAR per m² leaf.
+    pub mean_absorbed_per_leaf_area: f64,
+    /// Carbon ledger of the year.
+    pub carbon: CarbonLedger,
+}
+
+/// Extinction grid and the ray-clip bounds of one year's light pass.
+struct Field {
+    /// Extinction per voxel, m⁻¹, by linear id. Leafy voxels only.
+    k: Vec<f64>,
+    /// Top of the ray march, m (top of the owned voxels plus one voxel).
+    top_z: f64,
+    /// Half-width of the box around the trunk that holds every owned voxel, m.
+    rb: f64,
+}
+
+/// A single tree that owns voxels.
+#[derive(Clone, Debug)]
+pub struct GrowTree {
+    cfg: GrowConfig,
+    n: usize,
+    trunk: (usize, usize),
+    voxels: BTreeMap<usize, Voxel>,
+    year: u32,
+    reserve_g_c: f64,
+    stem_g_c: f64,
+}
+
+impl GrowTree {
+    /// One seedling: a single leafy voxel above the ground, at the centre of the torus.
+    pub fn seedling(cfg: GrowConfig) -> GrowTree {
+        cfg.validate();
+        let n = cfg.n();
+        let iz = (START_HEIGHT_M / cfg.voxel_m).floor() as usize;
+        let trunk = (n / 2, n / 2);
+        let id = index(n, trunk.0, trunk.1, iz);
+        let mut voxels = BTreeMap::new();
+        let la = seed_leaf_area(&cfg);
+        voxels.insert(id, Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0 });
+        let mut t = GrowTree { cfg, n, trunk, voxels, year: 0, reserve_g_c: 0.0, stem_g_c: 0.0 };
+        let dbh = t.dbh_cm();
+        t.reserve_g_c = 0.5 * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
+        t.prime_lag();
+        t
+    }
+
+    /// A tree from an explicit voxel list `(ix, iy, iz, leaf_area_m2)` with the trunk
+    /// column at `trunk`. Used by the tests to build a canopy by hand. The decision
+    /// light is primed from the given state, as in [`GrowTree::seedling`].
+    pub fn from_voxels(cfg: GrowConfig, trunk: (usize, usize), list: &[(usize, usize, usize, f64)]) -> GrowTree {
+        cfg.validate();
+        let n = cfg.n();
+        let mut voxels = BTreeMap::new();
+        for &(ix, iy, iz, la) in list {
+            assert!(ix < n && iy < n && iz < cfg.nz, "voxel outside the domain");
+            assert!(la >= 0.0 && la.is_finite(), "leaf area must be finite and ≥ 0");
+            voxels.insert(index(n, ix, iy, iz), Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0 });
+        }
+        let mut t = GrowTree { cfg, n, trunk, voxels, year: 0, reserve_g_c: 0.0, stem_g_c: 0.0 };
+        let dbh = t.dbh_cm();
+        t.reserve_g_c = 0.5 * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
+        t.prime_lag();
+        t
+    }
+
+    /// Owned voxels, leafy or wood.
+    pub fn owned_count(&self) -> usize {
+        self.voxels.len()
+    }
+
+    /// Leafy owned voxels.
+    pub fn leafy_count(&self) -> usize {
+        self.voxels.values().filter(|v| v.leaf_area_m2 > 0.0).count()
+    }
+
+    /// Owned voxels by linear id (`ix + n·(iy + n·iz)`), in id order.
+    pub fn voxels(&self) -> &BTreeMap<usize, Voxel> {
+        &self.voxels
+    }
+
+    /// Voxels per side of the torus.
+    pub fn n(&self) -> usize {
+        self.n
+    }
+
+    /// Configuration in use.
+    pub fn config(&self) -> &GrowConfig {
+        &self.cfg
+    }
+
+    /// Reserve carbon, g C.
+    pub fn reserve_g_c(&self) -> f64 {
+        self.reserve_g_c
+    }
+
+    /// Stem carbon pool, g C.
+    pub fn stem_g_c(&self) -> f64 {
+        self.stem_g_c
+    }
+
+    /// Remove an owned voxel (a limb sawn off or an outer neighbour that died). The
+    /// voxel is freed. Used to test that inner voxels recover.
+    pub fn remove_voxel(&mut self, ix: usize, iy: usize, iz: usize) -> bool {
+        self.voxels.remove(&index(self.n, ix, iy, iz)).is_some()
+    }
+
+    /// Top of the owned voxels, m. 0 when nothing is owned.
+    pub fn height_m(&self) -> f64 {
+        self.voxels
+            .keys()
+            .map(|&id| (decode(self.n, id).2 + 1) as f64 * self.cfg.voxel_m)
+            .fold(0.0, f64::max)
+    }
+
+    /// DBH from height at the species H:D (`alloc::hd_ratio`), cm.
+    pub fn dbh_cm(&self) -> f64 {
+        let hd = self.hd();
+        self.height_m() * 100.0 / hd
+    }
+
+    fn hd(&self) -> f64 {
+        alloc::hd_ratio(&HdSpec::for_species(self.cfg.species), 0.0)
+    }
+
+    /// Advance one year and return its report.
+    pub fn step(&mut self) -> YearReport {
+        let v = self.cfg.voxel_m;
+        let n = self.n;
+        let cp = self.cfg.carbon.clone();
+        let env = self.cfg.env.clone();
+        let lp = self.cfg.leaf.clone();
+        let w = self.cfg.light_ema_weight;
+        let year = self.year + 1;
+        let dc = DirConfig::new(self.cfg.latitude_deg, self.cfg.par_scale, self.cfg.diffuse_share);
+        let mut dirs = summer_pass(&dc, self.cfg.seed, year as i32);
+        dirs.extend(sky_pass(&dc, self.cfg.seed, year as i32));
+
+        let h0 = self.height_m();
+        let top_z = h0 + v;
+        let dbh0 = self.dbh_cm();
+        let rb = self.lateral_extent();
+        let cap0 = carbon::reserve_cap_g_c(dbh0, &cp);
+
+        // Constants of the carbon per m² of leaf.
+        let leafc = cp.lma_g_m2 * cp.carbon_fraction;
+        let build = carbon::foliage_build_g_c_per_m2(&cp);
+        let cbr = carbon::branch_cost_g_c_per_m2(&cp);
+        let maint = carbon::foliage_maint_g_c_per_m2_yr(&cp);
+        let k_seed = alloc::extinction_per_m(self.cfg.clumping, self.cfg.lad_seed_m2_m3);
+        let la_seed = seed_leaf_area(&self.cfg);
+        let fld = Field { k: self.extinction_field(), top_z, rb };
+
+        // 1. Light on owned voxels. A leafy voxel absorbs with its own k. A leafless
+        //    voxel's decision light is what it would absorb with a seedling's k.
+        let ids: Vec<usize> = self.voxels.keys().copied().collect();
+        let mut absorbed: Vec<PerPass<f64>> = Vec::with_capacity(ids.len());
+        let mut decision: Vec<PerPass<f64>> = Vec::with_capacity(ids.len());
+        for &id in &ids {
+            let e = self.entering(&fld, self.centre(id), &dirs);
+            let leafy = self.voxels[&id].leaf_area_m2 > 0.0;
+            let kv = if leafy { fld.k[id] } else { k_seed };
+            let f = absorb_factor(kv, v);
+            let a = if leafy {
+                pp(0.0, e.summer * f, e.sky * f)
+            } else {
+                pp(0.0, 0.0, 0.0)
+            };
+            let d = pp(0.0, e.summer * f, e.sky * f);
+            absorbed.push(a);
+            decision.push(d);
+        }
+
+        // Leaf area at the start of the year, per owned voxel (for the mean below).
+        let start_la: Vec<f64> = ids.iter().map(|id| self.voxels[id].leaf_area_m2).collect();
+
+        // 2. Decision-light EMA, per voxel.
+        for (i, &id) in ids.iter().enumerate() {
+            let vx = self.voxels.get_mut(&id).expect("owned id");
+            vx.lag_summer = w * decision[i].summer + (1.0 - w) * vx.lag_summer;
+            vx.lag_sky = w * decision[i].sky + (1.0 - w) * vx.lag_sky;
+        }
+
+        // Carbon earned and spent by the leafy voxels this year.
+        let mut gross = 0.0;
+        let mut maint_total = 0.0;
+        let mut turnover = 0.0;
+        for (i, &id) in ids.iter().enumerate() {
+            let la = self.voxels[&id].leaf_area_m2;
+            if la > 0.0 {
+                let a = &absorbed[i];
+                gross += carbon::cell_assimilation(a.summer + a.sky, la, Pass::Summer, &cp, &env);
+                maint_total += la * maint;
+                turnover += carbon::annual_turnover_g_c(la, &cp);
+            }
+        }
+        let f0 = leaf_pool(&self.voxels, leafc);
+        let r0 = self.reserve_g_c;
+        let s0 = self.stem_g_c;
+
+        // 3. Leaves per voxel, from the decision light.
+        let mut dropped = 0usize;
+        let mut regrown = 0usize;
+        let mut litter = 0.0;
+        let mut construction = 0.0;
+        let mut leaf_new = 0.0;
+        let mut regrow_cost = 0.0;
+        for &id in &ids {
+            let (la, lag) = {
+                let vx = &self.voxels[&id];
+                (vx.leaf_area_m2, pp(0.0, vx.lag_summer, vx.lag_sky))
+            };
+            if la > 0.0 {
+                let pi = leaf::payback_g_c(&lag, la, &cp, &lp, &env);
+                if pi < -lp.keep_margin_g_c {
+                    litter += la * leafc;
+                    self.voxels.get_mut(&id).expect("owned").leaf_area_m2 = 0.0;
+                    dropped += 1;
+                }
+            } else {
+                let pi = leaf::payback_g_c(&lag, la_seed, &cp, &lp, &env);
+                if pi >= cbr * la_seed {
+                    self.voxels.get_mut(&id).expect("owned").leaf_area_m2 = la_seed;
+                    leaf_new += la_seed * leafc;
+                    construction += la_seed * (build - leafc);
+                    regrow_cost += la_seed * build;
+                    regrown += 1;
+                }
+            }
+        }
+
+        // 4. Growth into free voxels face-adjacent to owned ones.
+        let mut cand_set = BTreeSet::new();
+        for &id in &ids {
+            let (ix, iy, iz) = decode(n, id);
+            for (dx, dy, dz) in NEIGHBOURS {
+                let nx = wrap(ix as i64 + dx, n);
+                let ny = wrap(iy as i64 + dy, n);
+                let nzv = iz as i64 + dz;
+                if nzv < 0 || nzv >= self.cfg.nz as i64 {
+                    continue;
+                }
+                let nid = index(n, nx, ny, nzv as usize);
+                if !self.voxels.contains_key(&nid) {
+                    cand_set.insert(nid);
+                }
+            }
+        }
+        let mut cands: Vec<(f64, usize, PerPass<f64>)> = Vec::new();
+        for &cid in &cand_set {
+            let e = self.entering(&fld, self.centre(cid), &dirs);
+            let f = absorb_factor(k_seed, v);
+            let abs_c = pp(0.0, e.summer * f, e.sky * f);
+            let pi_c = leaf::payback_g_c(&abs_c, la_seed, &cp, &lp, &env);
+            if pi_c < cbr * la_seed {
+                continue;
+            }
+            let (ix, iy, iz) = decode(n, cid);
+            let z_top = (iz + 1) as f64 * v;
+            let dh = (z_top - h0).max(0.0);
+            let gap = (self.cfg.h_max_m - h0).max(MIN_HEIGHT_GAP_M);
+            let reach_h = self.cfg.k_h * dh / gap;
+            let dx = wrap_diff(ix, self.trunk.0, n) * v;
+            let dy = wrap_diff(iy, self.trunk.1, n) * v;
+            let m = la_seed * leafc;
+            let reach_l = self.cfg.k_l * m * (dx * dx + dy * dy);
+            let score = pi_c - reach_h - reach_l;
+            if score > 0.0 {
+                cands.push((score, cid, abs_c));
+            }
+        }
+        cands.sort_by(|a, b| b.0.partial_cmp(&a.0).expect("finite scores").then(a.1.cmp(&b.1)));
+        let budget = (gross - maint_total - turnover - regrow_cost).max(0.0);
+        let cost_each = (build + cbr) * la_seed;
+        let mut spent = 0.0;
+        let mut grown = 0usize;
+        let mut branch = 0.0;
+        for (_, cid, abs_c) in cands {
+            if spent + cost_each > budget {
+                break;
+            }
+            spent += cost_each;
+            self.voxels.insert(
+                cid,
+                Voxel { leaf_area_m2: la_seed, lag_summer: abs_c.summer, lag_sky: abs_c.sky },
+            );
+            leaf_new += la_seed * leafc;
+            construction += la_seed * (build - leafc);
+            branch += la_seed * cbr;
+            grown += 1;
+        }
+
+        // 5. Carbon: the surplus fills the reserve up to its cap, then the stem. A
+        //    deficit draws the reserve, and the rest comes out of the stem (debt).
+        let z = gross - maint_total - turnover - construction - leaf_new - branch;
+        self.stem_g_c += branch;
+        if z >= 0.0 {
+            let add = z.min((cap0 - self.reserve_g_c).max(0.0));
+            self.reserve_g_c += add;
+            self.stem_g_c += z - add;
+        } else {
+            let take = (-z).min(self.reserve_g_c);
+            self.reserve_g_c -= take;
+            self.stem_g_c -= -z - take;
+        }
+        let f1 = leaf_pool(&self.voxels, leafc);
+        let pool_delta = (self.reserve_g_c + self.stem_g_c + f1) - (r0 + s0 + f0);
+        let residual = gross - maint_total - turnover - construction - litter - pool_delta;
+
+        self.year = year;
+        let height = self.height_m();
+        let dbh = self.dbh_cm();
+        let mut crown_base = f64::INFINITY;
+        let mut crown_r: f64 = 0.0;
+        let mut leaf_area = 0.0;
+        let mut leafy = 0usize;
+        for (&id, vx) in &self.voxels {
+            if vx.leaf_area_m2 > 0.0 {
+                leafy += 1;
+                leaf_area += vx.leaf_area_m2;
+                let (ix, iy, iz) = decode(n, id);
+                crown_base = crown_base.min(iz as f64 * v);
+                let dx = wrap_diff(ix, self.trunk.0, n) * v;
+                let dy = wrap_diff(iy, self.trunk.1, n) * v;
+                crown_r = crown_r.max((dx * dx + dy * dy).sqrt());
+            }
+        }
+        let crown_radius = if leafy > 0 { crown_r + 0.5 * v } else { 0.0 };
+        let crown_base = if leafy > 0 { crown_base } else { height };
+        // Mean absorbed light per leaf area over the leaves that saw light this year
+        // (the leafy voxels at the start of the year).
+        let mut leafy_start_la = 0.0;
+        let mut leafy_start_abs = 0.0;
+        for (i, la0) in start_la.iter().enumerate() {
+            if *la0 > 0.0 {
+                leafy_start_la += la0;
+                leafy_start_abs += absorbed[i].summer + absorbed[i].sky;
+            }
+        }
+        let mean_abs = if leafy_start_la > 0.0 { leafy_start_abs / leafy_start_la } else { 0.0 };
+
+        YearReport {
+            year,
+            height_m: height,
+            dbh_cm: dbh,
+            crown_base_m: crown_base,
+            owned: self.voxels.len(),
+            leafy,
+            grown,
+            regrown,
+            dropped,
+            crown_radius_m: crown_radius,
+            leaf_area_m2: leaf_area,
+            mean_absorbed_per_leaf_area: mean_abs,
+            carbon: CarbonLedger {
+                gross_g_c: gross,
+                maintenance_g_c: maint_total,
+                turnover_g_c: turnover,
+                construction_g_c: construction,
+                leaf_new_g_c: leaf_new,
+                branch_g_c: branch,
+                litter_g_c: litter,
+                pool_delta_g_c: pool_delta,
+                residual_g_c: residual,
+            },
+        }
+    }
+
+    /// Set the decision light of every voxel from the current state, so a tree built
+    /// by hand starts in equilibrium with its light.
+    fn prime_lag(&mut self) {
+        let v = self.cfg.voxel_m;
+        let dc = DirConfig::new(self.cfg.latitude_deg, self.cfg.par_scale, self.cfg.diffuse_share);
+        let mut dirs = summer_pass(&dc, self.cfg.seed, 0);
+        dirs.extend(sky_pass(&dc, self.cfg.seed, 0));
+        let fld = Field { k: self.extinction_field(), top_z: self.height_m() + v, rb: self.lateral_extent() };
+        let k_seed = alloc::extinction_per_m(self.cfg.clumping, self.cfg.lad_seed_m2_m3);
+        let ids: Vec<usize> = self.voxels.keys().copied().collect();
+        for id in ids {
+            let e = self.entering(&fld, self.centre(id), &dirs);
+            let leafy = self.voxels[&id].leaf_area_m2 > 0.0;
+            let kv = if leafy { fld.k[id] } else { k_seed };
+            let f = absorb_factor(kv, v);
+            let vx = self.voxels.get_mut(&id).expect("owned");
+            vx.lag_summer = e.summer * f;
+            vx.lag_sky = e.sky * f;
+        }
+    }
+
+    /// Per-voxel extinction grid, m⁻¹. Leafy voxels only: wood does not shade.
+    fn extinction_field(&self) -> Vec<f64> {
+        let n = self.n;
+        let v = self.cfg.voxel_m;
+        let mut k = vec![0.0; n * n * self.cfg.nz];
+        for (&id, vx) in &self.voxels {
+            if vx.leaf_area_m2 > 0.0 {
+                let lad = vx.leaf_area_m2 / (v * v * v);
+                k[id] = alloc::extinction_per_m(self.cfg.clumping, lad);
+            }
+        }
+        k
+    }
+
+    fn centre(&self, id: usize) -> [f64; 3] {
+        let v = self.cfg.voxel_m;
+        let (ix, iy, iz) = decode(self.n, id);
+        [(ix as f64 + 0.5) * v, (iy as f64 + 0.5) * v, (iz as f64 + 0.5) * v]
+    }
+
+    /// Half-width, m, of the box around the trunk that holds every owned voxel, with
+    /// one voxel of margin.
+    fn lateral_extent(&self) -> f64 {
+        let v = self.cfg.voxel_m;
+        let n = self.n;
+        let mut r: f64 = 0.0;
+        for &id in self.voxels.keys() {
+            let (ix, iy, _) = decode(n, id);
+            let dx = wrap_diff(ix, self.trunk.0, n).abs();
+            let dy = wrap_diff(iy, self.trunk.1, n).abs();
+            r = r.max(dx.max(dy));
+        }
+        (r + 1.0) * v
+    }
+
+    /// Light entering a point from the given directions, per pass, mol PAR per m² of
+    /// ground. The optical depth is the sum of `k·ds` along the ray through the
+    /// extinction grid. The ray starts one voxel away, so a voxel's own leaves do not
+    /// shade it.
+    fn entering(&self, fld: &Field, p: [f64; 3], dirs: &[Direction]) -> PerPass<f64> {
+        let mut e = pp(0.0, 0.0, 0.0);
+        for d in dirs {
+            let tau = self.optical_depth(fld, p, d.dir);
+            let val = d.weight * (-tau).exp();
+            match d.pass {
+                Pass::Summer => e.summer += val,
+                Pass::Sky => e.sky += val,
+                Pass::Spring => {}
+            }
+        }
+        e
+    }
+
+    /// Optical depth along the ray from `p` in direction `d`. Only the part of the ray
+    /// inside the crown box and below the top of the march is sampled. Outside that box
+    /// no owned voxel is present, so the cut is exact.
+    fn optical_depth(&self, fld: &Field, p: [f64; 3], d: [f64; 3]) -> f64 {
+        let v = self.cfg.voxel_m;
+        let ds = 0.5 * v;
+        let n = self.n as i64;
+        let nz = self.cfg.nz as i64;
+        let cx = (self.trunk.0 as f64 + 0.5) * v;
+        let cy = (self.trunk.1 as f64 + 0.5) * v;
+        let rb = fld.rb;
+        let mut lo = f64::NEG_INFINITY;
+        let mut hi = f64::INFINITY;
+        if !clip(&mut lo, &mut hi, p[0], d[0], cx - rb, cx + rb)
+            || !clip(&mut lo, &mut hi, p[1], d[1], cy - rb, cy + rb)
+            || !clip(&mut lo, &mut hi, p[2], d[2], 0.0, fld.top_z)
+        {
+            return 0.0;
+        }
+        let mut tau = 0.0;
+        let mut s = lo.max(v);
+        while s <= hi {
+            let x = p[0] + d[0] * s;
+            let y = p[1] + d[1] * s;
+            let z = p[2] + d[2] * s;
+            let iz = (z / v).floor() as i64;
+            if iz >= nz {
+                break;
+            }
+            let ix = (x / v).floor() as i64;
+            let iy = (y / v).floor() as i64;
+            let idx = (ix.rem_euclid(n) as usize) + self.n * ((iy.rem_euclid(n) as usize) + self.n * iz as usize);
+            tau += fld.k[idx] * ds;
+            if tau > TAU_CAP {
+                break;
+            }
+            s += ds;
+        }
+        tau
+    }
+}
+
+/// Clip the parameter interval `[lo, hi]` of a ray `p0 + d·s` to the slab `[a, b]` on
+/// one axis. Returns false when the ray misses the slab.
+fn clip(lo: &mut f64, hi: &mut f64, p0: f64, d: f64, a: f64, b: f64) -> bool {
+    if d.abs() < 1e-12 {
+        return p0 >= a && p0 <= b;
+    }
+    let t1 = (a - p0) / d;
+    let t2 = (b - p0) / d;
+    let (t_lo, t_hi) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
+    *lo = lo.max(t_lo);
+    *hi = hi.min(t_hi);
+    *lo <= *hi
+}
+
+const NEIGHBOURS: [(i64, i64, i64); 6] = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
+
+fn index(n: usize, ix: usize, iy: usize, iz: usize) -> usize {
+    ix + n * (iy + n * iz)
+}
+
+fn decode(n: usize, id: usize) -> (usize, usize, usize) {
+    let ix = id % n;
+    let rest = id / n;
+    (ix, rest % n, rest / n)
+}
+
+fn wrap(i: i64, n: usize) -> usize {
+    i.rem_euclid(n as i64) as usize
+}
+
+/// Shortest signed difference `a − b` on the torus, in voxels.
+fn wrap_diff(a: usize, b: usize, n: usize) -> f64 {
+    let n = n as i64;
+    let mut d = (a as i64 - b as i64).rem_euclid(n);
+    if d > n / 2 {
+        d -= n;
+    }
+    d as f64
+}
+
+fn pp(spring: f64, summer: f64, sky: f64) -> PerPass<f64> {
+    PerPass { spring, summer, sky }
+}
+
+/// Fraction of a voxel's footprint light absorbed per unit entering light, times the
+/// footprint area: `(1 − e^{−k·v}) · v²`.
+fn absorb_factor(k: f64, v: f64) -> f64 {
+    (1.0 - (-k * v).exp()) * v * v
+}
+
+/// Leaf area of one new voxel, m².
+fn seed_leaf_area(cfg: &GrowConfig) -> f64 {
+    cfg.lad_seed_m2_m3 * cfg.voxel_m.powi(3)
+}
+
+fn leaf_pool(voxels: &BTreeMap<usize, Voxel>, leafc: f64) -> f64 {
+    voxels.values().map(|v| v.leaf_area_m2 * leafc).sum()
+}

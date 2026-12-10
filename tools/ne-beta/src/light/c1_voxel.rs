@@ -762,3 +762,57 @@ mod tests {
         assert!((total - 1.0 / 0.8).abs() < 1e-9, "{total}");
     }
 }
+
+/// One occupied voxel of the C1 grid, for export. `k_per_m` is the voxel's total
+/// extinction `Σ k_j f_j` (1/m), `owners` the number of crown cells in it, and
+/// `dominant_tree` the tree whose cell contributes the most extinction.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VoxelRow {
+    pub ix: usize,
+    pub iy: usize,
+    pub iz: usize,
+    pub k_per_m: f64,
+    pub owners: usize,
+    pub dominant_tree: u32,
+}
+
+/// Export the occupied voxels of the C1 grid for `stand` at voxel size `voxel_m`. This is
+/// the same grid [`C1Voxel::compute`] uses, so a rendering shows the light model's own voxels.
+/// Empty voxels are skipped.
+pub fn voxel_rows(stand: &Stand, voxel_m: f64) -> Vec<VoxelRow> {
+    let offsets = cell_offsets(&stand.trees);
+    let k = cell_extinction(stand, &offsets, false);
+    let grid = build_grid(stand, voxel_m, &offsets);
+    let n = grid.n;
+    let mut rows = Vec::new();
+    for iz in 0..grid.nz {
+        for iy in 0..n {
+            for ix in 0..n {
+                let vox = (iz * n + iy) * n + ix;
+                let owners = &grid.owners[grid.start[vox] as usize..grid.start[vox + 1] as usize];
+                if owners.is_empty() {
+                    continue;
+                }
+                let mut total = 0.0;
+                let mut best = (0.0_f64, owners[0].cell);
+                for o in owners {
+                    let contrib = k[o.cell] * o.occ;
+                    total += contrib;
+                    if contrib > best.0 {
+                        best = (contrib, o.cell);
+                    }
+                }
+                let ti = offsets.partition_point(|&x| x <= best.1) - 1;
+                rows.push(VoxelRow {
+                    ix,
+                    iy,
+                    iz,
+                    k_per_m: total,
+                    owners: owners.len(),
+                    dominant_tree: stand.trees[ti].id,
+                });
+            }
+        }
+    }
+    rows
+}

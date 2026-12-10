@@ -180,6 +180,24 @@ fn cmd_run(args: &[String]) -> Result<String, String> {
     let started = std::time::Instant::now();
     let out = sim::run(&mut stand, &settings, model.as_ref())?;
     let secs = started.elapsed().as_secs_f64();
+    if let Some(vpath) = opt(args, "--voxels-out") {
+        if settings.options.light != LightKind::C1 {
+            return Err("--voxels-out needs --light c1 (the voxel model)".into());
+        }
+        let v = settings.voxel_m;
+        let rows = ne_beta::light::c1_voxel::voxel_rows(&stand, v);
+        let mut csv = String::from("year,ix,iy,iz,x_m,y_m,z_m,voxel_m,k_per_m,owners,dominant_tree\n");
+        for r in &rows {
+            csv.push_str(&format!(
+                "{},{},{},{},{:.3},{:.3},{:.3},{},{:.6},{},{}\n",
+                stand.year, r.ix, r.iy, r.iz,
+                (r.ix as f64 + 0.5) * v, (r.iy as f64 + 0.5) * v, (r.iz as f64 + 0.5) * v,
+                v, r.k_per_m, r.owners, r.dominant_tree
+            ));
+        }
+        std::fs::write(vpath, csv).map_err(|e| format!("{vpath}: {e}"))?;
+        eprintln!("wrote {} occupied voxels to {vpath}", rows.len());
+    }
     let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit());
     sim::write_run(&out_dir, &out, &manifest).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let summary = format!(

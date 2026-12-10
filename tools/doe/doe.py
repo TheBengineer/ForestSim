@@ -345,6 +345,108 @@ def main_effects(rows: list[dict], names: list[str]) -> dict[str, float]:
     return out
 
 
+# Output metrics and time windows for the effects table. Ages are years since the 2000 start.
+EFFECT_METRICS = [
+    ("ba_all_ft2_ac", "basal area, all trees (ft2/ac)"),
+    ("ba5_ft2_ac", "basal area, >=5 in (ft2/ac)"),
+    ("tpa_all_ac", "trees per acre, all"),
+    ("tpa5_ac", "trees per acre, >=5 in"),
+    ("lai", "leaf area index"),
+]
+EFFECT_WINDOWS = [("early", 0, 25), ("mid", 26, 100), ("late", 101, 249)]
+
+
+def ranks(values: list[float]) -> list[float]:
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    out = [0.0] * len(values)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        avg = (i + j) / 2.0 + 1.0
+        for k in range(i, j + 1):
+            out[order[k]] = avg
+        i = j + 1
+    return out
+
+
+def spearman(x: list[float], y: list[float]) -> float:
+    rx, ry = ranks(x), ranks(y)
+    n = len(x)
+    mx, my = sum(rx) / n, sum(ry) / n
+    sxy = sum((a - mx) * (b - my) for a, b in zip(rx, ry))
+    sxx = math.sqrt(sum((a - mx) ** 2 for a in rx))
+    syy = math.sqrt(sum((b - my) ** 2 for b in ry))
+    return sxy / (sxx * syy) if sxx > 0 and syy > 0 else float("nan")
+
+
+def run_window_means(stage: str, point: str) -> dict[str, dict[str, float]] | None:
+    """Mean of each output metric over each window, for one run. None if the run has no output."""
+    path = RUNS / stage / point / "stand_annual.csv"
+    if not path.exists():
+        return None
+    sums: dict[str, dict[str, list[float]]] = {w[0]: {m[0]: [] for m in EFFECT_METRICS} for w in EFFECT_WINDOWS}
+    with path.open(newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            age = int(row["year"]) - START_YEAR
+            for wname, lo, hi in EFFECT_WINDOWS:
+                if lo <= age <= hi:
+                    for m, _ in EFFECT_METRICS:
+                        sums[wname][m].append(float(row[m]))
+    return {w: {m: (sum(v) / len(v) if v else float("nan")) for m, v in d.items()} for w, d in sums.items()}
+
+
+def cmd_effects(args) -> int:
+    """Rank correlation of each parameter with each output metric, per time window, over all scored runs."""
+    rows = []
+    for stage in args.stages:
+        names = stage_names(stage)
+        for r in load_results(stage):
+            if r.get("loss") in (None, "", "nan"):
+                continue
+            means = run_window_means(stage, r["point"])
+            if means is None:
+                continue
+            rows.append({"stage": stage, "params": {n: float(r[f"p_{n}"]) for n in names}, "means": means})
+    if len(rows) < 8:
+        print(f"only {len(rows)} runs with output; need at least 8")
+        return 1
+    param_names = sorted({n for r in rows for n in r["params"]})
+    lines = [
+        "# Parameter effects by output and time", "",
+        f"{len(rows)} scored runs from stages {', '.join(args.stages)}. Each cell is the Spearman rank correlation "
+        "between a parameter and the output's mean over the window, across runs (-1 to +1). "
+        "Windows: early = years 0-25, mid = 26-100, late = 101-249 after the 2000 start. "
+        "Rank correlation is used because many runs collapse to zero, which would distort a linear fit.",
+        "",
+    ]
+    csv_rows = [["window", "metric", "parameter", "spearman", "n_runs"]]
+    for wname, lo, hi in EFFECT_WINDOWS:
+        lines += [f"## {wname} (years {lo}-{hi})", ""]
+        for m, label in EFFECT_METRICS:
+            ranked = []
+            for n in param_names:
+                pairs = [(r["params"][n], r["means"][wname][m]) for r in rows
+                         if n in r["params"] and not math.isnan(r["means"][wname][m])]
+                if len(pairs) < 8:
+                    continue
+                rho = spearman([a for a, _ in pairs], [b for _, b in pairs])
+                if not math.isnan(rho):
+                    ranked.append((abs(rho), rho, n, len(pairs)))
+                    csv_rows.append([wname, m, n, f"{rho:.4f}", len(pairs)])
+            ranked.sort(reverse=True)
+            lines += [f"### {label}", "", "| parameter | Spearman rho |", "|---|---|"]
+            for _, rho, n, _ in ranked[: args.top]:
+                lines.append(f"| {n} | {rho:+.2f} |")
+            lines.append("")
+    (DIR / "effects.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with (DIR / "effects.csv").open("w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(csv_rows)
+    print(f"wrote effects.md and effects.csv from {len(rows)} runs")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -369,6 +471,10 @@ def main(argv=None) -> int:
     z.add_argument("-n", type=int, default=32)
     z.add_argument("--seed", type=int, default=20261211)
     z.set_defaults(fn=cmd_zoom)
+    e = sub.add_parser("effects")
+    e.add_argument("--stages", nargs="+", default=["s1", "s2", "s3", "s4", "g1"])
+    e.add_argument("--top", type=int, default=6, help="rows per table")
+    e.set_defaults(fn=cmd_effects)
     a = sub.add_parser("analyze")
     a.add_argument("--stages", nargs="+", default=["s1"])
     a.set_defaults(fn=cmd_analyze)

@@ -42,11 +42,13 @@ pub struct LeafParams {
     /// Leaf lifespan over which the payback is taken, years. 1.0 for deciduous
     /// foliage. `[ph]`
     pub lifespan_yr: f64,
+    /// A leaf cell is kept when its payback is at least `−keep_margin_g_c`. 0 is the code rule (no margin). `[ph]`
+    pub keep_margin_g_c: f64,
 }
 
 impl Default for LeafParams {
     fn default() -> Self {
-        LeafParams { lifespan_yr: 1.0 }
+        LeafParams { lifespan_yr: 1.0, keep_margin_g_c: 0.0 }
     }
 }
 
@@ -165,7 +167,7 @@ pub fn update_foliage(
                 summer: decision_light.summer[i],
                 sky: decision_light.sky[i],
             };
-            if payback_g_c(&absorbed, la_now, cp, lp, env) >= 0.0 {
+            if payback_g_c(&absorbed, la_now, cp, lp, env) >= -lp.keep_margin_g_c {
                 kept += 1;
             } else {
                 new_la[i] = 0.0;

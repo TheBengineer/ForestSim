@@ -88,6 +88,26 @@ SEARCH_RANGE.update({
     "c3_max_fraction": (0.1, 0.6),
 })
 
+# Structure parameters from the tuning audit (stage h1): the height:diameter table, the leaf
+# keep margin, the history length and the lateral lean exponent. Ranges are chosen so that
+# lo <= open_hd <= hi holds for every point (open_hd 50-80, lo 25-45, conifer hi 90-140,
+# hardwood hi 85-120), and history_years is a whole number (rounded in the design).
+STRUCTURE = [
+    "hd_open_hd", "hd_shade_gain", "hd_lo", "hd_hi_conifer", "hd_hi_hardwood",
+    "leaf_keep_margin_g_c", "history_years", "lateral_penalty_exp",
+]
+SEARCH_RANGE.update({
+    "hd_open_hd": (50.0, 80.0),
+    "hd_shade_gain": (0.0, 50.0),
+    "hd_lo": (25.0, 45.0),
+    "hd_hi_conifer": (90.0, 140.0),
+    "hd_hi_hardwood": (85.0, 120.0),
+    "leaf_keep_margin_g_c": (-10.0, 10.0),
+    "history_years": (1.0, 12.0),
+    "lateral_penalty_exp": (1.0, 3.0),
+})
+INTEGER = {"history_years"}
+
 YEARS = 250
 START_YEAR = 2000
 SEED = 1
@@ -122,7 +142,8 @@ def latin_hypercube(n: int, names: list[str], box: dict[str, tuple[float, float]
         lo, hi = box[name]
         strata = list(range(n))
         rng.shuffle(strata)
-        columns[name] = [lo + (hi - lo) * (s + rng.random()) / n for s in strata]
+        col = [lo + (hi - lo) * (s + rng.random()) / n for s in strata]
+        columns[name] = [float(round(v)) for v in col] if name in INTEGER else col
     return [{name: columns[name][i] for name in names} for i in range(n)]
 
 
@@ -203,7 +224,7 @@ def append_result(stage: str, row: dict) -> None:
 
 def cmd_design(args) -> int:
     reg = read_registry()
-    names = TUNABLE + (GROWTH if args.growth else [])
+    names = TUNABLE + (GROWTH if args.growth else []) + (STRUCTURE if args.structure else [])
     box = bounds(names, reg)
     points = latin_hypercube(args.n, names, box, args.seed)
     stage = args.stage
@@ -332,6 +353,7 @@ def main(argv=None) -> int:
     d.add_argument("-n", type=int, default=64)
     d.add_argument("--seed", type=int, default=20261210)
     d.add_argument("--growth", action="store_true", help="include the growth-model parameters")
+    d.add_argument("--structure", action="store_true", help="include the structure parameters (stage h1)")
     d.set_defaults(fn=cmd_design)
     r = sub.add_parser("run")
     r.add_argument("--stage", default="s1")

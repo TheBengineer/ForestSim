@@ -34,16 +34,50 @@ pub struct HdSpec {
     pub hi: f64,
 }
 
+/// Height:diameter tables for conifers and hardwoods, read from the registry
+/// (`hd_open_hd`, `hd_shade_gain`, `hd_lo`, `hd_hi_conifer`, `hd_hi_hardwood`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HdTable {
+    pub conifer: HdSpec,
+    pub hardwood: HdSpec,
+}
+
+impl HdTable {
+    /// The built-in values, used when the registry does not set them.
+    pub fn default_table() -> HdTable {
+        HdTable {
+            conifer: HdSpec { open_hd: 60.0, shade_gain: 20.0, lo: 40.0, hi: 110.0 },
+            hardwood: HdSpec { open_hd: 60.0, shade_gain: 20.0, lo: 40.0, hi: 90.0 },
+        }
+    }
+
+    /// Both tables from the parameter set. Each table is validated.
+    pub fn from_params(p: &crate::params::Params) -> Result<HdTable, String> {
+        let d = HdTable::default_table();
+        let open = p.value_or("hd_open_hd", d.conifer.open_hd)?;
+        let gain = p.value_or("hd_shade_gain", d.conifer.shade_gain)?;
+        let lo = p.value_or("hd_lo", d.conifer.lo)?;
+        let t = HdTable {
+            conifer: HdSpec { open_hd: open, shade_gain: gain, lo, hi: p.value_or("hd_hi_conifer", d.conifer.hi)? },
+            hardwood: HdSpec { open_hd: open, shade_gain: gain, lo, hi: p.value_or("hd_hi_hardwood", d.hardwood.hi)? },
+        };
+        t.conifer.validate().map_err(|e| format!("conifer H:D: {e}"))?;
+        t.hardwood.validate().map_err(|e| format!("hardwood H:D: {e}"))?;
+        Ok(t)
+    }
+
+    /// The table for one species.
+    pub fn spec(&self, species: Species) -> HdSpec {
+        if species.is_conifer() { self.conifer } else { self.hardwood }
+    }
+}
+
 impl HdSpec {
     /// Placeholder table. Every number here is `[ph]`: the sourced structural
     /// ratio per species (SPEC §6) is not yet in the registry. Hardwoods and
     /// conifers differ only in the upper bound.
     pub fn for_species(species: Species) -> HdSpec {
-        if species.is_conifer() {
-            HdSpec { open_hd: 60.0, shade_gain: 20.0, lo: 40.0, hi: 110.0 }
-        } else {
-            HdSpec { open_hd: 60.0, shade_gain: 20.0, lo: 40.0, hi: 90.0 }
-        }
+        HdTable::default_table().spec(species)
     }
 
     /// True when the bounds are ordered and the open-light value lies inside them.

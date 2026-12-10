@@ -24,12 +24,14 @@ pub struct LateralParams {
     pub e_min_m_yr: f64,
     /// Maximum trunk-lean angle θ_max, degrees. Placeholder 10°.
     pub theta_max_deg: f64,
+    /// Exponent of the lean penalty `1 − (θ/θ_max)^n`. 2 in the SPEC formula. `[ph]`
+    pub penalty_exp: f64,
 }
 
 impl Default for LateralParams {
     /// SPEC §12 item 4 placeholders: φ = 0.3, e_min = 0.1 m/yr, θ_max = 10°.
     fn default() -> Self {
-        LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0 }
+        LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0, penalty_exp: 2.0 }
     }
 }
 
@@ -97,7 +99,7 @@ pub fn crown_shift_m(
     assert!(delta_h_m.is_finite(), "height growth must be finite");
     let theta = lean_angle_deg(offset_m, height_m);
     let theta_max = params.theta_max_deg;
-    let penalty = (1.0 - (theta / theta_max).powi(2)).max(0.0);
+    let penalty = (1.0 - (theta / theta_max).powf(params.penalty_exp)).max(0.0);
     let e = delta_h_m.max(params.e_min_m_yr);
     let g = light_asymmetry(cells);
     let k = params.phi * e * penalty;
@@ -131,7 +133,7 @@ pub fn advance_offset(
 mod tests {
     use super::*;
 
-    const P: LateralParams = LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0 };
+    const P: LateralParams = LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0, penalty_exp: 2.0 };
 
     /// Eight cells around the crown. Those on the east side see a gap (light 1),
     /// those on the west side are shaded (light 0.1).
@@ -260,6 +262,7 @@ impl LateralParams {
             phi: p.value_or("lateral_phi", d.phi)?,
             e_min_m_yr: p.value_or("lateral_e_min", d.e_min_m_yr)?,
             theta_max_deg: p.value_or("theta_max", d.theta_max_deg)?,
+            penalty_exp: p.value_or("lateral_penalty_exp", d.penalty_exp)?,
         })
     }
 }

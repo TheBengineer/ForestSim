@@ -42,7 +42,7 @@ use crate::geom;
 use crate::light::{LightResult, Pass, PerPass};
 use crate::rng::{u01, Stream};
 use crate::species::Species;
-use crate::state::{Cohort, CrownCells, Seedling, Stand, Tree, HANDOVER_HEIGHT_M, HISTORY_YEARS};
+use crate::state::{Cohort, CrownCells, Seedling, Stand, Tree, HANDOVER_HEIGHT_M};
 
 /// Number of species; must equal `Species::ALL.len()`.
 pub const N_SPECIES: usize = 8;
@@ -90,6 +90,8 @@ pub enum BoundaryRule {
 pub struct RecruitParams {
     /// Seed-boundary rule (R6).
     pub boundary: BoundaryRule,
+    /// Years of light history kept per cohort, 1 to MAX_HISTORY_YEARS. Default HISTORY_YEARS.
+    pub history_years: usize,
     /// Dispersal kernel scale λ, m. The kernel is `exp(−d/λ) / (2πλ²)`, which integrates to 1 over the plane. `[ph]`
     pub dispersal_scale_m: f64,
     /// Smallest DBH of a seed source, cm. `[ph]`
@@ -143,6 +145,7 @@ impl Default for RecruitParams {
     fn default() -> Self {
         RecruitParams {
             boundary: BoundaryRule::UniformPlusLocal,
+            history_years: crate::state::HISTORY_YEARS,
             dispersal_scale_m: 20.0,
             seed_source_min_dbh_cm: 10.0,
             local_fecundity_per_m2_ba: 200.0,
@@ -499,8 +502,8 @@ pub fn survive_and_grow(stand: &mut Stand, light: &LightResult, p: &RecruitParam
         }
         let nf = n as f64;
         cohort.light_history.push([sum_sp / nf, sum_su / nf]);
-        if cohort.light_history.len() > HISTORY_YEARS {
-            let drop = cohort.light_history.len() - HISTORY_YEARS;
+        if cohort.light_history.len() > p.history_years {
+            let drop = cohort.light_history.len() - p.history_years;
             cohort.light_history.drain(0..drop);
         }
     }
@@ -1303,7 +1306,12 @@ impl RecruitParams {
     /// mix and the handover height are structural and stay in code.
     pub fn from_params(p: &crate::params::Params) -> Result<RecruitParams, String> {
         let d = RecruitParams::default();
+        let h = p.value_or("history_years", d.history_years as f64)?;
+        if h.fract() != 0.0 || h < 1.0 || h > crate::state::MAX_HISTORY_YEARS as f64 {
+            return Err(format!("history_years must be a whole number from 1 to {}", crate::state::MAX_HISTORY_YEARS));
+        }
         Ok(RecruitParams {
+            history_years: h as usize,
             dispersal_scale_m: p.value_or("dispersal_scale_m", d.dispersal_scale_m)?,
             seed_source_min_dbh_cm: p.value_or("seed_source_min_dbh_cm", d.seed_source_min_dbh_cm)?,
             local_fecundity_per_m2_ba: p.value_or("local_fecundity_per_m2_ba", d.local_fecundity_per_m2_ba)?,

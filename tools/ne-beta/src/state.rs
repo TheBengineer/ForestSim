@@ -16,6 +16,8 @@ pub const DEFAULT_N_SHELL: u8 = 3;
 pub const DEFAULT_N_SLICE: u8 = 4;
 /// Years of NPP history kept per tree (placeholder; Opus must-change 3).
 pub const HISTORY_YEARS: usize = 5;
+/// Largest history length the registry may set (`history_years`).
+pub const MAX_HISTORY_YEARS: usize = 12;
 
 /// Cell grid of one crown: `n_shell` equal-volume shells × `n_slice` height slices.
 ///
@@ -172,8 +174,8 @@ impl Tree {
         if !(fin(self.reserve_g_c) && self.reserve_g_c >= 0.0) {
             return Err(format!("tree {id}: reserve must be finite and ≥ 0"));
         }
-        if self.npp_history_g_c.len() > HISTORY_YEARS {
-            return Err(format!("tree {id}: npp history longer than {HISTORY_YEARS} years"));
+        if self.npp_history_g_c.len() > MAX_HISTORY_YEARS {
+            return Err(format!("tree {id}: npp history longer than {MAX_HISTORY_YEARS} years"));
         }
         if [&self.lagged_light.spring, &self.lagged_light.summer, &self.lagged_light.sky]
             .iter()

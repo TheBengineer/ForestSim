@@ -10,13 +10,13 @@ amax_ref,g C m-2 yr-1,3,fixed,450,100,1000,linear,all,Ellsworth and Reich 1993; 
 dark_resp_ref,mol CO2 m^-2 s^-1,3,fixed,,,,linear,all,Ellsworth and Reich 1993; Walters and Reich,[ph],ph,Reference-site dark respiration
 quantum_yield,mol CO2 per mol PAR,3,fixed,0.05,0.04,0.06,linear,all,PLAN_V4 s5 (citation not named),[ph],unused by code,Not read by the code. The code uses alpha_g_c_per_mol (0.6) for the light response. Old value 0.05 (PLAN_V4).
 construction_cost,g glucose per g dry mass,3,fixed,0.25,0.1,1.5,linear,all,Poorter (PLAN_V4 s5),[ph],conflict: code value in use,"CODE VALUE IN USE 0.25 (carbon.rs). Old registry value 1.35 (Poorter, range 1.2-1.5) differs; to reconcile."
-root_leaf_ratio,g g^-1,3,tuned,1.0,0.5,1.5,linear,all,Litton et al. 2007,[ph],ph,rho_R; roots scale with leaves (SPEC s4)
-fine_root_turnover,yr^-1,3,tuned,1.0,0.5,1.5,linear,all,Gill and Jackson 2000,[ph],ph,Fine-root turnover per year
+root_leaf_ratio,g g^-1,3,tuned,1.21571,0.5,1.5,linear,all,Litton et al. 2007,[ph],ph,TUNED default from best run s3_008 (loss 0.714); previous value 1.0. rho_R; roots scale with leaves (SPEC s4)
+fine_root_turnover,yr^-1,3,tuned,0.631896,0.5,1.5,linear,all,Gill and Jackson 2000,[ph],ph,TUNED default from best run s3_008 (loss 0.714); previous value 1.0. Fine-root turnover per year
 sapwood_q10,dimensionless,3,fixed,2,2,2,linear,all,Ryan 1991 (PLAN_V4 s5),[ph],ph,Maintenance respiration temperature coefficient
 wood_density,kg m^-3,3,fixed,,,,linear,per species,Miles and Smith 2009,[ph],ph,Per species; not yet read
 lma,g m-2,3,fixed,80,20,300,linear,per species,TRY; GLOPNET (PLAN_V4 s5),[ph],[ph] code default,CODE VALUE IN USE 80 g/m2 (carbon.rs lma_g_m2). Source (TRY/GLOPNET) not read.
 leaf_lifespan,yr,3,fixed,1.0,0.5,10,linear,per species,TRY; GLOPNET (PLAN_V4 s5),[ph],[ph] code default,CODE VALUE IN USE 1.0 yr (carbon.rs leaf_lifespan_yr). Source not read.
-stem_fraction,fraction of net carbon,4,tuned,0.6,0.2,0.8,linear,all,Litton et al. 2007,[ph],conflict: code value in use,CODE VALUE IN USE 0.6 (sim.rs STEM_FRACTION). Old registry value 0.325 (Litton 2007). WAVE3 W7 says hard-coded.
+stem_fraction,fraction of net carbon,4,tuned,0.717988,0.2,0.8,linear,all,Litton et al. 2007,[ph],conflict: code value in use,TUNED default from best run s3_008 (loss 0.714); previous value 0.6. CODE VALUE IN USE 0.6 (sim.rs STEM_FRACTION). Old registry value 0.325 (Litton 2007). WAVE3 W7 says hard-coded.
 hd_shade_plasticity,fraction of range 0-1,4,tuned,0.5,0,1,linear,all,Purves et al. 2007,[ph],ph,Shade height:diameter plasticity
 lateral_plasticity,fraction of range 0-1,4,tuned,0.5,0,1,linear,all,Purves et al. 2007,[ph],ph,Crown lateral plasticity; check overlap with lateral_phi
 crown_allometry,various,4,fixed,,,,linear,per species,SORTIE; Bechtold 2004,[ph],ph,Crown width from DBH (SPEC s12 item 1); coefficients not yet read
@@ -25,8 +25,8 @@ lateral_e_min,m yr^-1,4,fixed,0.1,0,1,linear,all,SPEC s12 item 4 placeholder,n/a
 theta_max,degree,4,fixed,10,0,45,linear,all,SPEC s12 item 4 placeholder,n/a,placeholder,Maximum trunk-lean angle; 0-45 bound is a check only
 c_br,ratio,4,fixed,0.5,0.0,2.0,linear,all,SPEC s12 item 3 placeholder (branch:leaf ratio),n/a,[ph] code default,CODE VALUE IN USE 0.5 (carbon.rs branch_leaf_ratio). SPEC s12 item 3 said no value; code has one.
 reserve_years,years of maintenance,5,tuned,3,1,5,linear,all,Richardson et al. 2013,[ph],ph,Reserve before death
-background_mortality,yr^-1,5,tuned,0.01,0.003,0.015,linear,all,Runkle 1982; Lorimer and Frelich 1989,[ph],conflict: code value in use,CODE VALUE IN USE 0.01 (sim.rs BACKGROUND_DEFAULT). Old registry value 0.009.
-seed_input,seedlings per m2 per yr,5,tuned,0.05,0.0,1.0,linear,all,Ribbens et al. 1994,[ph],conflict: code value in use,"CODE VALUE IN USE 0.05 seedlings/m2/yr (sim.rs SEED_INPUT_DEFAULT, CLI --seed-input). Old registry value 2.47 (log scale, 10^3-10^5 per acre) differs and was not used."
+background_mortality,yr^-1,5,tuned,0.00341173,0.003,0.015,linear,all,Runkle 1982; Lorimer and Frelich 1989,[ph],conflict: code value in use,TUNED default from best run s3_008 (loss 0.714); previous value 0.01. CODE VALUE IN USE 0.01 (sim.rs BACKGROUND_DEFAULT). Old registry value 0.009.
+seed_input,seedlings per m2 per yr,5,tuned,0.0833152,0.0,1.0,linear,all,Ribbens et al. 1994,[ph],conflict: code value in use,"TUNED default from best run s3_008 (loss 0.714); previous value 0.05. CODE VALUE IN USE 0.05 seedlings/m2/yr (sim.rs SEED_INPUT_DEFAULT, CLI --seed-input). Old registry value 2.47 (log scale, 10^3-10^5 per acre) differs and was not used."
 sun_directions,count,6,config,200,200,200,linear,all,SPEC s2.2 and s12 item 9,n/a,config,Stratified jittered; candidates 64 128 200 256 400 to test
 sun_directions_spring,count,6,config,2,2,2,linear,all,SPEC s2.1 (SE and SW at solar-noon altitude),n/a,config,Spring leaf-off pass
 sky_directions,count,6,config,46,46,46,linear,all,SPEC s2.3 and s12 item 8,n/a,config,Fibonacci set rotated by a random azimuth each year
@@ -58,33 +58,41 @@ cw_a2,ft per in dbh,4,fixed,1.0727,0.0,5.0,linear,sugar_maple,alloc.rs SUGAR_MAP
 cw_a3,ft per in dbh squared,4,fixed,0.0,-1.0,1.0,linear,sugar_maple,alloc.rs SUGAR_MAPLE_CW_CHECK,n/a,[ph] code default,Crown-width coefficient a3.
 cw_a4,ft per percent crown ratio,4,fixed,0.1096,0.0,1.0,linear,sugar_maple,alloc.rs SUGAR_MAPLE_CW_CHECK,n/a,[ph] code default,Crown-width coefficient a4.
 cw_a5,ft per hopkins unit,4,fixed,0.0493,0.0,1.0,linear,sugar_maple,alloc.rs SUGAR_MAPLE_CW_CHECK,n/a,[ph] code default,Crown-width coefficient a5.
-clumping,dimensionless (Omega),2,tuned,0.8,0.0,1.0,linear,all,sim.rs CLUMPING; SPEC s12 item 1,n/a,[ph] code default,Clumping index Omega in k = 0.5 x Omega x LAD. Searched in tuning. Registry clump_multiplier is unused.
+clumping,dimensionless (Omega),2,tuned,0.87239,0.0,1.0,linear,all,sim.rs CLUMPING; SPEC s12 item 1,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.8. Clumping index Omega in k = 0.5 x Omega x LAD. Searched in tuning. Registry clump_multiplier is unused.
 par_scale,mol PAR per sin-alpha hour,2,fixed,3.5,0.0,10.0,linear,all,sim.rs PAR_SCALE_DEFAULT,n/a,[ph] code default,Sun scale. Marked NSRDB in code; not read yet.
 c3_max_fraction,fraction,2,fixed,0.3333333333333333,0.0,1.0,linear,all,light/c3_cv.rs DEFAULT_MAX_FRACTION,n/a,[ph] code default,C3 maximum fraction of the crown per cell.
 light_ema_weight,fraction,6,config,0.5,0.0,1.0,linear,all,sim.rs LIGHT_EMA_WEIGHT (WAVE2 Q41),n/a,[ph] code default,Weight of this year light in the decision moving average.
-mort_intercept,logit units,5,tuned,-5.0,-20.0,5.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,Mortality logit intercept.
-mort_growth_slope,logit per relative growth,5,tuned,-10.0,-50.0,0.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,Mortality slope on relative growth.
-mort_reserve_slope,logit per relative reserve,5,tuned,10.0,0.0,50.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,Mortality slope on reserve.
-mort_size_rate_at_ref,per yr,5,tuned,0.005,0.0,0.1,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,Size-dependent mortality rate at the reference diameter.
+mort_intercept,logit units,5,tuned,-8.7947,-20.0,5.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value -5.0. Mortality logit intercept.
+mort_growth_slope,logit per relative growth,5,tuned,-28.5787,-50.0,0.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value -10.0. Mortality slope on relative growth.
+mort_reserve_slope,logit per relative reserve,5,tuned,9.33359,0.0,50.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 10.0. Mortality slope on reserve.
+mort_size_rate_at_ref,per yr,5,tuned,0.0252591,0.0,0.1,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.005. Size-dependent mortality rate at the reference diameter.
 mort_dbh_ref_cm,cm,5,fixed,50.0,1.0,200.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,Reference diameter for size mortality.
 mort_size_exponent,exponent,5,fixed,4.0,0.0,10.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,Exponent on size mortality.
-dispersal_scale_m,m,5,tuned,20.0,1.0,200.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Seed dispersal scale.
+dispersal_scale_m,m,5,tuned,76.5802,1.0,200.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 20.0. Seed dispersal scale.
 seed_source_min_dbh_cm,cm,5,fixed,10.0,0.0,50.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Minimum diameter of a tree that can act as a seed source.
-local_fecundity_per_m2_ba,seedlings per m2 per ft2 BA,5,tuned,200.0,0.0,2000.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Local seed production per unit basal area.
-mast_probability,fraction of years,5,tuned,0.2,0.0,1.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Probability of a mast year.
-mast_multiplier,multiplier,5,tuned,4.0,1.0,20.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Seed multiplier in a mast year.
+local_fecundity_per_m2_ba,seedlings per m2 per ft2 BA,5,tuned,242.207,0.0,2000.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 200.0. Local seed production per unit basal area.
+mast_probability,fraction of years,5,tuned,0.0212555,0.0,1.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.2. Probability of a mast year.
+mast_multiplier,multiplier,5,tuned,1.52544,1.0,20.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 4.0. Seed multiplier in a mast year.
 grid_cell_target_m,m,6,config,1.0,0.1,10.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Target cell size for seedling placement.
-spring_s_max,fraction,5,tuned,0.9,0.0,1.0,linear,all,recruit.rs spring_survival,n/a,[ph] code default,Maximum seedling survival in the spring pass.
-spring_half_rel_light,fraction of full light,5,tuned,0.05,0.0,1.0,linear,all,recruit.rs spring_survival,n/a,[ph] code default,Relative light at which spring survival is half of maximum.
-summer_s_max,fraction,5,tuned,0.9,0.0,1.0,linear,all,recruit.rs summer_survival,n/a,[ph] code default,Maximum seedling survival in the summer pass.
-summer_half_rel_light,fraction of full light,5,tuned,0.05,0.0,1.0,linear,all,recruit.rs summer_survival,n/a,[ph] code default,Relative light at which summer survival is half of maximum.
+spring_s_max,fraction,5,tuned,0.973791,0.0,1.0,linear,all,recruit.rs spring_survival,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.9. Maximum seedling survival in the spring pass.
+spring_half_rel_light,fraction of full light,5,tuned,0.448982,0.0,1.0,linear,all,recruit.rs spring_survival,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.05. Relative light at which spring survival is half of maximum.
+summer_s_max,fraction,5,tuned,0.808619,0.0,1.0,linear,all,recruit.rs summer_survival,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.9. Maximum seedling survival in the summer pass.
+summer_half_rel_light,fraction of full light,5,tuned,0.589639,0.0,1.0,linear,all,recruit.rs summer_survival,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.05. Relative light at which summer survival is half of maximum.
 seedling_height_m,m,5,fixed,0.05,0.01,1.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Height of a new seedling.
-height_growth_max_m_per_yr,m per yr,5,tuned,0.5,0.0,5.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Maximum seedling height growth.
-height_growth_half_rel_light,fraction of full light,5,tuned,0.2,0.0,1.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Relative light at which height growth is half of maximum.
+height_growth_max_m_per_yr,m per yr,5,tuned,1.25482,0.0,5.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.5. Maximum seedling height growth.
+height_growth_half_rel_light,fraction of full light,5,tuned,0.0204614,0.0,1.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.2. Relative light at which height growth is half of maximum.
 hd_ratio,ratio,4,fixed,80.0,30.0,150.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Height-to-diameter ratio.
-leaf_area_density_m2_m3,m2 per m3,4,tuned,0.25,0.0,2.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Leaf-area density of new crowns. Unsourced (sim.rs notes).
+leaf_area_density_m2_m3,m2 per m3,4,tuned,0.473001,0.0,2.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.25. Leaf-area density of new crowns. Unsourced (sim.rs notes).
 stem_g_per_height_m,g per m,4,fixed,1000.0,100.0,10000.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Stem mass per unit height.
 extinction_per_m,per m,2,fixed,0.5,0.0,2.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,Light extinction per metre for new seedlings.
 crown_radius_per_height,ratio,4,fixed,0.3,0.0,1.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,"Crown radius as a fraction of height, for new seedlings."
 crown_base_per_height,ratio,4,fixed,0.5,0.0,1.0,linear,all,recruit.rs RecruitParams default,n/a,[ph] code default,"Crown base height as a fraction of height, for new seedlings."
 stand_output_min_dbh_cm,cm,6,config,12.7,0.0,100.0,linear,all,output.rs DBH_MIN_STAND_CM,n/a,[ph] code default,Minimum diameter in stand-level summaries (5 in).
+hd_open_hd,H:D in full light,4,tuned,60,30,90,linear,all,tuning audit 2026-12-10 (alloc.rs HdSpec),,[ph],Code value 60 (alloc.rs). Hard-coded before this change; now read from the registry.
+hd_shade_gain,H:D added at full shade,4,tuned,20,0,60,linear,all,tuning audit 2026-12-10 (alloc.rs HdSpec),,[ph],Code value 20. Replaces the unread hd_shade_plasticity row for the shade response.
+hd_lo,H:D lower bound,4,tuned,40,20,60,linear,all,tuning audit 2026-12-10 (alloc.rs HdSpec),,[ph],Code value 40.
+hd_hi_conifer,"H:D upper bound, conifers",4,tuned,110,80,150,linear,conifers,tuning audit 2026-12-10 (alloc.rs HdSpec),,[ph],Code value 110.
+hd_hi_hardwood,"H:D upper bound, hardwoods",4,tuned,90,60,130,linear,hardwoods,tuning audit 2026-12-10 (alloc.rs HdSpec),,[ph],Code value 90.
+leaf_keep_margin_g_c,leaf retention margin,3,tuned,0,-20,20,linear,all,tuning audit 2026-12-10 (leaf.rs keep rule),,[ph],Code rule keeps a leaf cell when payback >= 0 (no margin). A positive margin keeps more shaded foliage.
+history_years,years of light and NPP history,4,tuned,5,1,12,linear,all,tuning audit 2026-12-10 (state.rs HISTORY_YEARS),,[ph],Code value 5 (was a placeholder constant). Whole number from 1 to 12.
+lateral_penalty_exp,lean penalty exponent,4,tuned,2,0.5,4,linear,all,tuning audit 2026-12-10 (lateral.rs),,[ph],Code value 2 (SPEC formula 1-(theta/theta_max)^2).

@@ -41,7 +41,7 @@
 use std::f64::consts::PI;
 use std::path::Path;
 
-use crate::alloc::{self, CrownWidthCoeffs, HdSpec, SUGAR_MAPLE_CW_CHECK};
+use crate::alloc::{self, CrownWidthCoeffs, HdTable, SUGAR_MAPLE_CW_CHECK};
 use crate::carbon::{self, CarbonEnv, CarbonParams, SubstepBudget};
 use crate::geom;
 use crate::lateral::{self, LateralParams, LightSide};
@@ -61,7 +61,7 @@ use crate::params::{ParamError, Params};
 use crate::recruit::{self, RecruitParams};
 use crate::rng::{u01, Stream};
 use crate::species::Species;
-use crate::state::{CrownCells, Site, Stand, Tree, HISTORY_YEARS};
+use crate::state::{CrownCells, Site, Stand, Tree};
 use crate::verify::{self, violations, CheckResult};
 
 /// Light grid cell, m. Divides the 64 m block exactly (WAVE1 Q22).
@@ -236,6 +236,8 @@ pub struct Settings {
     pub env: CarbonEnv,
     pub leaf: LeafParams,
     pub lateral: LateralParams,
+    /// Height:diameter tables for conifers and hardwoods (registry `hd_*`).
+    pub hd: HdTable,
     pub mortality: MortalityParams,
     pub recruit: RecruitParams,
     pub cw: CrownWidthCoeffs,
@@ -317,9 +319,13 @@ impl Settings {
         mortality.background_rate_per_yr = mortality::prob_to_rate(background_prob);
         mortality.validate()?;
 
-        let leaf = LeafParams { lifespan_yr: carbon.leaf_lifespan_yr };
+        let leaf = LeafParams {
+            lifespan_yr: carbon.leaf_lifespan_yr,
+            keep_margin_g_c: params.value_or("leaf_keep_margin_g_c", 0.0)?,
+        };
         let lateral = LateralParams::from_params(params)?;
         lateral.validate()?;
+        let hd = HdTable::from_params(params)?;
 
         Ok(Settings {
             dir: DirConfig::new(site.latitude_deg, par_scale, site.diffuse_share),
@@ -330,6 +336,7 @@ impl Settings {
             env: CarbonEnv { temp_factor: params.value_or("temp_factor", 1.0)?, ..CarbonEnv::default() },
             leaf,
             lateral,
+            hd,
             mortality,
             recruit: RecruitParams::from_params(params)?,
             cw: CrownWidthCoeffs {
@@ -573,7 +580,7 @@ fn light_rel(light: &LightResult, x: f64, y: f64) -> f64 {
 fn grow_allometry(tree: &mut Tree, stem_before: f64, light: &LightResult, s: &Settings) -> f64 {
     let (cx, cy) = tree.crown_centre_m();
     let shade = alloc::shade_from_relative_light(light_rel(light, cx, cy));
-    let hd_new = alloc::hd_ratio(&HdSpec::for_species(tree.species), shade);
+    let hd_new = alloc::hd_ratio(&s.hd.spec(tree.species), shade);
     let hd_old = tree.height_m * 100.0 / tree.dbh_cm;
     let stem_ratio = if stem_before > 0.0 { tree.stem_dry_g / stem_before } else { 1.0 };
     let grown = tree.dbh_cm * (stem_ratio * hd_old / hd_new).cbrt();
@@ -700,8 +707,8 @@ fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
 
     // h. Mortality. The year's NPP goes into the history first.
     tree.npp_history_g_c.push(npp);
-    if tree.npp_history_g_c.len() > HISTORY_YEARS {
-        let extra = tree.npp_history_g_c.len() - HISTORY_YEARS;
+    if tree.npp_history_g_c.len() > s.recruit.history_years {
+        let extra = tree.npp_history_g_c.len() - s.recruit.history_years;
         tree.npp_history_g_c.drain(0..extra);
     }
     let cause = if unpaid || !(tree.leaf_area_m2() > 0.0) {
@@ -913,7 +920,7 @@ pub fn stand_summary(stand: &Stand, seed: u64, min_dbh_cm: f64) -> StandAnnual {
 
 /// A demo tree at `dbh_cm` on `(x, y)`, with crown and foliage set from the allometry.
 fn demo_tree(s: &Settings, id: u32, species: Species, x: f64, y: f64, dbh_cm: f64, year: i32) -> Tree {
-    let hd = alloc::hd_ratio(&HdSpec::for_species(species), 0.3);
+    let hd = alloc::hd_ratio(&s.hd.spec(species), 0.3);
     let height = alloc::height_from_dbh_m(dbh_cm, hd);
     let crown_base = if species.is_conifer() { 0.3 } else { 0.4 } * height;
     let radius = alloc::crown_radius_m(&s.cw, dbh_cm, height, crown_base, s.hopkins);

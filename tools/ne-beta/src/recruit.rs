@@ -38,6 +38,7 @@
 
 use std::f64::consts::PI;
 
+use crate::geom;
 use crate::light::{LightResult, Pass, PerPass};
 use crate::rng::{u01, Stream};
 use crate::species::Species;
@@ -123,8 +124,11 @@ pub struct RecruitParams {
     pub handover_height_m: f64,
     /// Height-to-DBH ratio, cm of height per cm of DBH, > 0. `[ph]`
     pub hd_ratio: f64,
-    /// Leaf area per metre of height, m² m⁻¹, ≥ 0. `[ph]`
-    pub leaf_area_per_height_m: f64,
+    /// Leaf-area density of a handed-over crown, m² m⁻³, ≥ 0. The foliage is this
+    /// density times the crown volume from the same geometry the tree uses after
+    /// handover ([`crate::geom::crown_geometry`]), so the density stays fixed as the
+    /// crown is born. Same placeholder as the demo stand (`sim::DEMO_LAD_M2_M3`). `[ph]`
+    pub leaf_area_density_m2_m3: f64,
     /// Stem dry mass per metre of height, g m⁻¹, ≥ 0. `[ph]`
     pub stem_g_per_height_m: f64,
     /// Extinction per crown cell, m⁻¹, ≥ 0. Placeholder for k = 0.5·Ω·LAD (SPEC §12 item 1). `[ph]`
@@ -153,7 +157,7 @@ impl Default for RecruitParams {
             height_growth_half_rel_light: 0.2,
             handover_height_m: 1.37,
             hd_ratio: 80.0,
-            leaf_area_per_height_m: 1.0,
+            leaf_area_density_m2_m3: 0.25,
             stem_g_per_height_m: 1000.0,
             extinction_per_m: 0.5,
             crown_radius_per_height: 0.3,
@@ -216,7 +220,7 @@ impl RecruitParams {
         if !pos(self.hd_ratio) {
             return Err("height:DBH ratio must be finite and > 0".into());
         }
-        if !nonneg(self.leaf_area_per_height_m)
+        if !nonneg(self.leaf_area_density_m2_m3)
             || !nonneg(self.stem_g_per_height_m)
             || !nonneg(self.extinction_per_m)
             || !nonneg(self.crown_radius_per_height)
@@ -526,21 +530,11 @@ pub fn handover_light_per_leaf_area(floor: f64, k: f64, lai: f64) -> f64 {
 /// [`handover_light_per_leaf_area`]), split across cells by leaf area.
 fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year: i32, light: &LightResult, p: &RecruitParams) -> Tree {
     let (x, y) = (pos[0], pos[1]);
-    let mut cells = CrownCells::for_species(species);
+    let cells = CrownCells::for_species(species);
     let n = cells.n_cells();
-    let la_cell = p.leaf_area_per_height_m * height / n as f64;
-    for c in 0..n {
-        cells.leaf_area_m2[c] = la_cell;
-        cells.k_per_m[c] = p.extinction_per_m;
-    }
-    let crown_radius = p.crown_radius_per_height * height;
-    let proj = PI * crown_radius * crown_radius;
-    let la_total = la_cell * n as f64;
-    let lai = if proj > 0.0 { la_total / proj } else { 0.0 };
-    let k = p.extinction_per_m;
-    let lagged = |pass: Pass| vec![handover_light_per_leaf_area(light.floor.sample(x, y, pass), k, lai) * la_cell; n];
     let stem = p.stem_g_per_height_m * height;
-    Tree {
+    let crown_radius = p.crown_radius_per_height * height;
+    let mut tree = Tree {
         id,
         species,
         x_m: x,
@@ -555,13 +549,30 @@ fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year:
         sapwood_dry_g: stem,
         reserve_g_c: 0.0,
         born_year: year,
-        lagged_light: PerPass {
-            spring: lagged(Pass::Spring),
-            summer: lagged(Pass::Summer),
-            sky: lagged(Pass::Sky),
-        },
+        lagged_light: PerPass { spring: vec![0.0; n], summer: vec![0.0; n], sky: vec![0.0; n] },
         npp_history_g_c: Vec::new(),
+    };
+    // Foliage is leaf-area density times the cell volumes of the crown geometry that the
+    // tree will carry in later years, so its density does not jump at handover.
+    let vols: Vec<f64> = match geom::crown_geometry(&tree) {
+        Some(c) => c.cell_volumes(tree.cells.n_shell as usize, tree.cells.n_slice as usize),
+        None => vec![0.0; n],
+    };
+    for (a, v) in tree.cells.leaf_area_m2.iter_mut().zip(&vols) {
+        *a = p.leaf_area_density_m2_m3 * v;
     }
+    let k = p.extinction_per_m;
+    let la_total = tree.cells.leaf_area_total_m2();
+    let proj = PI * crown_radius * crown_radius;
+    let lai = if proj > 0.0 { la_total / proj } else { 0.0 };
+    let per_leaf = |pass: Pass| handover_light_per_leaf_area(light.floor.sample(x, y, pass), k, lai);
+    let (sp, su, sk) = (per_leaf(Pass::Spring), per_leaf(Pass::Summer), per_leaf(Pass::Sky));
+    let lagged = |per: f64| -> Vec<f64> { tree.cells.leaf_area_m2.iter().map(|&a| per * a).collect() };
+    tree.lagged_light = PerPass { spring: lagged(sp), summer: lagged(su), sky: lagged(sk) };
+    for c in 0..n {
+        tree.cells.k_per_m[c] = k;
+    }
+    tree
 }
 
 /// Convert every seedling at or above the handover height into a tree. Returns the number of trees created.
@@ -939,6 +950,38 @@ mod tests {
     }
 
     #[test]
+    fn survival_under_closed_canopy_light_follows_the_curve_at_that_light() {
+        // Closed-canopy floor light, about 2 % of incident on both passes. The survivors
+        // must match the product of the curves at r = 0.02, which shows the mechanism
+        // is light-driven. The constants themselves are placeholders (see module docs).
+        let p = RecruitParams::default();
+        let mut stand = Stand::empty(Site::default_ne(), 2000);
+        let n = 10_000;
+        let pts: Vec<[f64; 2]> = (0..n)
+            .map(|k| [((k * 37) % 6400) as f64 / 100.0, ((k * 91) % 6400) as f64 / 100.0])
+            .collect();
+        stand.cohorts.push(cohort(1, Species::SugarMaple, pts, 0.1));
+
+        let mut dim = open_light(&stand);
+        let inc_sp = *dim.incident.get(Pass::Spring);
+        let inc_su = *dim.incident.get(Pass::Summer);
+        paint(&mut dim, |_, _, pass| match pass {
+            Pass::Spring => 0.02 * inc_sp,
+            _ => 0.02 * inc_su,
+        });
+        let mut closed = stand.clone();
+        let died = survive_and_grow(&mut closed, &dim, &p, 5);
+        let survived = (n as u64 - died) as f64;
+        let expected = p.spring_survival.at(0.02) * p.summer_survival.at(0.02);
+        let frac = survived / n as f64;
+        assert!((frac - expected).abs() < 0.02, "frac {frac} expected {expected}");
+
+        // Survival under closed light is below survival in full sun.
+        let sun_expected = p.spring_survival.at(1.0) * p.summer_survival.at(1.0);
+        assert!(expected < sun_expected);
+    }
+
+    #[test]
     fn survival_is_keyed_by_seedling_identity_not_cohort_position() {
         // Removing neighbours must not change any surviving seedling's fate.
         let p = RecruitParams::default();
@@ -1128,7 +1171,7 @@ mod tests {
     fn high_lai_crown_cannot_absorb_more_than_its_footprint() {
         // Old units gave floor × leaf area. With LAI far above 1 that overstates the light.
         let mut p = RecruitParams::default();
-        p.leaf_area_per_height_m = 40.0; // leaf area 54.8 m² on a 0.53 m² footprint
+        p.leaf_area_density_m2_m3 = 200.0; // leaf area about 48 m² on a 0.53 m² footprint
         let mut stand = Stand::empty(Site::default_ne(), 2000);
         stand.cohorts.push(cohort(1, Species::SugarMaple, vec![[20.0, 20.0]], p.handover_height_m));
         let mut light = open_light(&stand);

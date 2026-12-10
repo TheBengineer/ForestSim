@@ -93,6 +93,12 @@ pub const CLUMPING: f64 = 0.8;
 /// Hopkins bioclimatic index for the crown-width equation. `[ph]` (alpha constant).
 pub const HOPKINS_INDEX: f64 = 40.0;
 /// Leaf-area density of the demo stand's initial crowns, m² m⁻³. `[ph]`
+///
+/// Unsourced: no sugar maple (or northern hardwood) leaf-area density was found in the
+/// literature search. Tucker, Lassoie and Fahey (1993) support crown volume as the
+/// predictor of whole-tree leaf area, with leaf-area density higher in the upper crown
+/// of overstory trees, but no coefficient was retrieved. Sourced LAI 7 to 8 at closed
+/// canopy (Great Lakes sugar maple) is a stand output to check, not an input here.
 pub const DEMO_LAD_M2_M3: f64 = 0.25;
 /// Sapwood fraction of stem mass in the demo stand. `[ph]`
 pub const DEMO_SAPWOOD_FRACTION: f64 = 0.3;
@@ -1541,6 +1547,20 @@ mod tests {
         assert_eq!(stand.trees.len(), DEMO_TREES as usize);
         for t in &stand.trees {
             assert!(t.leaf_area_m2() > 0.0, "tree {} has no foliage", t.id);
+        }
+    }
+
+    #[test]
+    fn demo_crown_leaf_area_is_density_times_crown_volume() {
+        // Physics identity: the starting foliage of each demo crown is the leaf-area
+        // density times the crown volume, so no basal-area or stand target enters.
+        let s = settings(1, 1);
+        let stand = demo(&s);
+        for t in &stand.trees {
+            let vol: f64 = cell_volumes(t).iter().sum();
+            assert!(vol > 0.0, "tree {} has no crown volume", t.id);
+            let rel = (t.leaf_area_m2() - DEMO_LAD_M2_M3 * vol).abs() / (DEMO_LAD_M2_M3 * vol);
+            assert!(rel < 1e-9, "tree {}: leaf area off the density x volume identity by {rel:e}", t.id);
         }
     }
 

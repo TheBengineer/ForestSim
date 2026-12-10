@@ -18,6 +18,7 @@ pub mod mortality;
 pub mod recruit;
 pub mod sim;
 pub mod grow;
+pub mod grow_shared;
 pub mod verify;
 pub mod light;
 pub mod wasm;

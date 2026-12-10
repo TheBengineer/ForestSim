@@ -102,3 +102,14 @@ The risk is two models of one tree. Proposed rule: one tree state, two spatial v
 6. **Hybrid interplay.** Proposed: one tree state, one shared light field, ownership switches at a
    size threshold with carbon conserved (see "Interplay with the old model"). Open: the threshold
    (voxel count or height).
+7. **Shared voxels (phase 1b).** Decided: a voxel may hold several trees (occupants), each with its own
+   leaf area. Voxel LAI is `L_tot / v²` (sum of occupant leaf area per m² of voxel floor). Voxel absorbed
+   light per pass is `E · v² · (1 − e^{−½ Ω L_tot / v²})`, where `E` is the light entering from outside the
+   voxel. Each occupant takes `A_tot · L_i / L_tot`, so the shares sum to the voxel total. A voxel with
+   `L_tot ≤ 1e-12` m² gives zero light to everyone. Crowded occupants drop leaves when their marginal payback
+   (other occupants held at start-of-year leaf, lagged entering light) falls below `−keep_margin`, so leaves
+   may be shed inside a voxel. LAI above 1 is allowed. Growth: a tree may claim a free voxel or one with
+   occupants, scored by the payback of its seedling leaf quantum on the light share it would receive, minus
+   the two reach costs. Ties break by voxel id, then tree id. Safety limits: leaf density capped at 8 m² m⁻³
+   (refusals counted), at most 16 occupants per voxel. The single-owner model (`grow.rs`) stays as the
+   baseline and is not changed. Status: built as `grow_shared.rs`, results in `voxel-phase1b-results.md`.

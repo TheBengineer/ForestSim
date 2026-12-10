@@ -1,0 +1,65 @@
+# Voxel growth: design (draft for review)
+
+Status: proposal, not started. Owner decisions are listed at the end.
+
+## Diagnosis
+
+The current crown is a fixed geometry: a shell-and-slice grid of cells (`CrownCells`, `n_shell × n_slice`)
+set by crown radius and height. Leaves are placed in those cells at handover and kept or dropped by a
+carbon payback per cell (`leaf.rs`). Two consequences:
+
+- The shell is a built-in shape, not a result of light. The crown centre is kept because the cell's
+  leaf area was fixed when the tree was made, not because it earns its keep.
+- A tree's crown is a sphere that grows with its radius. Its leaf area in the outer shell is a fixed
+  fraction of the sphere, so a larger tree has more shell and less light per unit crown diameter.
+
+The render (`c1` voxel panel, `docs/notes` figure) shows the result: a ring of absorption with a dimmer
+centre. That is the shape of the geometry, not of the light.
+
+## Principle
+
+A tree is a set of voxels it owns. Leaves exist only where the voxel receives light. Nothing else sets
+the shape.
+
+1. **Growth goes where light is.** Each year the tree may extend into free voxels adjacent to its
+   own, chosen by the light they would receive (unblocked light scores higher). Growth is paid for by
+   carbon, as now.
+2. **Leaves follow light.** A voxel keeps leaf area while its absorbed light pays for it (the existing
+   payback rule, applied per voxel instead of per fixed cell). A voxel that is shaded loses its leaves;
+   a voxel that becomes lit again regrows them.
+3. **Inner voxels recover.** When an outer neighbour dies, or a limb is removed, the voxels it shaded
+   get light and produce leaves again. This follows from 2 with no extra rule.
+4. **No fixed shell.** Shells, slices and the sphere-based crown radius are removed from the light
+   model. A crown's size is whatever its voxels cover.
+
+## Phases
+
+- **Phase 0, decisions** (below).
+- **Phase 1, single tree in open sky.** One tree grows voxels in an open block. Check that the crown
+  shape emerges, that interior leaf area falls, and that a tree with no shading keeps growing outward.
+  Gate: crown diameter and leaf area per voxel match the light the voxels receive.
+- **Phase 2, two trees.** Competition: voxels are owned by one tree, and shading from a neighbour drops
+  the other's leaves. Gate: a tree that loses its neighbour recovers its inner leaves within a year.
+- **Phase 3, stand.** Recruitment, mortality and carbon allocation use the voxel tree. The current
+  `CrownCells` geometry is kept only as a comparison baseline until phase 3 passes.
+- **Phase 4, retune and viewer.** Re-tune against research observations (the DOE harness). The run
+  browser shows voxel owners per tree and the leaf-area map.
+
+## Consequences to plan for
+
+- Every current tuned default (`leaf_area_density`, `clumping`, crown and light parameters) is invalid
+  after phase 3. Results will not match the existing 30–50 year runs. Old runs stay in `runs/` as the
+  pre-voxel baseline.
+- The handover stem mass bug (fixed 1000 g per metre) is part of phase 3, since a seedling's volume
+  will come from its voxels.
+- Speed: the light step already runs per voxel for `c1`. Growth adds a search over neighbour voxels per
+  tree per year. Expect a cost to measure in phase 1, not assume.
+
+## Decisions needed
+
+1. **Voxel size.** 0.5 m (current `c1`) gives 128×128 cells per acre-sized torus. 1 m is about 8 times
+   cheaper and still resolves a crown. Proposed: 0.5 m for phase 1, measure, then decide.
+2. **Keep the old model as a baseline.** Proposed: yes, behind a flag, until phase 3 is re-tuned.
+3. **Explicit limbs or only voxels.** Proposed: voxels only. A limb is a connected run of owned voxels;
+   sawing one off just frees its voxels.
+4. **Torus only at first.** Proposed: yes, as `c1` is today.

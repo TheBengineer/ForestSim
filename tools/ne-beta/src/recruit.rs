@@ -1296,3 +1296,38 @@ mod tests {
         stand.validate().expect("benchmark stand validates");
     }
 }
+
+impl RecruitParams {
+    /// Recruitment and seedling parameters from the registry. Names that are not
+    /// in the registry take the `Default` value. The boundary rule, the species
+    /// mix and the handover height are structural and stay in code.
+    pub fn from_params(p: &crate::params::Params) -> Result<RecruitParams, String> {
+        let d = RecruitParams::default();
+        Ok(RecruitParams {
+            dispersal_scale_m: p.value_or("dispersal_scale_m", d.dispersal_scale_m)?,
+            seed_source_min_dbh_cm: p.value_or("seed_source_min_dbh_cm", d.seed_source_min_dbh_cm)?,
+            local_fecundity_per_m2_ba: p.value_or("local_fecundity_per_m2_ba", d.local_fecundity_per_m2_ba)?,
+            mast_probability: p.value_or("mast_probability", d.mast_probability)?,
+            mast_multiplier: p.value_or("mast_multiplier", d.mast_multiplier)?,
+            grid_cell_target_m: p.value_or("grid_cell_target_m", d.grid_cell_target_m)?,
+            spring_survival: SurvivalCurve {
+                s_max: p.value_or("spring_s_max", d.spring_survival.s_max)?,
+                half_rel_light: p.value_or("spring_half_rel_light", d.spring_survival.half_rel_light)?,
+            },
+            summer_survival: SurvivalCurve {
+                s_max: p.value_or("summer_s_max", d.summer_survival.s_max)?,
+                half_rel_light: p.value_or("summer_half_rel_light", d.summer_survival.half_rel_light)?,
+            },
+            seedling_height_m: p.value_or("seedling_height_m", d.seedling_height_m)?,
+            height_growth_max_m_per_yr: p.value_or("height_growth_max_m_per_yr", d.height_growth_max_m_per_yr)?,
+            height_growth_half_rel_light: p.value_or("height_growth_half_rel_light", d.height_growth_half_rel_light)?,
+            hd_ratio: p.value_or("hd_ratio", d.hd_ratio)?,
+            leaf_area_density_m2_m3: p.value_or("leaf_area_density_m2_m3", d.leaf_area_density_m2_m3)?,
+            stem_g_per_height_m: p.value_or("stem_g_per_height_m", d.stem_g_per_height_m)?,
+            extinction_per_m: p.value_or("extinction_per_m", d.extinction_per_m)?,
+            crown_radius_per_height: p.value_or("crown_radius_per_height", d.crown_radius_per_height)?,
+            crown_base_per_height: p.value_or("crown_base_per_height", d.crown_base_per_height)?,
+            ..d
+        })
+    }
+}

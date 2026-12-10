@@ -339,6 +339,16 @@ impl Params {
         Err(ParamError::UnknownKey(None, name.to_string()))
     }
 
+    /// Value of a parameter, or `default` when the name is not in the registry.
+    /// A pending registry row is an error, not a silent default.
+    pub fn value_or(&self, name: &str, default: f64) -> Result<f64, String> {
+        match self.get(name) {
+            Ok(v) => Ok(v),
+            Err(ParamError::UnknownKey(..)) => Ok(default),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
     /// All resolved values, sorted by name.
     pub fn iter(&self) -> impl Iterator<Item = (&str, f64)> {
         self.values.iter().map(|(k, v)| (k.as_str(), *v))
@@ -444,24 +454,19 @@ mod tests {
     fn real_registry_parses() {
         const REAL: &str = include_str!("../../tuning/registry.csv");
         let r = Registry::parse(REAL).expect("tools/tuning/registry.csv parses");
-        assert_eq!(r.len(), 41);
+        assert_eq!(r.len(), 89);
         let pending: Vec<&str> = r.rows().filter(|row| row.is_pending()).map(|row| row.name.as_str()).collect();
         assert_eq!(
             pending,
             [
-                "amax_ref",
-                "c_br",
                 "crown_allometry",
                 "crown_transmission_canham",
                 "dark_resp_ref",
-                "leaf_lifespan",
-                "leaf_on_doy",
-                "lma",
                 "wood_density",
             ]
         );
         let p = Params::parse("", &r).expect("empty parameter file parses");
-        assert_eq!(p.get("leaf_on_doy"), Err(ParamError::Unresolved("leaf_on_doy".into())));
+        assert_eq!(p.get("leaf_on_doy"), Ok(121.0));
         assert_eq!(p.get("fertility"), Ok(1.0));
     }
 

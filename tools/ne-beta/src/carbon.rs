@@ -133,6 +133,36 @@ impl Default for CarbonParams {
     }
 }
 
+impl CarbonParams {
+    /// Carbon parameters from the registry (`name = value` file). A name that is
+    /// not in the registry takes the value in `Default` (the code default).
+    pub fn from_params(p: &crate::params::Params) -> Result<CarbonParams, String> {
+        let d = CarbonParams::default();
+        Ok(CarbonParams {
+            alpha_g_c_per_mol: p.value_or("alpha_g_c_per_mol", d.alpha_g_c_per_mol)?,
+            amax_ref_g_c_m2_yr: p.value_or("amax_ref", d.amax_ref_g_c_m2_yr)?,
+            spring_amax_share: d.spring_amax_share,
+            theta: p.value_or("theta", d.theta)?,
+            fertility_exp: p.value_or("fertility_exp", d.fertility_exp)?,
+            duration_frac: PerPass {
+                spring: p.value_or("duration_spring", d.duration_frac.spring)?,
+                summer: p.value_or("duration_summer", d.duration_frac.summer)?,
+                sky: p.value_or("duration_sky", d.duration_frac.sky)?,
+            },
+            maint_g_c_per_g_dry_yr: p.value_or("maint_g_c_per_g_dry_yr", d.maint_g_c_per_g_dry_yr)?,
+            root_leaf_ratio: p.value_or("root_leaf_ratio", d.root_leaf_ratio)?,
+            lma_g_m2: p.value_or("lma", d.lma_g_m2)?,
+            carbon_fraction: p.value_or("carbon_fraction", d.carbon_fraction)?,
+            construction_cost: p.value_or("construction_cost", d.construction_cost)?,
+            branch_leaf_ratio: p.value_or("c_br", d.branch_leaf_ratio)?,
+            reserve_cap_coef: p.value_or("reserve_cap_coef", d.reserve_cap_coef)?,
+            reserve_cap_exp: p.value_or("reserve_cap_exp", d.reserve_cap_exp)?,
+            leaf_lifespan_yr: p.value_or("leaf_lifespan", d.leaf_lifespan_yr)?,
+            fine_root_turnover_yr: p.value_or("fine_root_turnover", d.fine_root_turnover_yr)?,
+        })
+    }
+}
+
 /// Site-level inputs to the carbon budget.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarbonEnv {

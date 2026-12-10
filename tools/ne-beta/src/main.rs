@@ -36,6 +36,7 @@ fn usage() -> String {
          \noptions for run, benchmark and export-manifest:\n  \
          --registry <csv>  registry CSV (required)\n  \
          --params <file>   parameter file (optional)\n  \
+         --set <name=value> override one parameter (repeatable; checked against its range)\n  \
          --light <name>    open | r0 | c1 | c2 | c3 (default r0)\n  \
          --years <n>       simulated years (default 230)\n  \
          --seed <n>        run seed (default 1)\n  \
@@ -75,13 +76,38 @@ fn load_params(args: &[String]) -> Result<(Registry, Params), String> {
     let reg_path = need(args, "--registry")?;
     let reg_text = std::fs::read_to_string(reg_path).map_err(|e| format!("{reg_path}: {e}"))?;
     let registry = Registry::parse(&reg_text).map_err(|e| format!("{reg_path}: {e}"))?;
-    let params = match opt(args, "--params") {
-        Some(p) => {
-            let text = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
-            Params::parse(&text, &registry).map_err(|e| format!("{p}: {e}"))?
-        }
-        None => Params::parse("", &registry).map_err(|e| e.to_string())?,
+    let mut text = match opt(args, "--params") {
+        Some(p) => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?,
+        None => String::new(),
     };
+    // `--set name=value` (repeatable) overrides the parameter file and the registry value.
+    // A set name replaces any line for it in the file; the registry range still applies.
+    let mut sets: Vec<(String, String)> = Vec::new();
+    for (i, a) in args.iter().enumerate() {
+        if a == "--set" {
+            let pair = args.get(i + 1).ok_or("--set needs name=value")?;
+            let (name, value) = pair.split_once('=').ok_or_else(|| format!("--set {pair}: expected name=value"))?;
+            sets.push((name.trim().to_string(), value.trim().to_string()));
+        }
+    }
+    if !sets.is_empty() {
+        let names: Vec<&str> = sets.iter().map(|(n, _)| n.as_str()).collect();
+        let kept: Vec<&str> = text
+            .lines()
+            .filter(|line| {
+                let key = line.split('#').next().unwrap_or("").split('=').next().unwrap_or("").trim();
+                !names.contains(&key)
+            })
+            .collect();
+        text = kept.join("\n");
+        for (name, value) in &sets {
+            text.push_str(&format!("\n{name} = {value}"));
+        }
+    }
+    let params = Params::parse(&text, &registry).map_err(|e| match opt(args, "--params") {
+        Some(p) => format!("{p}: {e}"),
+        None => e.to_string(),
+    })?;
     Ok((registry, params))
 }
 
@@ -134,7 +160,11 @@ struct Built {
 /// Registry, parameters, settings and the starting stand, from the command line.
 fn prepare(args: &[String]) -> Result<(Registry, Params, Settings, Built), String> {
     let (registry, params) = load_params(args)?;
-    let (options, stand_kind) = run_options(args)?;
+    let (mut options, stand_kind) = run_options(args)?;
+    // The seed rain comes from the registry (seed_input) unless --seed-input is given.
+    if opt(args, "--seed-input").is_none() {
+        options.seed_input_per_m2_yr = params.value_or("seed_input", options.seed_input_per_m2_yr)?;
+    }
     let settings = Settings::new(&params, options)?;
     let stand = sim::initial_stand(&stand_kind, &settings)?;
     let desc = sim::stand_description(&stand_kind, &stand);

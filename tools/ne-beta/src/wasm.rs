@@ -118,7 +118,7 @@ fn build(pasture: bool, start_age: u32) -> Result<Live, String> {
         voxel_m: Some(settings.voxel_m),
         torus: stand.site.torus,
     };
-    let last = sim::stand_summary(&stand, settings.options.seed);
+    let last = sim::stand_summary(&stand, settings.options.seed, settings.stand_output_min_dbh_cm);
     Ok(Live { stand, settings, model, lcfg, last, pending: None })
 }
 

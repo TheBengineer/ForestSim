@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "description": "Named research-comparison tests for the ForestSim New England stand simulator. Each test runs the sim CLI with fixed settings and, when compare is set, checks stand BA and TPA against measured observations. See README.md for the comparison rules.",
+  "defaults": {
+    "sim": "tools/ne-beta/target/release/sim",
+    "registry": "tools/tuning/registry.csv",
+    "observations": "docs/research/stand-observations.csv",
+    "start_year": 2000,
+    "threads": 8,
+    "stand": "pasture",
+    "light": "c2",
+    "seed": 1
+  },
+  "tests": [
+    {
+      "name": "smoke_plumbing_5yr",
+      "description": "Five-year pasture run with --check. Confirms the CLI, --set plumbing and output parsing. Not a research test.",
+      "years": 5,
+      "check": true,
+      "set": {},
+      "params": null,
+      "compare": null
+    },
+    {
+      "name": "pasture_growth_ba_tpa",
+      "description": "Pasture stand, 250 years, seed 1, light c2. Stand BA and TPA at every age window that fits the 250-year horizon, against measured observations (status verified or project_extract, data_kind measured_*, not model). A comparison passes when the simulated value is within +/-25% of the observed value.",
+      "years": 250,
+      "check": false,
+      "set": {},
+      "params": null,
+      "compare": {
+        "age_window": [0, null],
+        "metrics": ["ba", "tpa"],
+        "tolerance_pct": 25,
+        "min_pass_fraction": 1.0
+      }
+    },
+    {
+      "name": "invariants_pasture",
+      "description": "Pasture stand, 60 years, seed 1, light c2, with --check. Passes when every per-year invariant holds (sim exit code 0). No research comparison.",
+      "years": 60,
+      "check": true,
+      "set": {},
+      "params": null,
+      "compare": null
+    },
+    {
+      "name": "young_stand_0_50",
+      "description": "Pasture stand, 60 years, compared with measured observations whose whole age window lies within 0-50 years. Reports no_data when the observation file has no such rows.",
+      "years": 60,
+      "check": false,
+      "set": {},
+      "params": null,
+      "compare": {
+        "age_window": [0, 50],
+        "metrics": ["ba", "tpa"],
+        "tolerance_pct": 25,
+        "min_pass_fraction": 1.0
+      }
+    },
+    {
+      "name": "mature_80_plus",
+      "description": "Pasture stand, 250 years, compared with measured observations whose whole age window lies at 80 years or older.",
+      "years": 250,
+      "check": false,
+      "set": {},
+      "params": null,
+      "compare": {
+        "age_window": [80, null],
+        "metrics": ["ba", "tpa"],
+        "tolerance_pct": 25,
+        "min_pass_fraction": 1.0
+      }
+    }
+  ]
+}

@@ -251,3 +251,15 @@ mod tests {
         assert!(lean_angle_deg([0.0, 0.0], 5.0).abs() < 1e-12);
     }
 }
+
+impl LateralParams {
+    /// Lateral-growth parameters from the registry (SPEC s12 item 4).
+    pub fn from_params(p: &crate::params::Params) -> Result<LateralParams, String> {
+        let d = LateralParams::default();
+        Ok(LateralParams {
+            phi: p.value_or("lateral_phi", d.phi)?,
+            e_min_m_yr: p.value_or("lateral_e_min", d.e_min_m_yr)?,
+            theta_max_deg: p.value_or("theta_max", d.theta_max_deg)?,
+        })
+    }
+}

@@ -176,7 +176,7 @@ pub fn light_model(kind: LightKind, s: &Settings) -> Result<Box<dyn LightModel>,
         }
         LightKind::C1 => Ok(Box::new(C1Voxel::new(s.voxel_m))),
         LightKind::C2 => Ok(Box::new(C2Fragment)),
-        LightKind::C3 => Ok(Box::new(YearlyC3 { seed: s.options.seed })),
+        LightKind::C3 => Ok(Box::new(YearlyC3 { seed: s.options.seed, max_fraction: s.c3_max_fraction })),
     }
 }
 
@@ -185,11 +185,12 @@ pub fn light_model(kind: LightKind, s: &Settings) -> Result<Box<dyn LightModel>,
 /// the stand, which the annual loop sets before each call.
 struct YearlyC3 {
     seed: u64,
+    max_fraction: f64,
 }
 
 impl LightModel for YearlyC3 {
     fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
-        C3Cv::new(R0, C3Config::new(self.seed, stand.year)).compute(stand, dirs, cfg)
+        C3Cv::new(R0, C3Config::new(self.seed, stand.year).with_max_fraction(self.max_fraction)).compute(stand, dirs, cfg)
     }
 }
 
@@ -249,6 +250,14 @@ pub struct Settings {
     pub light_ray_m: f64,
     /// C1 voxel size, m. Numerical, not physics.
     pub voxel_m: f64,
+    /// Weight of this year's light in the decision moving average.
+    pub light_ema_weight: f64,
+    /// Sapwood share of stem mass in the demo stand.
+    pub demo_sapwood_fraction: f64,
+    /// C3 fraction of directions used per year (`C3Config::max_fraction`).
+    pub c3_max_fraction: f64,
+    /// Minimum DBH, cm, for the stand-level summaries (basal area and trees per acre).
+    pub stand_output_min_dbh_cm: f64,
 }
 
 impl Settings {
@@ -296,11 +305,11 @@ impl Settings {
             return Err("seed input must be finite and ≥ 0".into());
         }
 
-        let carbon = CarbonParams::default();
+        let carbon = CarbonParams::from_params(params)?;
         let mut carbon_deciduous = carbon.clone();
         carbon_deciduous.duration_frac = PerPass { spring: 0.0, summer: 1.0, sky: 0.0 };
 
-        let mut mortality = MortalityParams::default();
+        let mut mortality = MortalityParams::from_params(params)?;
         mortality.reserve_cap_coef = carbon.reserve_cap_coef;
         mortality.reserve_cap_exp = carbon.reserve_cap_exp;
         mortality.maint_g_c_per_g_dry_yr = carbon.maint_g_c_per_g_dry_yr;
@@ -309,7 +318,7 @@ impl Settings {
         mortality.validate()?;
 
         let leaf = LeafParams { lifespan_yr: carbon.leaf_lifespan_yr };
-        let lateral = LateralParams::default();
+        let lateral = LateralParams::from_params(params)?;
         lateral.validate()?;
 
         Ok(Settings {
@@ -318,15 +327,25 @@ impl Settings {
             options,
             carbon,
             carbon_deciduous,
-            env: CarbonEnv::default(),
+            env: CarbonEnv { temp_factor: params.value_or("temp_factor", 1.0)?, ..CarbonEnv::default() },
             leaf,
             lateral,
             mortality,
-            recruit: RecruitParams::default(),
-            cw: SUGAR_MAPLE_CW_CHECK,
-            hopkins: HOPKINS_INDEX,
-            clumping: CLUMPING,
-            stem_fraction: STEM_FRACTION,
+            recruit: RecruitParams::from_params(params)?,
+            cw: CrownWidthCoeffs {
+                a1: params.value_or("cw_a1", SUGAR_MAPLE_CW_CHECK.a1)?,
+                a2: params.value_or("cw_a2", SUGAR_MAPLE_CW_CHECK.a2)?,
+                a3: params.value_or("cw_a3", SUGAR_MAPLE_CW_CHECK.a3)?,
+                a4: params.value_or("cw_a4", SUGAR_MAPLE_CW_CHECK.a4)?,
+                a5: params.value_or("cw_a5", SUGAR_MAPLE_CW_CHECK.a5)?,
+            },
+            hopkins: params.value_or("hopkins_index", HOPKINS_INDEX)?,
+            clumping: params.value_or("clumping", CLUMPING)?,
+            stem_fraction: params.value_or("stem_fraction", STEM_FRACTION)?,
+            light_ema_weight: params.value_or("light_ema_weight", LIGHT_EMA_WEIGHT)?,
+            demo_sapwood_fraction: params.value_or("demo_sapwood_fraction", DEMO_SAPWOOD_FRACTION)?,
+            c3_max_fraction: params.value_or("c3_max_fraction", crate::light::c3_cv::DEFAULT_MAX_FRACTION)?,
+            stand_output_min_dbh_cm: params.value_or("stand_output_min_dbh_cm", DBH_MIN_STAND_CM)?,
             background_prob,
             par_scale,
             light_ray_m,
@@ -533,9 +552,9 @@ fn shift_slices(v: &[f64], n_slice: usize, shift: usize) -> Vec<f64> {
 }
 
 /// Exponential moving average of absorbed light, in place: `old ← w·new + (1 − w)·old`.
-fn ema(old: &mut [f64], new: &[f64]) {
+fn ema(old: &mut [f64], new: &[f64], weight: f64) {
     for (o, &n) in old.iter_mut().zip(new) {
-        *o = LIGHT_EMA_WEIGHT * n + (1.0 - LIGHT_EMA_WEIGHT) * *o;
+        *o = weight * n + (1.0 - weight) * *o;
     }
 }
 
@@ -612,9 +631,9 @@ fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
     let sums = (spring_abs.iter().sum::<f64>(), summer_abs.iter().sum::<f64>(), sky_abs.iter().sum::<f64>());
 
     // a. Decision light (moving average).
-    ema(&mut tree.lagged_light.spring, &spring_abs);
-    ema(&mut tree.lagged_light.summer, &summer_abs);
-    ema(&mut tree.lagged_light.sky, &sky_abs);
+    ema(&mut tree.lagged_light.spring, &spring_abs, s.light_ema_weight);
+    ema(&mut tree.lagged_light.summer, &summer_abs, s.light_ema_weight);
+    ema(&mut tree.lagged_light.sky, &sky_abs, s.light_ema_weight);
 
     // b. Carbon substeps.
     let mut budgets: Vec<SubstepBudget> = Vec::with_capacity(2);
@@ -745,7 +764,7 @@ fn update_all(trees: &mut [Tree], ctx: &Ctx<'_>, threads: usize) -> Vec<TreeOutc
 }
 
 /// Stand-level summary for one year (SI), from the stand after recruitment.
-fn summarise(stand: &Stand, seed: u64, year: i32, flux: &YearFlux) -> StandAnnual {
+fn summarise(stand: &Stand, seed: u64, year: i32, flux: &YearFlux, min_dbh_cm: f64) -> StandAnnual {
     let side = stand.site.block_side_m;
     let area_m2 = side * side;
     let area_ha = area_m2 / 10_000.0;
@@ -756,7 +775,7 @@ fn summarise(stand: &Stand, seed: u64, year: i32, flux: &YearFlux) -> StandAnnua
         ba_all += ba;
         d2_all += t.dbh_cm * t.dbh_cm;
         leaf += t.leaf_area_m2();
-        if t.dbh_cm >= DBH_MIN_STAND_CM {
+        if t.dbh_cm >= min_dbh_cm {
             ba5 += ba;
             n5 += 1;
             d2_5 += t.dbh_cm * t.dbh_cm;
@@ -857,7 +876,7 @@ pub fn step_year_with_light(
     let allowance = seed_allowance(stand, s);
     let report = recruit::step(stand, &light, &s.recruit, s.options.seed)?;
     stand.validate()?;
-    let stand_annual = summarise(stand, s.options.seed, year, &flux);
+    let stand_annual = summarise(stand, s.options.seed, year, &flux, s.stand_output_min_dbh_cm);
     let stand_row = output::stand_row(&stand_annual);
     let checks = record_checks(year, &light, &outcomes, stand, allowance, report.seeds_arrived);
     Ok(YearOutput { tree_rows, stand_row, stand: stand_annual, checks })
@@ -888,8 +907,8 @@ pub fn run(stand: &mut Stand, s: &Settings, model: &dyn LightModel) -> Result<Ru
 
 /// Stand summary of the stand as it is now (no year simulated). Fluxes are zero, so the
 /// growth and death fields describe no year; the stand and tree fields are exact.
-pub fn stand_summary(stand: &Stand, seed: u64) -> StandAnnual {
-    summarise(stand, seed, stand.year, &YearFlux::default())
+pub fn stand_summary(stand: &Stand, seed: u64, min_dbh_cm: f64) -> StandAnnual {
+    summarise(stand, seed, stand.year, &YearFlux::default(), min_dbh_cm)
 }
 
 /// A demo tree at `dbh_cm` on `(x, y)`, with crown and foliage set from the allometry.
@@ -914,7 +933,7 @@ fn demo_tree(s: &Settings, id: u32, species: Species, x: f64, y: f64, dbh_cm: f6
         crown_radius_m: radius,
         cells: CrownCells::new(n_shell, n_slice),
         stem_dry_g: stem,
-        sapwood_dry_g: stem * DEMO_SAPWOOD_FRACTION,
+        sapwood_dry_g: stem * s.demo_sapwood_fraction,
         reserve_g_c: 0.5 * reserve_cap,
         born_year: year,
         lagged_light: PerPass { spring: vec![0.0; n], summer: vec![0.0; n], sky: vec![0.0; n] },
@@ -1577,7 +1596,7 @@ mod tests {
     #[test]
     fn ema_moves_halfway_to_new_light() {
         let mut old = vec![2.0, 0.0];
-        ema(&mut old, &[0.0, 4.0]);
+        ema(&mut old, &[0.0, 4.0], LIGHT_EMA_WEIGHT);
         assert_eq!(old, vec![1.0, 2.0]);
     }
 

@@ -514,3 +514,21 @@ mod tests {
         assert!(bad_maint.validate().is_err());
     }
 }
+
+impl MortalityParams {
+    /// Mortality parameters from the registry. Names that are not in the registry
+    /// take the `Default` value. The reserve, maintenance and background terms are
+    /// set by `Settings::new` from the carbon and background parameters.
+    pub fn from_params(p: &crate::params::Params) -> Result<MortalityParams, String> {
+        let d = MortalityParams::default();
+        Ok(MortalityParams {
+            intercept: p.value_or("mort_intercept", d.intercept)?,
+            growth_slope: p.value_or("mort_growth_slope", d.growth_slope)?,
+            reserve_slope: p.value_or("mort_reserve_slope", d.reserve_slope)?,
+            size_rate_at_ref_per_yr: p.value_or("mort_size_rate_at_ref", d.size_rate_at_ref_per_yr)?,
+            dbh_ref_cm: p.value_or("mort_dbh_ref_cm", d.dbh_ref_cm)?,
+            size_exponent: p.value_or("mort_size_exponent", d.size_exponent)?,
+            ..d
+        })
+    }
+}

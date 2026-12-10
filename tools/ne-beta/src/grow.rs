@@ -185,10 +185,15 @@ pub struct CarbonLedger {
     pub branch_g_c: f64,
     /// Leaf carbon lost with dropped leaves (a loss to litter).
     pub litter_g_c: f64,
-    /// Change in reserve + stem + foliage carbon over the year.
+    /// Carbon removed by [`GrowTree::remove_voxel`] since the previous year: the leaf
+    /// and wood carbon of each removed voxel (a loss to the removal pool, booked to
+    /// the year that follows the removal).
+    pub removed_g_c: f64,
+    /// Change in reserve + stem + foliage carbon over the year, from the pool at the
+    /// end of the previous year to the pool at the end of this one. Removals are in it.
     pub pool_delta_g_c: f64,
-    /// `gross − maintenance − turnover − construction − litter − pool_delta`. Zero
-    /// within float tolerance when the books close.
+    /// `gross − maintenance − turnover − construction − litter − removed − pool_delta`.
+    /// Zero within float tolerance when the books close.
     pub residual_g_c: f64,
 }
 
@@ -243,6 +248,10 @@ pub struct GrowTree {
     year: u32,
     reserve_g_c: f64,
     stem_g_c: f64,
+    /// Reserve + stem + foliage carbon at the end of the last year (or at construction).
+    pool_g_c: f64,
+    /// Carbon removed by `remove_voxel` since the last year, booked in the next ledger.
+    removed_g_c: f64,
 }
 
 impl GrowTree {
@@ -256,9 +265,20 @@ impl GrowTree {
         let mut voxels = BTreeMap::new();
         let la = seed_leaf_area(&cfg);
         voxels.insert(id, Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0 });
-        let mut t = GrowTree { cfg, n, trunk, voxels, year: 0, reserve_g_c: 0.0, stem_g_c: 0.0 };
+        let mut t = GrowTree {
+            cfg,
+            n,
+            trunk,
+            voxels,
+            year: 0,
+            reserve_g_c: 0.0,
+            stem_g_c: 0.0,
+            pool_g_c: 0.0,
+            removed_g_c: 0.0,
+        };
         let dbh = t.dbh_cm();
         t.reserve_g_c = 0.5 * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
+        t.pool_g_c = t.total_pool();
         t.prime_lag();
         t
     }
@@ -275,11 +295,28 @@ impl GrowTree {
             assert!(la >= 0.0 && la.is_finite(), "leaf area must be finite and ≥ 0");
             voxels.insert(index(n, ix, iy, iz), Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0 });
         }
-        let mut t = GrowTree { cfg, n, trunk, voxels, year: 0, reserve_g_c: 0.0, stem_g_c: 0.0 };
+        let mut t = GrowTree {
+            cfg,
+            n,
+            trunk,
+            voxels,
+            year: 0,
+            reserve_g_c: 0.0,
+            stem_g_c: 0.0,
+            pool_g_c: 0.0,
+            removed_g_c: 0.0,
+        };
         let dbh = t.dbh_cm();
         t.reserve_g_c = 0.5 * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
+        t.pool_g_c = t.total_pool();
         t.prime_lag();
         t
+    }
+
+    /// Reserve + stem + foliage carbon, g C.
+    fn total_pool(&self) -> f64 {
+        let leafc = self.cfg.carbon.lma_g_m2 * self.cfg.carbon.carbon_fraction;
+        self.reserve_g_c + self.stem_g_c + leaf_pool(&self.voxels, leafc)
     }
 
     /// Owned voxels, leafy or wood.
@@ -318,9 +355,20 @@ impl GrowTree {
     }
 
     /// Remove an owned voxel (a limb sawn off or an outer neighbour that died). The
-    /// voxel is freed. Used to test that inner voxels recover.
+    /// voxel is freed. Its leaf carbon leaves the foliage pool, and its wood carbon (the
+    /// per-voxel branch cost booked when a voxel grows) leaves the stem pool. Both go to
+    /// the removal pool, which the next year's ledger shows as `removed_g_c`. Used to
+    /// test that inner voxels recover.
     pub fn remove_voxel(&mut self, ix: usize, iy: usize, iz: usize) -> bool {
-        self.voxels.remove(&index(self.n, ix, iy, iz)).is_some()
+        let Some(vx) = self.voxels.remove(&index(self.n, ix, iy, iz)) else {
+            return false;
+        };
+        let cp = &self.cfg.carbon;
+        let leaf = vx.leaf_area_m2 * cp.lma_g_m2 * cp.carbon_fraction;
+        let wood = carbon::branch_cost_g_c_per_m2(cp) * seed_leaf_area(&self.cfg);
+        self.stem_g_c -= wood;
+        self.removed_g_c += leaf + wood;
+        true
     }
 
     /// Top of the owned voxels, m. 0 when nothing is owned.
@@ -412,9 +460,8 @@ impl GrowTree {
                 turnover += carbon::annual_turnover_g_c(la, &cp);
             }
         }
-        let f0 = leaf_pool(&self.voxels, leafc);
-        let r0 = self.reserve_g_c;
-        let s0 = self.stem_g_c;
+        // Carbon removed since the last year, booked here so the residual sees it.
+        let removed = std::mem::take(&mut self.removed_g_c);
 
         // 3. Leaves per voxel, from the decision light.
         let mut dropped = 0usize;
@@ -521,9 +568,10 @@ impl GrowTree {
             self.reserve_g_c -= take;
             self.stem_g_c -= -z - take;
         }
-        let f1 = leaf_pool(&self.voxels, leafc);
-        let pool_delta = (self.reserve_g_c + self.stem_g_c + f1) - (r0 + s0 + f0);
-        let residual = gross - maint_total - turnover - construction - litter - pool_delta;
+        let pool_now = self.total_pool();
+        let pool_delta = pool_now - self.pool_g_c;
+        self.pool_g_c = pool_now;
+        let residual = gross - maint_total - turnover - construction - litter - removed - pool_delta;
 
         self.year = year;
         let height = self.height_m();
@@ -578,6 +626,7 @@ impl GrowTree {
                 leaf_new_g_c: leaf_new,
                 branch_g_c: branch,
                 litter_g_c: litter,
+                removed_g_c: removed,
                 pool_delta_g_c: pool_delta,
                 residual_g_c: residual,
             },
@@ -626,7 +675,10 @@ impl GrowTree {
     }
 
     /// Half-width, m, of the box around the trunk that holds every owned voxel, with
-    /// one voxel of margin.
+    /// one voxel of margin. Capped at `side/2 − v`, so the box width is at most
+    /// `side − 2v`: a ray crossing the box then never wraps onto a cell it already
+    /// sampled. A crown that reaches the cap is truncated there, which only happens
+    /// once its radius is about half the torus.
     fn lateral_extent(&self) -> f64 {
         let v = self.cfg.voxel_m;
         let n = self.n;
@@ -637,7 +689,8 @@ impl GrowTree {
             let dy = wrap_diff(iy, self.trunk.1, n).abs();
             r = r.max(dx.max(dy));
         }
-        (r + 1.0) * v
+        let side = n as f64 * v;
+        ((r + 1.0) * v).min(0.5 * side - v)
     }
 
     /// Light entering a point from the given directions, per pass, mol PAR per m² of
@@ -757,4 +810,41 @@ fn seed_leaf_area(cfg: &GrowConfig) -> f64 {
 
 fn leaf_pool(voxels: &BTreeMap<usize, Voxel>, leafc: f64) -> f64 {
     voxels.values().map(|v| v.leaf_area_m2 * leafc).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A crown whose box would be wider than the torus must not sample a wrapped cell
+    /// twice. A horizontal ray that crosses the whole box sees at most one traversal
+    /// of the torus: its optical depth is at most `k · side`. Without the cap the box
+    /// is 65 m wide on a 64 m torus, and the optical depth is 64.5 k.
+    #[test]
+    fn optical_depth_at_the_lateral_cap_does_not_double_count() {
+        let cfg = GrowConfig::open_sky(5);
+        let n = cfg.n();
+        let v = cfg.voxel_m;
+        let side = n as f64 * v;
+        let trunk = (n / 2, n / 2);
+        let mut list = Vec::new();
+        for ix in 0..n {
+            for iy in 0..n {
+                list.push((ix, iy, 2, 0.5));
+            }
+        }
+        let t = GrowTree::from_voxels(cfg, trunk, &list);
+        let rb = t.lateral_extent();
+        assert!(2.0 * rb <= side - 2.0 * v + 1e-12, "box width {} must be below the torus {}", 2.0 * rb, side);
+
+        let fld = Field { k: t.extinction_field(), top_z: t.height_m() + v, rb };
+        let k = fld.k[index(n, 0, 0, 2)];
+        assert!(k > 0.0, "layer 2 is leafy");
+        // Ray along +x, starting at the low edge of the box, inside layer 2.
+        let cx = (trunk.0 as f64 + 0.5) * v;
+        let cy = (trunk.1 as f64 + 0.5) * v;
+        let p = [cx - rb, cy, 2.5 * v];
+        let tau = t.optical_depth(&fld, p, [1.0, 0.0, 0.0]);
+        assert!(tau > 0.0 && tau <= k * side + 1e-9, "tau {tau} must not exceed k·side = {}", k * side);
+    }
 }

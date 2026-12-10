@@ -83,15 +83,25 @@ fn shaded_voxel_drops_leaves_and_lit_voxel_regrows_them() {
             }
         }
     }
+    // Negative control: the same base voxel with no block above it, in open sky. It must
+    // keep its leaves in the same year that the shaded one drops them.
+    let base_la = cfg.lad_seed_m2_m3 * 0.5f64.powi(3);
+    let mut control = GrowTree::from_voxels(cfg.clone(), trunk, &[(tx, ty, 2, base_la)]);
     let mut t = GrowTree::from_voxels(cfg, trunk, &list);
     let base_id = |t: &GrowTree| t.voxels()[&(tx + n * (ty + n * 2))].leaf_area_m2;
     assert!(base_id(&t) > 0.0, "base voxel starts leafy");
+    assert!(base_id(&control) > 0.0, "control base voxel starts leafy");
 
     // One shaded year. The base voxel drops its leaves in that year. Its decision light
     // is primed from the shaded state, so this is a single-year response to shade.
     let r = t.step();
     assert!(r.dropped > 0, "the shaded block must drop leaves");
     assert_eq!(base_id(&t), 0.0, "shaded base voxel must drop its leaves");
+
+    // The control, stepped the same year, keeps its leaves.
+    let rc = control.step();
+    assert_eq!(rc.dropped, 0, "unshaded control voxel must not drop leaves");
+    assert!(base_id(&control) > 0.0, "unshaded control base voxel must keep its leaves");
 
     // Remove the block (its wood too), so the base voxel is lit. It must regrow leaves
     // within three years, as its decision light EMA recovers. The block itself is not
@@ -107,6 +117,40 @@ fn shaded_voxel_drops_leaves_and_lit_voxel_regrows_them() {
     }
     assert!(regrown, "a lit voxel must regrow leaves");
     assert!(base_id(&t) > 0.0, "the base voxel, lit again, regrows its leaves");
+}
+
+/// Removing a voxel moves its leaf and wood carbon to the removal pool. The next year's
+/// ledger shows it and the residual still closes.
+#[test]
+fn removed_voxel_carbon_is_booked_and_residual_closes() {
+    let mut t = GrowTree::seedling(GrowConfig::open_sky(6));
+    for _ in 0..3 {
+        t.step();
+    }
+    let n = t.n();
+    let id = *t.voxels().keys().max().expect("owned voxels");
+    let (ix, iy, iz) = (id % n, (id / n) % n, id / (n * n));
+    let leaf_area = t.voxels()[&id].leaf_area_m2;
+    let cp = t.config().carbon.clone();
+    let leafc = cp.lma_g_m2 * cp.carbon_fraction;
+
+    assert!(t.remove_voxel(ix, iy, iz), "owned voxel must be removed");
+    assert!(!t.remove_voxel(ix, iy, iz), "a second removal finds nothing");
+
+    let r = t.step();
+    assert!(
+        r.carbon.removed_g_c >= leaf_area * leafc,
+        "removed carbon {} must include the leaf carbon {}",
+        r.carbon.removed_g_c,
+        leaf_area * leafc
+    );
+    assert!(
+        r.carbon.residual_g_c.abs() < CARBON_TOL_G_C,
+        "carbon residual {:e} g C must close with the removal booked",
+        r.carbon.residual_g_c
+    );
+    let r2 = t.step();
+    assert_eq!(r2.carbon.removed_g_c, 0.0, "removal is booked once");
 }
 
 /// Reach costs are finite and non-negative for every candidate, so no NaN enters the scores.

@@ -67,7 +67,7 @@ below are proposals made in this note and are not in the design.
 | G5 carbon ledger closes | Max |residual| over the 30-year run 5.8e-11 g C. Test tolerance 1e-6 g C per year. | 5.8e-11 | PASS |
 | G6 determinism | Same seed, identical reports (test `same_seed_same_output`). | Identical | PASS |
 | G7 unshaded tree grows outward | Owned voxels strictly increase over the first 3 years (test `open_sky_tree_grows_outward`). | 3 → 9 → 28 → 73 | PASS |
-| G8 golden hash unchanged | `output.rs` golden test; the model is a separate module, so this should be unchanged. See the test summary in the commit message and the structured output. | See summary | see summary |
+| G8 golden hash unchanged | Test `output::tests::golden_canonical_text_and_hash` (`cargo test --release --lib golden`). Golden FNV-1a-64 `GOLDEN_HASH` = `ce768d0d3954b6c1`, the hash of `tests/fixtures/manifest_golden.txt`. The model is a separate module, so this is unchanged. | Pass, hash `ce768d0d3954b6c1` | PASS |
 
 Gate G1 fails: the crown is 36 % wider than the allometry at the same DBH. The lateral
 reach constant `K_L` is a placeholder and the crown radius saturates at 5.95 m, where the
@@ -119,4 +119,13 @@ simulated year at the end. The cost is the per-candidate, per-direction ray marc
     default 0.8 (`sim::CLUMPING`). The code value 0.8 is used. The registry value is
     kept here as a note.
 11. The torus assumption: the crown box clip assumes the crown does not wrap the 64 m torus.
-    Crowns in phase 1 stay far below that.
+    Crowns in phase 1 stay far below that. The light box is capped at `side/2 − v` per
+    half-width, so a ray never samples a wrapped cell twice (test
+    `grow::tests::optical_depth_at_the_lateral_cap_does_not_double_count`). A crown that
+    reaches the cap is truncated there. No 30-year number changes.
+12. Removed voxels: `remove_voxel` books their leaf and wood carbon to the removal pool
+    (`CarbonLedger::removed_g_c`, in the next year's ledger). The year residual includes
+    it (test `removed_voxel_carbon_is_booked_and_residual_closes`). Wood is the per-voxel
+    branch cost, taken from the stem pool.
+13. The shade test has a negative control: the same base voxel with no block keeps its
+    leaves in the year the shaded one drops them.

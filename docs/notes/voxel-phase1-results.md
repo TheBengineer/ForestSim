@@ -23,30 +23,30 @@ year,height_m,dbh_cm,owned_voxels,crown_radius_m,leaf_area_m2,mean_absorbed_per_
 4,2.500,4.167,73,1.368,2.2812,1550.4779,0.000e0,73
 5,3.000,5.000,142,1.831,4.4375,1518.1683,0.000e0,142
 6,3.500,5.833,239,2.312,7.4688,1491.3797,1.137e-13,239
-7,4.000,6.667,368,2.800,11.5000,1466.9344,-2.274e-13,368
-8,4.500,7.500,533,3.291,16.6562,1444.1580,9.095e-13,533
-9,5.000,8.333,738,3.786,23.0625,1422.4064,-9.095e-13,738
-10,5.500,9.167,987,4.281,30.8438,1401.2217,0.000e0,987
-11,6.000,10.000,1284,4.778,40.1250,1380.9184,1.819e-12,1284
-12,6.500,10.833,1633,5.275,51.0312,1361.1268,1.819e-12,1633
-13,7.000,11.667,2038,5.773,63.6875,1342.0234,7.276e-12,2038
-14,7.500,12.500,2471,5.840,77.2188,1323.1769,0.000e0,2471
-15,8.000,13.333,2932,5.951,91.6250,1303.5292,-3.638e-12,2932
-16,8.500,14.167,3397,5.951,106.1562,1283.9337,-1.091e-11,3397
-17,9.000,15.000,3850,5.951,120.3125,1264.3136,7.276e-12,3850
-18,9.500,15.833,4277,5.951,133.6562,1244.9995,-7.276e-12,4277
-19,10.000,16.667,4698,5.951,146.8125,1226.0802,1.455e-11,4698
-20,10.500,17.500,5119,5.951,159.9688,1208.0123,-3.638e-11,5119
-21,11.000,18.333,5540,5.951,173.1250,1191.1311,4.366e-11,5540
-22,11.500,19.167,5961,5.951,186.2812,1175.2899,-7.276e-11,5961
-23,12.000,20.000,6382,5.951,199.4375,1160.4097,-2.183e-11,6382
-24,12.500,20.833,6803,5.951,212.5938,1146.9648,1.455e-11,6803
-25,13.000,21.667,7224,5.951,225.7500,1133.8056,-1.455e-11,7224
-26,13.500,22.500,7645,5.951,238.9062,1122.0721,0.000e0,7645
-27,14.000,23.333,8066,5.951,252.0625,1110.8585,4.366e-11,8066
-28,14.500,24.167,8487,5.951,265.2188,1100.3973,-2.910e-11,8487
-29,15.000,25.000,8908,5.951,278.3750,1090.5999,5.821e-11,8908
-30,15.500,25.833,9329,5.951,291.5312,1081.4290,-1.455e-11,9329
+7,4.000,6.667,368,2.800,11.5000,1466.9357,-2.274e-13,368
+8,4.500,7.500,533,3.291,16.6562,1444.1691,9.095e-13,533
+9,5.000,8.333,738,3.786,23.0625,1422.4225,0.000e0,738
+10,5.500,9.167,987,4.281,30.8438,1401.2389,0.000e0,987
+11,6.000,10.000,1284,4.778,40.1250,1380.9921,0.000e0,1284
+12,6.500,10.833,1633,5.275,51.0312,1361.1786,-1.819e-12,1633
+13,7.000,11.667,2038,5.773,63.6875,1342.0704,7.276e-12,2038
+14,7.500,12.500,2471,5.840,77.2188,1323.2864,0.000e0,2471
+15,8.000,13.333,2932,5.951,91.6250,1303.6431,-7.276e-12,2932
+16,8.500,14.167,3397,5.951,106.1562,1284.0938,0.000e0,3397
+17,9.000,15.000,3850,5.951,120.3125,1264.3952,0.000e0,3850
+18,9.500,15.833,4277,5.951,133.6562,1245.1973,0.000e0,4277
+19,10.000,16.667,4698,5.951,146.8125,1226.2203,7.276e-12,4698
+20,10.500,17.500,5119,5.951,159.9688,1208.2338,-2.910e-11,5119
+21,11.000,18.333,5540,5.951,173.1250,1191.4876,1.455e-11,5540
+22,11.500,19.167,5961,5.951,186.2812,1175.5808,-2.183e-11,5961
+23,12.000,20.000,6382,5.951,199.4375,1160.8992,7.276e-12,6382
+24,12.500,20.833,6803,5.951,212.5938,1147.2816,2.910e-11,6803
+25,13.000,21.667,7224,5.951,225.7500,1134.5040,-2.910e-11,7224
+26,13.500,22.500,7645,5.951,238.9062,1122.4724,0.000e0,7645
+27,14.000,23.333,8066,5.951,252.0625,1111.4001,2.910e-11,8066
+28,14.500,24.167,8487,5.951,265.2188,1100.9043,0.000e0,8487
+29,15.000,25.000,8908,5.951,278.3750,1091.2526,1.455e-11,8908
+30,15.500,25.833,9329,5.951,291.5312,1082.0947,-5.821e-11,9329
 ```
 
 Column notes: `mean_absorbed_per_leaf_area` is mol PAR per m² of leaf per year, leaf-on passes.
@@ -63,8 +63,8 @@ below are proposals made in this note and are not in the design.
 | G1 crown diameter vs open-grown allometry | 2 × crown radius at 30 years = 11.90 m; FVS-NE allometric diameter at DBH 25.8 cm and H 15.5 m = 8.77 m. Ratio 1.36. Tolerance proposed ±25 %. | 1.36 | FAIL |
 | G2 interior leaf area falls in open sky | Leafy voxels equal owned voxels in every year of the 30-year run (no leaves dropped). | 0 dropped | FAIL |
 | G3 shading drops, lit regrows (mechanism) | Test `shaded_voxel_drops_leaves_and_lit_voxel_regrows_them`: base voxel under a 7×7×19 block loses leaves in one year; after block removal it regrows within 3 years. | Pass | PASS |
-| G4 light vs leaf payback, per voxel | Leaves are kept where the light pays. Open sky: mean absorbed per leaf area 1081 mol m⁻² leaf yr⁻¹ at 30 years, far above the drop threshold (about 190 mol m⁻² leaf yr⁻¹ for these carbon parameters). So no voxel is shaded out. | Not shown by open sky | FAIL (see open issue 3) |
-| G5 carbon ledger closes | Max |residual| over the 30-year run 7.3e-11 g C. Test tolerance 1e-6 g C per year. | 7.3e-11 | PASS |
+| G4 light vs leaf payback, per voxel | Leaves are kept where the light pays. Open sky: mean absorbed per leaf area 1082 mol m⁻² leaf yr⁻¹ at 30 years, far above the drop threshold (about 190 mol m⁻² leaf yr⁻¹ for these carbon parameters). So no voxel is shaded out. | Not shown by open sky | FAIL (see open issue 3) |
+| G5 carbon ledger closes | Max |residual| over the 30-year run 5.8e-11 g C. Test tolerance 1e-6 g C per year. | 5.8e-11 | PASS |
 | G6 determinism | Same seed, identical reports (test `same_seed_same_output`). | Identical | PASS |
 | G7 unshaded tree grows outward | Owned voxels strictly increase over the first 3 years (test `open_sky_tree_grows_outward`). | 3 → 9 → 28 → 73 | PASS |
 | G8 golden hash unchanged | `output.rs` golden test; the model is a separate module, so this should be unchanged. See the test summary in the commit message and the structured output. | See summary | see summary |
@@ -94,10 +94,13 @@ simulated year at the end. The cost is the per-candidate, per-direction ray marc
    leaf about 1000 mol m⁻² yr⁻¹) saturates photosynthesis, so the payback stays positive.
    The seedling LAD (0.25 m² m⁻³) gives a light extinction of 0.1 m⁻¹, which is weak for a
    mature crown. This needs a calibration pass before phase 2.
-4. Feedback instability. A dense block (LAD 4) drops nearly all its interior leaves in
-   year 1, because the decision light is primed from the shaded state. In year 2 most of
-   the block regrows, since the one-year moving average (weight 0.5) responds quickly
-   once shade is lost. The hysteresis band between drop and regrow is too narrow.
+4. Feedback instability. A dense block (LAD 4, 7×7×19 leafy voxels over a base voxel, 932
+   leafy voxels in all) drops about half its leafy voxels in year 1: 460 of 932 (49 %), because
+   the decision light is primed from the shaded state. In year 2, all 460 regrow (regrown=460,
+   dropped=3), since the one-year moving average (weight 0.5) responds quickly once shade is
+   lost. Year 3 is near stable (regrown=3, dropped=0). The hysteresis band between drop and
+   regrow is too narrow. Traced from `GrowTree::from_voxels` with the test block of
+   `shaded_voxel_drops_leaves_and_lit_voxel_regrows_them`.
 5. Leaves per new voxel use the fixed seedling LAD (`LAD_SEED_M2_M3`), not the existing
    leaf growth allocation as the spec asks. Carbon pays for them through the existing
    build and branch costs.

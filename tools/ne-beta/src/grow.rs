@@ -166,6 +166,10 @@ pub struct Voxel {
     pub lag_summer: f64,
     /// EMA of the decision light, sky pass, absorbed-equivalent.
     pub lag_sky: f64,
+    /// Branch wood carbon booked into the stem pool when this voxel grew, g C. Zero for
+    /// the seedling and for voxels given by hand (`from_voxels`), whose wood was never
+    /// booked, so removing them moves no wood carbon.
+    pub wood_booked_g_c: f64,
 }
 
 /// Carbon ledger of one year. Every flow is g C.
@@ -264,7 +268,7 @@ impl GrowTree {
         let id = index(n, trunk.0, trunk.1, iz);
         let mut voxels = BTreeMap::new();
         let la = seed_leaf_area(&cfg);
-        voxels.insert(id, Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0 });
+        voxels.insert(id, Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0, wood_booked_g_c: 0.0 });
         let mut t = GrowTree {
             cfg,
             n,
@@ -293,7 +297,8 @@ impl GrowTree {
         for &(ix, iy, iz, la) in list {
             assert!(ix < n && iy < n && iz < cfg.nz, "voxel outside the domain");
             assert!(la >= 0.0 && la.is_finite(), "leaf area must be finite and ≥ 0");
-            voxels.insert(index(n, ix, iy, iz), Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0 });
+            let v = Voxel { leaf_area_m2: la, lag_summer: 0.0, lag_sky: 0.0, wood_booked_g_c: 0.0 };
+            voxels.insert(index(n, ix, iy, iz), v);
         }
         let mut t = GrowTree {
             cfg,
@@ -355,9 +360,10 @@ impl GrowTree {
     }
 
     /// Remove an owned voxel (a limb sawn off or an outer neighbour that died). The
-    /// voxel is freed. Its leaf carbon leaves the foliage pool, and its wood carbon (the
-    /// per-voxel branch cost booked when a voxel grows) leaves the stem pool. Both go to
-    /// the removal pool, which the next year's ledger shows as `removed_g_c`. Used to
+    /// voxel is freed. Its leaf carbon leaves the foliage pool, and the wood carbon that
+    /// was booked into the stem pool when it grew leaves the stem pool. A voxel that was
+    /// never booked (the seedling, or one given by `from_voxels`) moves no wood. Both go
+    /// to the removal pool, which the next year's ledger shows as `removed_g_c`. Used to
     /// test that inner voxels recover.
     pub fn remove_voxel(&mut self, ix: usize, iy: usize, iz: usize) -> bool {
         let Some(vx) = self.voxels.remove(&index(self.n, ix, iy, iz)) else {
@@ -365,7 +371,7 @@ impl GrowTree {
         };
         let cp = &self.cfg.carbon;
         let leaf = vx.leaf_area_m2 * cp.lma_g_m2 * cp.carbon_fraction;
-        let wood = carbon::branch_cost_g_c_per_m2(cp) * seed_leaf_area(&self.cfg);
+        let wood = vx.wood_booked_g_c;
         self.stem_g_c -= wood;
         self.removed_g_c += leaf + wood;
         true
@@ -547,7 +553,12 @@ impl GrowTree {
             spent += cost_each;
             self.voxels.insert(
                 cid,
-                Voxel { leaf_area_m2: la_seed, lag_summer: abs_c.summer, lag_sky: abs_c.sky },
+                Voxel {
+                    leaf_area_m2: la_seed,
+                    lag_summer: abs_c.summer,
+                    lag_sky: abs_c.sky,
+                    wood_booked_g_c: la_seed * cbr,
+                },
             );
             leaf_new += la_seed * leafc;
             construction += la_seed * (build - leafc);

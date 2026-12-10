@@ -165,3 +165,29 @@ fn reports_are_finite() {
         assert!(r.mean_absorbed_per_leaf_area.is_finite());
     }
 }
+
+/// The seedling's voxel was never booked into the stem pool, so removing it must not
+/// draw the stem down. Only its leaf carbon goes to the removal pool.
+#[test]
+fn removing_the_unbooked_seed_voxel_moves_no_wood_carbon() {
+    let mut t = GrowTree::seedling(GrowConfig::open_sky(6));
+    let id = *t.voxels().keys().next().expect("the seedling owns one voxel");
+    let n = t.n();
+    let (ix, iy, iz) = (id % n, (id / n) % n, id / (n * n));
+    let leaf_area = t.voxels()[&id].leaf_area_m2;
+    let cp = t.config().carbon.clone();
+    let leafc = cp.lma_g_m2 * cp.carbon_fraction;
+    let stem_before = t.stem_g_c();
+
+    assert!(t.remove_voxel(ix, iy, iz));
+    assert_eq!(t.stem_g_c(), stem_before, "the seed's wood was never booked, so the stem must not move");
+
+    let r = t.step();
+    assert!(
+        (r.carbon.removed_g_c - leaf_area * leafc).abs() < 1e-9,
+        "removed {} should be the leaf carbon {} alone",
+        r.carbon.removed_g_c,
+        leaf_area * leafc
+    );
+    assert!(r.carbon.residual_g_c.abs() < 1e-6, "residual {}", r.carbon.residual_g_c);
+}

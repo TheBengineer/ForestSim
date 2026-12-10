@@ -1,7 +1,8 @@
 //! Shared-voxel tests (phase 1b, `ne_beta::grow_shared`).
 
 use ne_beta::grow::GrowConfig;
-use ne_beta::grow_shared::{absorbed_total, share_absorbed, SharedGrid, SharedYearReport, LAD_MAX_M2_M3};
+use ne_beta::grow_shared::{absorbed_total, share_absorbed, SharedGrid, SharedYearReport, TreeReport, LAD_MAX_M2_M3};
+use ne_beta::light::directions::{sky_pass, summer_pass, DirConfig};
 
 const V: f64 = 0.5;
 const OMEGA: f64 = 0.8;
@@ -24,21 +25,66 @@ fn two_occupants_split_absorbed_light_in_proportion_to_leaves() {
 }
 
 #[test]
-fn three_occupants_give_lai_one_and_a_half_and_equal_thirds() {
-    // Leaf area per occupant gives 0.5 m² m⁻² each (LAI = L / v²), so the voxel LAI is
-    // 1.5. The brief says "75% each" for an LAI of 150%, which does not add up: three
-    // at 0.75 m² m⁻² would be 225%. This test follows the LAI of 150% and the thirds.
-    let per = 0.5 * V * V;
-    let leaves = [per, per, per];
-    let lai: f64 = leaves.iter().sum::<f64>() / (V * V);
-    assert!((lai - 1.5).abs() < 1e-12, "LAI {lai}");
-    let (a_tot, shares) = share_absorbed(2.0, &leaves, V, OMEGA);
-    for s in &shares {
-        assert!((s / a_tot - 1.0 / 3.0).abs() < 1e-12);
+fn three_occupants_lai_150_and_225_percent_share_the_grid_absorbed_light() {
+    // Each occupant has LAI 0.5 (voxel LAI 150%) or 0.75 (voxel LAI 225%). Checks run on
+    // the grid's own output: the voxel LAI, the absorbed total against one occupant with
+    // the same leaf, equal thirds, and a total below the light incident on the footprint.
+    let mut totals = Vec::new();
+    for per_lai in [0.5f64, 0.75] {
+        let per = per_lai * V * V;
+        let mut g = grid(5);
+        for _ in 0..3 {
+            g.add_tree(64, 64, 2, per);
+        }
+        let dc = DirConfig::new(g.config().latitude_deg, g.config().par_scale, g.config().diffuse_share);
+        let seed = g.config().seed;
+        let incident: f64 = summer_pass(&dc, seed, 1)
+            .iter()
+            .chain(sky_pass(&dc, seed, 1).iter())
+            .map(|d| d.weight)
+            .sum();
+        let r = g.step();
+        let lai = 3.0 * per_lai;
+        assert!((r.max_lai - lai).abs() < 1e-12, "voxel LAI {} vs {lai}", r.max_lai);
+
+        let a_tot: f64 = r.trees.iter().map(|t| t.absorbed_mol).sum();
+        assert!(a_tot > 0.0);
+        for t in &r.trees {
+            assert!((t.absorbed_mol / a_tot - 1.0 / 3.0).abs() < 1e-12, "tree {} share", t.tree);
+        }
+        assert!(a_tot < incident * V * V, "absorbed {a_tot} above incident {}", incident * V * V);
+
+        let mut single = grid(5);
+        single.add_tree(64, 64, 2, 3.0 * per);
+        let r1 = single.step();
+        assert!(
+            (r1.trees[0].absorbed_mol - a_tot).abs() <= 1e-12 * a_tot,
+            "one occupant with the same leaf absorbs {} vs {a_tot}",
+            r1.trees[0].absorbed_mol
+        );
+        totals.push(a_tot);
     }
-    assert!((shares.iter().sum::<f64>() - a_tot).abs() < 1e-12 * a_tot);
-    // Absorbed light never exceeds what enters the voxel footprint.
-    assert!(a_tot <= 2.0 * V * V + 1e-12);
+    assert!(totals[1] > totals[0], "more leaf must absorb more: {totals:?}");
+}
+
+#[test]
+fn identical_trees_in_one_voxel_grow_alike_every_year() {
+    // Gate S7 (the three-tree case of the shared-voxel example). Trees that start alike
+    // must stay alike in every field but the tree index, so no tie-break favours a tree.
+    let mut g = grid(21);
+    let q = g.quantum_m2();
+    for _ in 0..3 {
+        g.add_tree(64, 64, 2, q);
+    }
+    let reports = run(&mut g, 8);
+    for r in &reports {
+        let first = TreeReport { tree: 0, ..r.trees[0].clone() };
+        for t in &r.trees {
+            assert_eq!(TreeReport { tree: 0, ..t.clone() }, first, "year {} tree {} differs", r.year, t.tree);
+        }
+    }
+    let last = reports.last().expect("years");
+    assert!(last.trees[0].owned > 1, "the trees must grow for the check to mean anything");
 }
 
 #[test]

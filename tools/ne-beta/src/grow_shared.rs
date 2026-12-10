@@ -6,7 +6,12 @@
 //!
 //! - Voxel leaf area `L_tot = Σ L_i`. Voxel LAI is `L_tot / v²` (m² of leaf per m² of
 //!   voxel floor). Voxel absorbed light is `E · v² · (1 − e^{−τ})` with
-//!   `τ = ½ Ω L_tot / v²`, where `E` is the light entering from outside the voxel.
+//!   `τ = ½ Ω L_tot / v² · c`, where `E` is the light entering from outside the voxel and
+//!   `c = 1 / |d_z|` is the chord factor: the path of a ray for unit direction `d` through
+//!   a horizontal layer of thickness `v`, in voxel lengths (`c = 1` for vertical light).
+//!   The layer is filled with neighbouring voxels, so a ray does not leave it sideways.
+//!   The ray march removes light over the same path lengths, so what the voxel absorbs is
+//!   what the rays lose crossing it.
 //! - Occupant `i` gets `A_i = A_tot · L_i / L_tot`. A voxel with `L_tot ≤ 1e-12` m² gives
 //!   zero light to everyone (no division).
 //! - Gross carbon per occupant is `cell_assimilation(A_i, L_i)`, which is `L_i · P(q)`
@@ -61,12 +66,21 @@ const MIN_HEIGHT_GAP_M: f64 = 0.5;
 const NEIGHBOURS: [(i64, i64, i64); 6] = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
 
 /// Absorbed light of a voxel with leaf area `leaf_total_m2` for one pass, mol PAR per
-/// pass. Zero when the voxel has no leaf or nothing enters.
+/// pass, for light that comes straight down (chord factor 1). Zero when the voxel has no
+/// leaf or nothing enters. See [`absorbed_oblique`] for light from any direction.
 pub fn absorbed_total(entering: f64, leaf_total_m2: f64, voxel_m: f64, clumping: f64) -> f64 {
+    absorbed_oblique(entering, leaf_total_m2, voxel_m, clumping, 1.0)
+}
+
+/// Absorbed light of a voxel for one pass when the light has chord factor `chord` (the
+/// path through a layer of thickness `v`, in voxel lengths; `1/|d_z|` for a unit
+/// direction). `E · v² · (1 − exp(−½ Ω L/v² · chord))`. Zero when the voxel has no leaf
+/// or nothing enters.
+pub fn absorbed_oblique(entering: f64, leaf_total_m2: f64, voxel_m: f64, clumping: f64, chord: f64) -> f64 {
     if !(leaf_total_m2 > LEAF_EPS_M2) || !(entering > 0.0) {
         return 0.0;
     }
-    let tau = 0.5 * clumping * leaf_total_m2 / (voxel_m * voxel_m);
+    let tau = 0.5 * clumping * leaf_total_m2 / (voxel_m * voxel_m) * chord;
     entering * voxel_m * voxel_m * (1.0 - (-tau).exp())
 }
 
@@ -185,6 +199,16 @@ struct Stat {
     crown_r: f64,
 }
 
+/// Light entering one cell, per pass. `flux` is the sum over the directions. `chord` is
+/// the flux-weighted mean chord factor, used where one number per pass is needed (the
+/// lagged decision payback). `rays` keeps each direction's own (pass, flux, chord), which
+/// the year's absorbed light is summed from, so the absorbed light is exact per direction.
+struct Entering {
+    flux: PerPass<f64>,
+    chord: PerPass<f64>,
+    rays: Vec<(Pass, f64, f64)>,
+}
+
 /// Light field for one year: extinction per voxel plus the ray bounds.
 struct Light {
     k: Vec<f64>,
@@ -204,20 +228,41 @@ impl Light {
 
     /// Light entering point `p` from the directions, per pass. The ray starts one voxel
     /// out, so a voxel's own leaves do not shade it (the `grow.rs` convention).
-    fn entering(&self, p: [f64; 3], dirs: &[Direction]) -> PerPass<f64> {
-        let mut e = PerPass { spring: 0.0, summer: 0.0, sky: 0.0 };
+    fn entering(&self, p: [f64; 3], dirs: &[Direction]) -> Entering {
+        let mut flux = PerPass { spring: 0.0, summer: 0.0, sky: 0.0 };
+        let mut chord_sum = PerPass { spring: 0.0, summer: 0.0, sky: 0.0 };
+        let mut rays = Vec::with_capacity(dirs.len());
         for d in dirs {
             let tau = self.optical_depth(p, d.dir);
             let val = d.weight * (-tau).exp();
+            let chord = chord_factor(d.dir);
             match d.pass {
-                Pass::Summer => e.summer += val,
-                Pass::Sky => e.sky += val,
-                Pass::Spring => {}
+                Pass::Summer => {
+                    flux.summer += val;
+                    chord_sum.summer += chord * val;
+                }
+                Pass::Sky => {
+                    flux.sky += val;
+                    chord_sum.sky += chord * val;
+                }
+                Pass::Spring => continue,
+            }
+            if val > 0.0 {
+                rays.push((d.pass, val, chord));
             }
         }
-        e
+        let mean = |f: f64, c: f64| if f > 0.0 { c / f } else { 1.0 };
+        let chord = PerPass {
+            spring: 1.0,
+            summer: mean(flux.summer, chord_sum.summer),
+            sky: mean(flux.sky, chord_sum.sky),
+        };
+        Entering { flux, chord, rays }
     }
 
+    /// Optical depth of the ray from `p` along `d`, summed over the cells it crosses. Each
+    /// cell counts the exact length of the segment inside it (the ray is cut at every
+    /// cell face), so a cell's share is its true path, not a fixed step count.
     fn optical_depth(&self, p: [f64; 3], d: [f64; 3]) -> f64 {
         let v = self.v;
         let n = self.n as i64;
@@ -233,32 +278,73 @@ impl Light {
         {
             return 0.0;
         }
-        let ds = 0.5 * v;
         let mut tau = 0.0;
         let mut s = lo.max(v);
-        while s <= hi {
-            let x = p[0] + d[0] * s;
-            let y = p[1] + d[1] * s;
-            let z = p[2] + d[2] * s;
+        while s < hi {
+            let next = next_face(p, d, s, v).min(hi);
+            let mid = 0.5 * (s + next);
+            let x = p[0] + d[0] * mid;
+            let y = p[1] + d[1] * mid;
+            let z = p[2] + d[2] * mid;
             let iz = (z / v).floor() as i64;
             if iz >= nz {
                 break;
             }
-            if iz < 0 {
-                s += ds;
-                continue;
+            if iz >= 0 {
+                let ix = (x / v).floor() as i64;
+                let iy = (y / v).floor() as i64;
+                let idx = (ix.rem_euclid(n) as usize) + self.n * ((iy.rem_euclid(n) as usize) + self.n * iz as usize);
+                tau += self.k[idx] * (next - s);
+                if tau > TAU_CAP {
+                    break;
+                }
             }
-            let ix = (x / v).floor() as i64;
-            let iy = (y / v).floor() as i64;
-            let idx = (ix.rem_euclid(n) as usize) + self.n * ((iy.rem_euclid(n) as usize) + self.n * iz as usize);
-            tau += self.k[idx] * ds;
-            if tau > TAU_CAP {
-                break;
-            }
-            s += ds;
+            s = next;
         }
         tau
     }
+}
+
+/// Path of a ray along unit direction `d` through a horizontal layer of thickness `v`,
+/// in voxel lengths: `1 / |d_z|`. Equal to 1 for vertical light. A small floor keeps the
+/// factor finite for a ray that runs flat.
+fn chord_factor(d: [f64; 3]) -> f64 {
+    1.0 / d[2].abs().max(1e-6)
+}
+
+/// Absorbed light of a voxel with leaf area `leaf_total_m2` for one pass, summed over the
+/// directions of that pass: `Σ_d E_d · v² · (1 − exp(−½ Ω L/v² · c_d))`. Each direction
+/// removes its own share, so the voxel takes exactly what the rays lose crossing it.
+fn absorbed_rays(rays: &[(Pass, f64, f64)], pass: Pass, leaf_total_m2: f64, voxel_m: f64, clumping: f64) -> f64 {
+    if !(leaf_total_m2 > LEAF_EPS_M2) {
+        return 0.0;
+    }
+    let c = 0.5 * clumping * leaf_total_m2 / (voxel_m * voxel_m);
+    let a: f64 = rays
+        .iter()
+        .filter(|(p, _, _)| *p == pass)
+        .map(|&(_, e, chord)| e * (1.0 - (-c * chord).exp()))
+        .sum();
+    a * voxel_m * voxel_m
+}
+
+/// Ray distance `s' > s` at which `p + d·s'` next crosses a voxel face, for a grid of
+/// spacing `v`. Axes with `d ≈ 0` never cross.
+fn next_face(p: [f64; 3], d: [f64; 3], s: f64, v: f64) -> f64 {
+    let mut best = f64::INFINITY;
+    for i in 0..3 {
+        if d[i].abs() < 1e-12 {
+            continue;
+        }
+        let q = p[i] + d[i] * s;
+        let face = if d[i] > 0.0 { ((q / v).floor() + 1.0) * v } else { ((q / v).ceil() - 1.0) * v };
+        let mut s_face = (face - p[i]) / d[i];
+        if s_face <= s + 1e-12 * v {
+            s_face += v / d[i].abs();
+        }
+        best = best.min(s_face);
+    }
+    best
 }
 
 /// Economics shared by the leaf decisions and the growth score.
@@ -276,12 +362,13 @@ impl Econ {
     /// Payback of `l` m² of leaf when the voxel's leaf total is `l_other + l` and the
     /// entering light is `lag` (summer, sky). Same form as `leaf::payback_g_c` with the
     /// occupant's share of the voxel light.
-    fn payback(&self, lag: (f64, f64), l_other: f64, l: f64) -> f64 {
+    fn payback(&self, lag: (f64, f64), chord: (f64, f64), l_other: f64, l: f64) -> f64 {
         if !(l > LEAF_EPS_M2) {
             return 0.0;
         }
         let lt = l_other.max(0.0) + l;
-        let a = absorbed_total(lag.0, lt, self.v, self.omega) + absorbed_total(lag.1, lt, self.v, self.omega);
+        let a = absorbed_oblique(lag.0, lt, self.v, self.omega, chord.0)
+            + absorbed_oblique(lag.1, lt, self.v, self.omega, chord.1);
         let share = a * l / lt;
         let gross = carbon::cell_assimilation(share, l, Pass::Summer, &self.cp, &self.env);
         self.lifespan * (gross - l * self.maint) - l * self.build
@@ -484,12 +571,12 @@ impl SharedGrid {
         let top_z = ids.iter().map(|&id| (decode(n, id).2 + 1) as f64 * v).fold(0.0, f64::max) + v;
         let rb = lateral_half_width(n, v, c0, cells.iter().copied());
         let light = Light { k, n, nz, v, top_z, rb, c0 };
-        let e_map: BTreeMap<usize, PerPass<f64>> =
+        let e_map: BTreeMap<usize, Entering> =
             cells.iter().map(|&c| (c, light.entering(light.centre(c), &dirs))).collect();
 
         // Lagged entering light per occupied voxel. A new voxel takes this year's light.
         for &id in &ids {
-            let e = &e_map[&id];
+            let e = &e_map[&id].flux;
             let vx = self.voxels.get_mut(&id).expect("occupied voxel");
             if vx.fresh {
                 vx.lag_summer = e.summer;
@@ -515,7 +602,9 @@ impl SharedGrid {
             let vx = &self.voxels[&id];
             let lt = ltot[i];
             let e = &e_map[&id];
-            let a_all = absorbed_total(e.summer, lt, v, omega) + absorbed_total(e.sky, lt, v, omega);
+            let chord = (e.chord.summer, e.chord.sky);
+            let a_all = absorbed_rays(&e.rays, Pass::Summer, lt, v, omega)
+                + absorbed_rays(&e.rays, Pass::Sky, lt, v, omega);
             let lag = (vx.lag_summer, vx.lag_sky);
             max_lai = max_lai.max(lt / (v * v));
             if vx.occupants.len() >= 2 {
@@ -537,13 +626,14 @@ impl SharedGrid {
                 let l_other = (lt - l).max(0.0);
                 let mut delta = 0.0;
                 if l > 0.0 {
-                    let m_last = econ.payback(lag, l_other, l) - econ.payback(lag, l_other, (l - dq).max(0.0));
+                    let m_last = econ.payback(lag, chord, l_other, l)
+                        - econ.payback(lag, chord, l_other, (l - dq).max(0.0));
                     if m_last < -lp.keep_margin_g_c {
                         delta = -l.min(dq);
                     }
                 }
                 if delta == 0.0 {
-                    let m_next = econ.payback(lag, l_other, l + dq) - econ.payback(lag, l_other, l);
+                    let m_next = econ.payback(lag, chord, l_other, l + dq) - econ.payback(lag, chord, l_other, l);
                     if m_next >= cbr * dq {
                         delta = dq;
                     }
@@ -608,7 +698,7 @@ impl SharedGrid {
         for &(cid, t) in &cand {
             let e = &e_map[&cid];
             let lc = total_of.get(&cid).copied().unwrap_or(0.0);
-            let pi_c = econ.payback((e.summer, e.sky), lc, dq);
+            let pi_c = econ.payback((e.flux.summer, e.flux.sky), (e.chord.summer, e.chord.sky), lc, dq);
             if pi_c < cbr * dq {
                 continue;
             }
@@ -649,7 +739,7 @@ impl SharedGrid {
             branch_t[t] += dq * cbr;
             leaf_new_t[t] += dq * leafc;
             construction_t[t] += dq * (econ.build - leafc);
-            let e = &e_map[&cid];
+            let e = &e_map[&cid].flux;
             let vx = self.voxels.entry(cid).or_insert(SharedVoxel {
                 occupants: Vec::new(),
                 lag_summer: e.summer,
@@ -774,4 +864,42 @@ fn wrap_diff(a: usize, b: usize, n: usize) -> f64 {
         d -= n;
     }
     d as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A filled layer of extinction `k` (per m) at layer `iz`, nothing else.
+    fn layer(n: usize, nz: usize, v: f64, iz: usize, k: f64) -> Light {
+        let mut kk = vec![0.0; n * n * nz];
+        for iy in 0..n {
+            for ix in 0..n {
+                kk[index(n, ix, iy, iz)] = k;
+            }
+        }
+        Light { k: kk, n, nz, v, top_z: nz as f64 * v, rb: 0.5 * n as f64 * v - v, c0: n / 2 }
+    }
+
+    /// Light lost crossing a filled layer must equal what the layer's voxel absorbs, for
+    /// vertical and oblique rays. Before the fix an oblique ray lost `exp(−k v / d_z)`
+    /// while the voxel was credited `1 − exp(−k v)`.
+    #[test]
+    fn a_voxel_absorbs_exactly_the_light_its_rays_lose() {
+        let (n, nz, v, iz, k) = (16usize, 8usize, 0.5f64, 4usize, 0.8f64);
+        let light = layer(n, nz, v, iz, k);
+        let c = ((n / 2) as f64 + 0.5) * v;
+        let p = [c, c, 1.5];
+        // With clumping 1, leaf = lad · v³ and k = ½ · lad, so lad = 2k.
+        let omega = 1.0;
+        let leaf = 2.0 * k * v.powi(3);
+        for d in [[0.0, 0.0, 1.0], [0.6, 0.0, 0.8], [0.866_025_403_784_438_6, 0.0, 0.5]] {
+            let tau = light.optical_depth(p, d);
+            let expect = k * v * chord_factor(d);
+            assert!((tau - expect).abs() <= 1e-9 * expect, "dir {d:?}: march tau {tau} vs layer path {expect}");
+            let lost = v * v * (1.0 - (-tau).exp());
+            let absorbed = absorbed_rays(&[(Pass::Sky, 1.0, chord_factor(d))], Pass::Sky, leaf, v, omega);
+            assert!((absorbed - lost).abs() <= 1e-12 * lost, "dir {d:?}: absorbed {absorbed} vs lost {lost}");
+        }
+    }
 }

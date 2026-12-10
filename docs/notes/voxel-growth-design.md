@@ -32,6 +32,39 @@ the shape.
 4. **No fixed shell.** Shells, slices and the sphere-based crown radius are removed from the light
    model. A crown's size is whatever its voxels cover.
 
+## Cost of reach (agreed direction, not yet built)
+
+Growth into a new voxel costs carbon plus a reach cost. The reach cost has two parts.
+
+- **Height (vertical).** Use the species height asymptote. Carmean's height curve
+  (`HT = b6 + b1·SI^b2·(1 − exp(b3·A))^(b4·SI^b5)`, FVS-NE Table 4.7.2.1) tends to `b6 + b1·SI^b2`
+  as age grows. Its marginal cost per metre of height is `k_h · Δh / (H_max(SI) − h)`, which rises
+  without bound near the limit. Source for the curves: `docs/research/ne-site-index-curves.csv`
+  (height by age and site index, digitised from NRS-132 Fig. A-1). Fit `H_max` per species from it.
+  The FVS-NE coefficients are a text extract, to be checked against the PDF before use.
+- **Lateral (distance from trunk).** Shorthand for bending stress at the branch base. A branch
+  carrying leaf mass `m` at lateral distance `L` gives moment `∝ m·L`. Its section scales with the
+  branch's diameter cubed, so reach costs `∝ m·L²` as a first approximation. One constant `k_L`
+  per species, calibrated so that open-grown crown radius against DBH matches the existing
+  allometry (`alloc.rs:174–195`). The calibration is a check, not a fit to light.
+
+Both terms are per voxel and deterministic, with ties broken by voxel id, so runs stay reproducible.
+
+## Interplay with the old model (proposed)
+
+The risk is two models of one tree. Proposed rule: one tree state, two spatial views.
+
+- The tree's carbon pools, DBH and height stay the single source of truth, in both models.
+- Every tree, small or large, writes into the same voxel light field. A small tree writes a
+  parametric crown rasterised into voxels (a fixed-density blob). A large tree writes the voxels it
+  owns. So shading is one field and no tree is invisible to its neighbours.
+- Ownership is the only difference. Crowns below the switch (for example, fewer than N voxels or
+  height under a set value) are parametric and shared. Above it they own voxels.
+- The switch is one-way and deterministic. It conserves carbon: the voxels it creates take the
+  parametric crown's leaf area, so the ledger does not change at handover.
+- Phase 1 has to test this: a parametric seedling next to a voxel tree must shade it the same way
+  the field does, and the handover must leave the carbon total unchanged.
+
 ## Phases
 
 - **Phase 0, decisions** (below).
@@ -63,3 +96,9 @@ the shape.
 3. **Explicit limbs or only voxels.** Proposed: voxels only. A limb is a connected run of owned voxels;
    sawing one off just frees its voxels.
 4. **Torus only at first.** Proposed: yes, as `c1` is today.
+5. **Reach cost.** Agreed: a height cost from the species asymptote, and a lateral cost as a bending
+   shorthand (`∝ m·L²`, one constant per species). Open: whether the lateral constant is calibrated
+   to crown radius alone, or also to observed crown asymmetry.
+6. **Hybrid interplay.** Proposed: one tree state, one shared light field, ownership switches at a
+   size threshold with carbon conserved (see "Interplay with the old model"). Open: the threshold
+   (voxel count or height).

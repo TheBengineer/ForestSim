@@ -38,7 +38,8 @@ use crate::carbon::{self, CarbonEnv, CarbonParams};
 use crate::leaf::{self, LeafParams};
 use crate::light::directions::{sky_pass, summer_pass, DirConfig};
 use crate::light::{Direction, Pass, PerPass};
-use crate::sim::{CLUMPING, LIGHT_EMA_WEIGHT, PAR_SCALE_DEFAULT};
+use crate::params::Params;
+use crate::sim::{CLUMPING, LIGHT_EMA_WEIGHT, PARAM_PAR_SCALE, PARAM_VOXEL, PAR_SCALE_DEFAULT};
 use crate::species::Species;
 
 /// Seedling leaf-area density, m² m⁻³. Same value as the recruit default
@@ -54,9 +55,21 @@ pub const H_MAX_PLACEHOLDER_M: f64 = 30.0;
 /// `1/(H_max − h)`. Not calibrated.
 pub const K_H_PLACEHOLDER: f64 = 10.0;
 
-/// PLACEHOLDER. Lateral bending cost `k_L`, in g C per (g C of leaf mass · m²).
-/// Not calibrated against the open-grown crown radius (design: open point 5).
+/// PLACEHOLDER. Lateral bending cost `k_L`, in g C per (g C of leaf mass · m²). Used
+/// only to build the default overhang curve ([`OverhangCurve::default_curve`]), whose
+/// knots lie on the line `y = k_L · x`. Not calibrated against the open-grown crown
+/// radius (design: open point 5).
 pub const K_L_PLACEHOLDER: f64 = 0.2;
+
+/// Number of knots in the overhang curve. Fixed at four for now; the count may change
+/// once the curve is fitted. The registry rows are `overhang_knot_{i}_x` and
+/// `overhang_knot_{i}_y` for `i` in `1..=OVERHANG_KNOTS`.
+pub const OVERHANG_KNOTS: usize = 4;
+
+/// Default overhang knot abscissae, m²: squared lateral distance `dx² + dy²` from the
+/// trunk. These are the squared radii 0, 5, 10 and 20 m. The default curve is linear in
+/// `x`, so these four knots reproduce the old fixed form `k_L · (dx² + dy²)` exactly.
+pub const OVERHANG_X_DEFAULT_M2: [f64; OVERHANG_KNOTS] = [0.0, 25.0, 100.0, 400.0];
 
 /// Height of the seedling's first voxel, m (the handover height, `recruit.rs`).
 pub const START_HEIGHT_M: f64 = 1.37;
@@ -64,8 +77,80 @@ pub const START_HEIGHT_M: f64 = 1.37;
 /// Default voxel side, m. Matches `light::mod::VOXEL_M_DEFAULT`.
 pub const DEFAULT_VOXEL_M: f64 = 0.5;
 
-/// Default number of voxel layers. 80 layers of 0.5 m is 40 m, above `H_max`.
+/// Depth of the voxel domain above the ground, m. 40 m is above `H_max`.
+pub const DOMAIN_DEPTH_M: f64 = 40.0;
+
+/// Default number of voxel layers at the default voxel side: 80 layers of 0.5 m is
+/// [`DOMAIN_DEPTH_M`]. Other voxel sides use `round(DOMAIN_DEPTH_M / voxel_m)`.
 pub const DEFAULT_NZ: usize = 80;
+
+/// Piecewise-linear lateral overhang penalty, a function of squared lateral distance
+/// `s = dx² + dy²` (m²) from the trunk. Its value is a carbon cost per gram of leaf
+/// carbon (g C per g C), and the reach cost of a candidate is `curve(s) · leaf carbon`.
+///
+/// Knots are `(x, y)` with `x` strictly increasing and `y ≥ 0`. Between knots the curve
+/// is linear. Below the first knot it is held at the first value. Above the last knot
+/// it continues along the last segment's slope, so it is defined at any distance. A
+/// flat set of knots gives a constant penalty.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OverhangCurve {
+    knots: Vec<(f64, f64)>,
+}
+
+impl OverhangCurve {
+    /// Build a curve from knots. Panics if they are not valid; see [`OverhangCurve::try_new`].
+    pub fn new(knots: &[(f64, f64)]) -> OverhangCurve {
+        OverhangCurve::try_new(knots).expect("valid overhang knots")
+    }
+
+    /// Build a curve from knots. Checks that there are at least two, that `x` is finite,
+    /// ≥ 0 and strictly increasing, and that `y` is finite and ≥ 0.
+    pub fn try_new(knots: &[(f64, f64)]) -> Result<OverhangCurve, String> {
+        if knots.len() < 2 {
+            return Err("the overhang curve needs at least two knots".into());
+        }
+        for (i, &(x, y)) in knots.iter().enumerate() {
+            if !(x.is_finite() && x >= 0.0) {
+                return Err(format!("overhang knot {} x must be finite and ≥ 0", i + 1));
+            }
+            if !(y.is_finite() && y >= 0.0) {
+                return Err(format!("overhang knot {} y must be finite and ≥ 0", i + 1));
+            }
+            if i > 0 && x <= knots[i - 1].0 {
+                return Err(format!("overhang knot {} x must exceed knot {}", i + 1, i));
+            }
+        }
+        Ok(OverhangCurve { knots: knots.to_vec() })
+    }
+
+    /// The default curve: knots on `y = K_L_PLACEHOLDER · x` at [`OVERHANG_X_DEFAULT_M2`].
+    /// It equals the old constant-`k_L` form at every distance.
+    pub fn default_curve() -> OverhangCurve {
+        let knots: Vec<(f64, f64)> = OVERHANG_X_DEFAULT_M2.iter().map(|&x| (x, K_L_PLACEHOLDER * x)).collect();
+        OverhangCurve::new(&knots)
+    }
+
+    /// The knots, as `(x, y)` pairs.
+    pub fn knots(&self) -> &[(f64, f64)] {
+        &self.knots
+    }
+
+    /// Penalty at squared lateral distance `s`, m². Piecewise linear, see the type docs.
+    pub fn eval(&self, s: f64) -> f64 {
+        let k = &self.knots;
+        if s <= k[0].0 {
+            return k[0].1;
+        }
+        for w in k.windows(2) {
+            let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+            if s <= x1 {
+                return y0 + (y1 - y0) * (s - x0) / (x1 - x0);
+            }
+        }
+        let ((x0, y0), (x1, y1)) = (k[k.len() - 2], k[k.len() - 1]);
+        y1 + (y1 - y0) * (s - x1) / (x1 - x0)
+    }
+}
 
 /// Stop a ray once its optical depth passes this value. The transmission is then
 /// below 1e-13, so the cap does not change any result that matters.
@@ -94,8 +179,8 @@ pub struct GrowConfig {
     pub h_max_m: f64,
     /// PLACEHOLDER height reach scale, g C per m. See [`K_H_PLACEHOLDER`].
     pub k_h: f64,
-    /// PLACEHOLDER lateral reach scale. See [`K_L_PLACEHOLDER`].
-    pub k_l: f64,
+    /// Lateral overhang penalty curve, per g C of leaf carbon. See [`OverhangCurve`].
+    pub overhang: OverhangCurve,
     /// Latitude, degrees north.
     pub latitude_deg: f64,
     /// PAR scale of the season (`sim::PAR_SCALE_DEFAULT`).
@@ -126,7 +211,7 @@ impl GrowConfig {
             lad_seed_m2_m3: LAD_SEED_M2_M3,
             h_max_m: H_MAX_PLACEHOLDER_M,
             k_h: K_H_PLACEHOLDER,
-            k_l: K_L_PLACEHOLDER,
+            overhang: OverhangCurve::default_curve(),
             latitude_deg: 44.0,
             par_scale: PAR_SCALE_DEFAULT,
             diffuse_share: 0.3,
@@ -136,6 +221,40 @@ impl GrowConfig {
             seed,
             light_ema_weight: LIGHT_EMA_WEIGHT,
         }
+    }
+
+    /// Open-sky configuration with the tunable values read from `params`: voxel side
+    /// (`voxel_m`, which also sets the layer count), sun scale (`par_scale`) and the
+    /// overhang knots (`overhang_knot_{i}_x`, `overhang_knot_{i}_y`). A name missing from
+    /// the registry keeps its code default. With the registry values, the result equals
+    /// [`GrowConfig::open_sky`].
+    pub fn from_params(seed: u64, params: &Params) -> Result<GrowConfig, String> {
+        let mut cfg = GrowConfig::open_sky(seed);
+        let voxel_m = params.value_or(PARAM_VOXEL, DEFAULT_VOXEL_M)?;
+        if !(voxel_m.is_finite() && voxel_m > 0.0) {
+            return Err("voxel size must be finite and > 0".into());
+        }
+        let n_f = cfg.side_m / voxel_m;
+        if (n_f.round() * voxel_m - cfg.side_m).abs() > 1e-9 || n_f.round() < 4.0 {
+            return Err(format!("voxel size {voxel_m} m must divide the {} m torus into at least 4 voxels", cfg.side_m));
+        }
+        cfg.voxel_m = voxel_m;
+        cfg.nz = (DOMAIN_DEPTH_M / voxel_m).round().max(4.0) as usize;
+
+        cfg.par_scale = params.value_or(PARAM_PAR_SCALE, PAR_SCALE_DEFAULT)?;
+        if !(cfg.par_scale.is_finite() && cfg.par_scale >= 0.0) {
+            return Err("sun scale must be finite and ≥ 0".into());
+        }
+
+        let defaults = OverhangCurve::default_curve();
+        let mut knots = Vec::with_capacity(OVERHANG_KNOTS);
+        for (i, &(x_default, y_default)) in defaults.knots().iter().enumerate() {
+            let x = params.value_or(&format!("overhang_knot_{}_x", i + 1), x_default)?;
+            let y = params.value_or(&format!("overhang_knot_{}_y", i + 1), y_default)?;
+            knots.push((x, y));
+        }
+        cfg.overhang = OverhangCurve::try_new(&knots)?;
+        Ok(cfg)
     }
 
     /// Voxels per side of the torus.
@@ -534,7 +653,7 @@ impl GrowTree {
             let dx = wrap_diff(ix, self.trunk.0, n) * v;
             let dy = wrap_diff(iy, self.trunk.1, n) * v;
             let m = la_seed * leafc;
-            let reach_l = self.cfg.k_l * m * (dx * dx + dy * dy);
+            let reach_l = self.cfg.overhang.eval(dx * dx + dy * dy) * m;
             let score = pi_c - reach_h - reach_l;
             if score > 0.0 {
                 cands.push((score, cid, abs_c));
@@ -857,5 +976,67 @@ mod tests {
         let p = [cx - rb, cy, 2.5 * v];
         let tau = t.optical_depth(&fld, p, [1.0, 0.0, 0.0]);
         assert!(tau > 0.0 && tau <= k * side + 1e-9, "tau {tau} must not exceed k·side = {}", k * side);
+    }
+
+    /// The real registry, as the CLI reads it.
+    fn registry() -> crate::params::Registry {
+        crate::params::Registry::parse(include_str!("../../tuning/registry.csv")).expect("registry parses")
+    }
+
+    fn params_with(sets: &str) -> Params {
+        Params::parse(sets, &registry()).expect("test parameters resolve")
+    }
+
+    /// Voxel size changes the voxel counts: voxels per torus side, layers, and the whole
+    /// domain. Halving the voxel side doubles each side count and multiplies the cell
+    /// count by 8.
+    #[test]
+    fn voxel_size_change_alters_voxel_counts() {
+        let coarse = GrowConfig::from_params(1, &params_with("voxel_m = 1.0")).expect("1 m voxels");
+        let default = GrowConfig::from_params(1, &params_with("voxel_m = 0.5")).expect("0.5 m voxels");
+        let fine = GrowConfig::from_params(1, &params_with("voxel_m = 0.25")).expect("0.25 m voxels");
+        assert_eq!((coarse.n(), coarse.nz), (64, 40));
+        assert_eq!((default.n(), default.nz), (128, 80));
+        assert_eq!((fine.n(), fine.nz), (256, 160));
+        let cells = |c: &GrowConfig| c.n() * c.n() * c.nz;
+        assert_eq!(cells(&fine), 8 * cells(&default));
+        assert_eq!(cells(&default), 8 * cells(&coarse));
+        // The registry defaults reproduce open_sky exactly.
+        let open = GrowConfig::open_sky(1);
+        let from_registry = GrowConfig::from_params(1, &params_with("")).expect("registry defaults");
+        assert_eq!((from_registry.n(), from_registry.nz), (open.n(), open.nz));
+        assert_eq!(from_registry.overhang, open.overhang);
+        assert!(GrowConfig::from_params(1, &params_with("voxel_m = 0.3")).is_err(), "0.3 m does not divide 64 m");
+    }
+
+    /// The sun scale multiplies the light, so the year-one absorbed light of a seedling
+    /// (taken before any growth) scales linearly with it.
+    #[test]
+    fn sun_scale_scales_absorbed_light_linearly() {
+        let year_one = |par: &str| {
+            let cfg = GrowConfig::from_params(3, &params_with(par)).expect("sun scale resolves");
+            GrowTree::seedling(cfg).step().mean_absorbed_per_leaf_area
+        };
+        let base = year_one("par_scale = 3.5");
+        let doubled = year_one("par_scale = 7.0");
+        assert!(base > 0.0, "the seedling must absorb light");
+        assert!((doubled / base - 2.0).abs() < 1e-9, "ratio {} must be 2", doubled / base);
+    }
+
+    /// A flat knot set is a constant penalty at every distance. The default curve equals
+    /// the old fixed form `k_L · (dx² + dy²)` at every distance, past the last knot too.
+    #[test]
+    fn flat_overhang_curve_is_the_constant_penalty() {
+        let flat = OverhangCurve::new(&[(0.0, 0.3), (25.0, 0.3), (100.0, 0.3), (400.0, 0.3)]);
+        for s in [0.0, 7.3, 25.0, 100.0, 399.0, 400.0, 2500.0] {
+            assert_eq!(flat.eval(s), 0.3, "flat curve at s = {s}");
+        }
+        let default = OverhangCurve::default_curve();
+        for s in [0.0, 1.0, 9.0, 25.0, 60.0, 100.0, 250.0, 400.0, 1000.0] {
+            assert!((default.eval(s) - K_L_PLACEHOLDER * s).abs() < 1e-12, "default curve at s = {s}");
+        }
+        assert!(OverhangCurve::try_new(&[(0.0, 0.0), (0.0, 1.0)]).is_err(), "x must increase");
+        assert!(OverhangCurve::try_new(&[(0.0, 0.0)]).is_err(), "needs two knots");
+        assert!(OverhangCurve::try_new(&[(0.0, -1.0), (1.0, 1.0)]).is_err(), "y must be ≥ 0");
     }
 }

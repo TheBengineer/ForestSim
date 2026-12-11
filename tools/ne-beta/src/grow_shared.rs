@@ -711,7 +711,7 @@ impl SharedGrid {
             let (tx, ty) = self.trees[t].trunk;
             let dx = wrap_diff(ix, tx, n) * v;
             let dy = wrap_diff(iy, ty, n) * v;
-            let reach_l = cfg.k_l * dq * leafc * (dx * dx + dy * dy);
+            let reach_l = cfg.overhang.eval(dx * dx + dy * dy) * dq * leafc;
             let score = pi_c - reach_h - reach_l;
             if score > 0.0 {
                 scored.push((score, cid, t));

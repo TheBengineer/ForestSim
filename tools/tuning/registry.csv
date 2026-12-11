@@ -37,7 +37,15 @@ floor_grid_m,m,6,config,1.0,1.0,1.0,linear,all,SPEC s9 and s12 item 9,n/a,config
 torus,flag 1 is on,6,config,1,1,1,linear,all,SPEC s12 item 9,n/a,config,Modular coordinates for tracing
 tiling,count per side,6,config,3,3,3,linear,all,SPEC s9,n/a,config,3x3 tiling
 light_ray_m,m,5,config,0.25,0.25,0.25,linear,all,WAVE3 Q12 and Q22 (PLAN_V4 category 5),n/a,config,Ray spacing for every light engine (LightConfig ray_m); recorded in the manifest resolution
-voxel_m,m,5,config,0.5,0.5,0.5,linear,all,WAVE3 Q19 and Q22 (PLAN_V4 category 5),n/a,config,C1 voxel edge (LightConfig voxel_m); must divide the block side; recorded in the manifest resolution
+voxel_m,m,5,tuned,0.5,0.25,1.0,linear,all,WAVE3 Q19 and Q22 (PLAN_V4 category 5),n/a,tuned,Voxel edge for C1 (LightConfig voxel_m) and the voxel growth engine (GrowConfig::from_params). Must divide the 64 m block side; layer count is round(40 m / voxel_m). Old registry row was config with range 0.5 to 0.5; code default 0.5 (DEFAULT_VOXEL_M and VOXEL_M_DEFAULT unchanged); recorded in the manifest resolution
+overhang_knot_1_x,m2,4,tuned,0,0,1000,linear,all,grow.rs OVERHANG_X_DEFAULT_M2,n/a,[ph],Overhang curve knot 1 abscissa: squared lateral distance dx2+dy2 from the trunk (m2). Piecewise linear; knot count is 4 for now and may change (OVERHANG_KNOTS). Default curve is linear in x so the knots reproduce k_L times distance squared.
+overhang_knot_1_y,g C per g C leaf,4,tuned,0,0,200,linear,all,grow.rs K_L_PLACEHOLDER times x,n/a,[ph],Overhang curve knot 1 penalty per gram of leaf carbon. Code default 0.2 times knot x (K_L_PLACEHOLDER 0.2).
+overhang_knot_2_x,m2,4,tuned,25,0,1000,linear,all,grow.rs OVERHANG_X_DEFAULT_M2,n/a,[ph],Overhang curve knot 2 abscissa (m2). Code default 25 (radius 5 m). Must exceed knot 1.
+overhang_knot_2_y,g C per g C leaf,4,tuned,5,0,200,linear,all,grow.rs K_L_PLACEHOLDER times x,n/a,[ph],Overhang curve knot 2 penalty. Code default 0.2 times knot x.
+overhang_knot_3_x,m2,4,tuned,100,0,1000,linear,all,grow.rs OVERHANG_X_DEFAULT_M2,n/a,[ph],Overhang curve knot 3 abscissa (m2). Code default 100 (radius 10 m). Must exceed knot 2.
+overhang_knot_3_y,g C per g C leaf,4,tuned,20,0,200,linear,all,grow.rs K_L_PLACEHOLDER times x,n/a,[ph],Overhang curve knot 3 penalty. Code default 0.2 times knot x.
+overhang_knot_4_x,m2,4,tuned,400,0,1000,linear,all,grow.rs OVERHANG_X_DEFAULT_M2,n/a,[ph],Overhang curve knot 4 abscissa (m2). Code default 400 (radius 20 m). Beyond the last knot the curve continues on the last slope. Must exceed knot 3.
+overhang_knot_4_y,g C per g C leaf,4,tuned,80,0,200,linear,all,grow.rs K_L_PLACEHOLDER times x,n/a,[ph],Overhang curve knot 4 penalty. Code default 0.2 times knot x.
 sun_min_alt_deg,deg,2,config,2,0,90,linear,all,SPEC s2.2 production floor (wave5 directions),n/a,config,Summer sun below this altitude is clipped out of each stratum; mirrors directions::SUN_MIN_ALT_DEG
 sky_min_z,dimensionless (sin of altitude),2,config,0.05,0,1,linear,all,SPEC s2.3 production floor (wave5 directions),n/a,config,Sky points with z below this are dropped without renormalising; mirrors directions::SKY_MIN_Z
 alpha_g_c_per_mol,g C mol-1 PAR,3,fixed,0.6,0.3,1.0,linear,all,carbon.rs CarbonParams default,n/a,[ph] code default,Light-response quantum efficiency term. Source not read.
@@ -59,7 +67,7 @@ cw_a3,ft per in dbh squared,4,fixed,0.0,-1.0,1.0,linear,sugar_maple,alloc.rs SUG
 cw_a4,ft per percent crown ratio,4,fixed,0.1096,0.0,1.0,linear,sugar_maple,alloc.rs SUGAR_MAPLE_CW_CHECK,n/a,[ph] code default,Crown-width coefficient a4.
 cw_a5,ft per hopkins unit,4,fixed,0.0493,0.0,1.0,linear,sugar_maple,alloc.rs SUGAR_MAPLE_CW_CHECK,n/a,[ph] code default,Crown-width coefficient a5.
 clumping,dimensionless (Omega),2,tuned,0.8723897717,0.0,1.0,linear,all,sim.rs CLUMPING; SPEC s12 item 1,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value 0.8. Clumping index Omega in k = 0.5 x Omega x LAD. Searched in tuning. Registry clump_multiplier is unused.
-par_scale,mol PAR per sin-alpha hour,2,fixed,3.5,0.0,10.0,linear,all,sim.rs PAR_SCALE_DEFAULT,n/a,[ph] code default,Sun scale. Marked NSRDB in code; not read yet.
+par_scale,mol PAR per sin-alpha hour,2,tuned,3.5,0.0,10.0,linear,all,sim.rs PAR_SCALE_DEFAULT,n/a,[ph] code default,Sun brightness: scales the direction fluxes for the stand light and the voxel growth engine (GrowConfig::from_params). Code value 3.5 (PAR_SCALE_DEFAULT). Old registry row was fixed with note Not read yet; that was stale because sim.rs and grow.rs read it.
 c3_max_fraction,fraction,2,fixed,0.3333333333333333,0.0,1.0,linear,all,light/c3_cv.rs DEFAULT_MAX_FRACTION,n/a,[ph] code default,C3 maximum fraction of the crown per cell.
 light_ema_weight,fraction,6,config,0.5,0.0,1.0,linear,all,sim.rs LIGHT_EMA_WEIGHT (WAVE2 Q41),n/a,[ph] code default,Weight of this year light in the decision moving average.
 mort_intercept,logit units,5,tuned,-8.7947006325,-20.0,5.0,linear,all,mortality.rs MortalityParams default,n/a,[ph] code default,TUNED default from best run s3_008 (loss 0.714); previous value -5.0. Mortality logit intercept.

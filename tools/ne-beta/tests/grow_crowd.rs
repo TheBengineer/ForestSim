@@ -44,6 +44,29 @@ fn no_voxel_chatters_with_period_two_after_the_transient() {
     assert!(worst < 6, "period-2 alternation for {worst} years running");
 }
 
+/// The crowding factor scales the realised gross carbon of a dense voxel. A lone tree in
+/// an uncrowded voxel is unaffected by the penalty.
+#[test]
+fn crowding_penalty_reduces_the_realised_gross_of_a_dense_voxel() {
+    let gross = |eps_max: f64, crowns: usize| {
+        let mut cfg = GrowConfig::open_sky(1);
+        cfg.crowd.eps_penalty_max = eps_max;
+        let mut g = SharedGrid::new(cfg);
+        let q = g.quantum_m2();
+        g.add_tree(32, 32, 2, q);
+        for _ in 0..crowns {
+            g.add_tree(32, 32, 2, 0.4);
+        }
+        let r = g.step();
+        r.trees.iter().map(|t| t.carbon.gross_g_c).sum::<f64>()
+    };
+    // Six extra crowns put the voxel far above the packing limit (LAD well over 6 m2 m-3).
+    let (open, dense) = (gross(0.0, 6), gross(0.9, 6));
+    assert!(dense < open, "penalty must cut gross: {dense} against {open}");
+    assert!(dense > 0.0, "the penalty is a loss, not a sign change");
+    assert_eq!(gross(0.0, 0), gross(0.9, 0), "one tree in its own voxel is not crowded");
+}
+
 #[test]
 fn carbon_ledger_closes_to_a_relative_1e9_for_every_tree_every_year() {
     let mut g = grid();

@@ -46,7 +46,7 @@ use crate::carbon::{self, CarbonEnv, CarbonParams, SubstepBudget};
 use crate::geom;
 use crate::lateral::{self, LateralParams, LightSide};
 use crate::leaf::{self, LeafParams};
-use crate::light::directions::{year_directions, DirConfig, SKY_DIRECTIONS};
+use crate::light::directions::{year_directions, DirConfig, SKY_DIRECTIONS, SKY_MIN_Z, SUMMER_STRATA_PER_HOUR, SUN_MIN_ALT_DEG};
 use crate::light::c1_voxel::C1Voxel;
 use crate::light::c2_fragment::C2Fragment;
 use crate::light::c3_cv::{C3Config, C3Cv};
@@ -74,6 +74,11 @@ pub const PARAM_DIFFUSE: &str = "diffuse_share";
 pub const PARAM_BACKGROUND: &str = "background_mortality";
 /// Registry name of the sun scale, mol PAR per sin-α hour.
 pub const PARAM_PAR_SCALE: &str = "par_scale";
+/// Registry rows of the direction sets (`light/directions.rs`) that were code constants.
+pub const PARAM_SUN_MIN_ALT: &str = "sun_min_alt_deg";
+pub const PARAM_SKY_MIN_Z: &str = "sky_min_z";
+pub const PARAM_SKY_DIRECTIONS: &str = "sky_directions";
+pub const PARAM_STRATA_PER_HOUR: &str = "summer_strata_per_hour";
 /// Registry name of the ray spacing, m (`LightConfig::ray_m`). Default `RAY_M_DEFAULT`.
 pub const PARAM_LIGHT_RAY: &str = "light_ray_m";
 /// Registry name of the C1 voxel size, m (`LightConfig::voxel_m`). Default `VOXEL_M_DEFAULT`.
@@ -328,6 +333,26 @@ impl Settings {
         if !(voxel_m.is_finite() && voxel_m > 0.0) {
             return Err("voxel size must be finite and > 0".into());
         }
+        // The voxel side must be an exact divisor of the block side, as the C1 grid
+        // (`build_grid`) and the growth engine both require. Check it here, so both
+        // engines refuse the same values with an error and neither panics mid-run.
+        let n_vox = (site.block_side_m / voxel_m).round();
+        if n_vox < 4.0 || (n_vox * voxel_m - site.block_side_m).abs() > 1e-9 {
+            return Err(format!("voxel size {voxel_m} m must divide the {} m block into at least 4 voxels", site.block_side_m));
+        }
+        let sun_min_alt_deg = get(PARAM_SUN_MIN_ALT, SUN_MIN_ALT_DEG)?;
+        if !(sun_min_alt_deg.is_finite() && (0.0..90.0).contains(&sun_min_alt_deg)) {
+            return Err("sun floor must lie in [0, 90) degrees".into());
+        }
+        let sky_min_z = get(PARAM_SKY_MIN_Z, SKY_MIN_Z)?;
+        if !(sky_min_z.is_finite() && (0.0..1.0).contains(&sky_min_z)) {
+            return Err("sky floor must lie in [0, 1)".into());
+        }
+        let sky_n = get(PARAM_SKY_DIRECTIONS, SKY_DIRECTIONS as f64)?;
+        let strata = get(PARAM_STRATA_PER_HOUR, SUMMER_STRATA_PER_HOUR as f64)?;
+        if sky_n.fract() != 0.0 || sky_n < 1.0 || strata.fract() != 0.0 || strata < 1.0 {
+            return Err(format!("sky_directions and summer_strata_per_hour must be whole numbers >= 1, got {sky_n} and {strata}"));
+        }
         let floor_cell_m = get("floor_grid_m", LIGHT_CELL_M)?;
         let leaf_projection_g = get("leaf_projection_g", 0.5)?;
         if !(leaf_projection_g.is_finite() && leaf_projection_g > 0.0 && leaf_projection_g <= 1.0) {
@@ -395,7 +420,9 @@ impl Settings {
         let hd = HdTable::from_params(params)?;
 
         Ok(Settings {
-            dir: DirConfig::new(site.latitude_deg, par_scale, site.diffuse_share),
+            dir: DirConfig::new(site.latitude_deg, par_scale, site.diffuse_share)
+                .with_floors(sun_min_alt_deg, sky_min_z)
+                .with_counts(sky_n as usize, strata as usize),
             site,
             options,
             carbon,
@@ -1015,7 +1042,7 @@ fn demo_tree(s: &Settings, id: u32, species: Species, x: f64, y: f64, dbh_cm: f6
     let height = alloc::height_from_dbh_m(dbh_cm, hd);
     let crown_base = if species.is_conifer() { s.crown_base_frac_conifer } else { s.crown_base_frac_hardwood } * height;
     let radius = alloc::crown_radius_m(&s.cw, dbh_cm, height, crown_base, s.hopkins);
-    let (n_shell, n_slice) = species.crown_shape();
+    let (n_shell, n_slice) = species.crown_shape_with(s.recruit.crown_shell, s.recruit.crown_slice);
     let stem = s.wood_density_g_m3 * PI / 4.0 * (dbh_cm / 100.0).powi(2) * height * s.stem_form_factor;
     let reserve_cap = carbon::reserve_cap_g_c(dbh_cm, &s.carbon);
     let n = n_shell as usize * n_slice as usize;
@@ -1092,7 +1119,7 @@ pub fn manifest(params: &Params, registry_version: u64, s: &Settings, stand_desc
     let species_config = Species::ALL
         .iter()
         .map(|sp| {
-            let (a, b) = sp.crown_shape();
+            let (a, b) = sp.crown_shape_with(s.recruit.crown_shell, s.recruit.crown_slice);
             format!("{}:{}x{}", sp.code(), a, b)
         })
         .collect::<Vec<_>>()
@@ -1117,14 +1144,16 @@ pub fn manifest(params: &Params, registry_version: u64, s: &Settings, stand_desc
         resolution_m: s.floor_cell_m,
         tiling: "torus-1x1".to_string(),
         sun_config: format!(
-            "model={};months=5-9;strata_per_hour=3;spring=2;leaf_on_doy={};par_scale={};min_alt_deg={}",
+            "model={};months=5-9;strata_per_hour={};spring=2;leaf_on_doy={};par_scale={};min_alt_deg={}",
             s.options.light.name(),
+            s.dir.strata_per_hour,
             s.dir.leaf_on_doy,
             s.par_scale,
             s.dir.sun_min_alt_deg
         ),
         sky_config: format!(
-            "n={SKY_DIRECTIONS};rotation=annual;min_z={}",
+            "n={};rotation=annual;min_z={}",
+            s.dir.sky_directions,
             s.dir.sky_min_z
         ),
         seed: s.options.seed,
@@ -1445,6 +1474,23 @@ mod tests {
     fn settings(threads: usize, years: u32) -> Settings {
         let opts = RunOptions { seed: 7, years, threads, light: LightKind::Open, ..RunOptions::default() };
         Settings::new(&params(), opts).expect("settings build")
+    }
+
+    /// A voxel side that does not divide the block is refused by Settings, for both light
+    /// engines, instead of panicking inside the C1 grid mid-run. The divisors pass.
+    #[test]
+    fn voxel_side_must_divide_the_block_in_settings() {
+        let reg = Registry::parse(include_str!("../../tuning/registry.csv")).expect("real registry parses");
+        let opts = RunOptions { light: LightKind::C1, ..RunOptions::default() };
+        for bad in ["voxel_m = 0.3", "voxel_m = 0.7"] {
+            let p = Params::parse(&format!("{bad}\n"), &reg).expect("parameters parse");
+            let err = Settings::new(&p, opts.clone()).unwrap_err();
+            assert!(err.contains("voxel size"), "{bad}: {err}");
+        }
+        for good in ["voxel_m = 0.5", "voxel_m = 0.25", "voxel_m = 1.0"] {
+            let p = Params::parse(&format!("{good}\n"), &reg).expect("parameters parse");
+            assert!(Settings::new(&p, opts.clone()).is_ok(), "{good} should build");
+        }
     }
 
     #[test]

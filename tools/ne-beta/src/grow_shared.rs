@@ -50,7 +50,7 @@ use crate::alloc::{self, HdSpec};
 use crate::carbon::{self, CarbonEnv, CarbonParams};
 use crate::grow::{CarbonLedger, GrowConfig};
 use crate::leaf::LeafParams;
-use crate::light::directions::{sky_pass, summer_pass, DirConfig};
+use crate::light::directions::{sky_pass, summer_pass};
 use crate::light::{Direction, Pass, PerPass};
 use crate::params::Params;
 
@@ -619,7 +619,7 @@ impl SharedGrid {
         let w = cfg.light_ema_weight;
         let year = self.year + 1;
         let ntree = self.trees.len();
-        let dc = DirConfig::new(cfg.latitude_deg, cfg.par_scale, cfg.diffuse_share);
+        let dc = cfg.dir_config();
         let mut dirs = summer_pass(&dc, cfg.seed, year as i32);
         dirs.extend(sky_pass(&dc, cfg.seed, year as i32));
 
@@ -706,6 +706,9 @@ impl SharedGrid {
             // single-owner marginal.
             let pb_here = econ.voxel_payback(lag, chord, lt, &cfg.crowd);
             let m_add = econ.voxel_payback(lag, chord, lt + dq, &cfg.crowd) - pb_here;
+            // Realized crowding loss: the same `eps` that the decisions see scales every
+            // occupant's gross assimilation, so the penalty reaches the carbon income.
+            let eps = cfg.crowd.eps(lt / v.powi(3));
             let mut sum_share = 0.0;
             for o in &vx.occupants {
                 let l = o.leaf_area_m2;
@@ -714,7 +717,7 @@ impl SharedGrid {
                 sum_share += share;
                 absorbed_t[t] += share;
                 if l > 0.0 {
-                    gross_t[t] += carbon::cell_assimilation(share, l, Pass::Summer, &cfg.carbon, &cfg.env);
+                    gross_t[t] += eps * carbon::cell_assimilation(share, l, Pass::Summer, &cfg.carbon, &cfg.env);
                     maint_t[t] += l * econ.maint;
                     turn_t[t] += carbon::annual_turnover_g_c(l, &cfg.carbon);
                 }

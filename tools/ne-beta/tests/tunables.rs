@@ -18,13 +18,15 @@ const REAL: &str = include_str!("../../tuning/registry.csv");
 /// mortality, mast and seed rows. Some are expected to be inert at the test horizon:
 /// `crown_base_per_height`, `crown_radius_per_height` and `extinction_per_m` act on new
 /// seedlings, which reach breast height after about three years; `fertility_exp` has no
-/// effect at F = 1; `background_mortality` and `crowd_eps_penalty_max` act through rare
-/// threshold draws or decisions. Remove a row from this list once its effect is shown.
+/// effect at F = 1; `background_mortality` acts through rare threshold draws;
+/// `domain_depth_m` only bounds the voxel grid, which no test tree reaches the top of;
+/// `stand_output_min_dbh_cm` filters the stand summary rows, which the output string
+/// does not print. Remove a row from this list once its effect is shown.
 const KNOWN_INERT: &[&str] = &[
     "background_mortality",
-    "crowd_eps_penalty_max",
     "crown_base_per_height",
     "crown_radius_per_height",
+    "domain_depth_m",
     "extinction_per_m",
     "fertility_exp",
     "h_max_m",
@@ -49,17 +51,27 @@ const KNOWN_INERT: &[&str] = &[
     "overhang_knot_4_y",
     "seed_input",
     "seed_source_min_dbh_cm",
+    "stand_output_min_dbh_cm",
     "stem_fraction",
     "voxel_max_occupants",
 ];
 
-/// Tuned rows whose values are whole numbers.
-const WHOLE: [&str; 5] = [
+/// Config rows that set nothing at run time, so they are not checked for an effect. Each
+/// is structural: torus flag 1 is always on, and the 3x3 tiling is fixed in the code.
+/// Remove a row from this list once the code reads it.
+const DOCUMENTATION_ONLY: &[&str] = &["torus", "tiling"];
+
+/// Rows whose values are whole numbers.
+const WHOLE: [&str; 9] = [
     "lateral_sectors",
     "voxel_max_occupants",
     "c3_min_reduced_directions",
     "c3_min_pass_budget",
     "history_years",
+    "sky_directions",
+    "summer_strata_per_hour",
+    "crown_cells_shell",
+    "crown_cells_slice",
 ];
 
 /// A value for the row that differs from its default and keeps the cross-row rules:
@@ -125,7 +137,8 @@ fn light_for(name: &str) -> LightKind {
         // invisible under open sky, where every point has full light.
         "light_ray_m" | "floor_grid_m" | "dispersal_scale_m" | "spring_half_rel_light"
         | "summer_half_rel_light" | "height_growth_half_rel_light" | "extinction_per_m"
-        | "crown_radius_per_height" | "crown_base_per_height" => LightKind::R0,
+        | "crown_radius_per_height" | "crown_base_per_height" | "crown_cells_shell"
+        | "crown_cells_slice" => LightKind::R0,
         n if n.starts_with("c3_") => LightKind::C3,
         _ => LightKind::Open,
     }
@@ -188,7 +201,10 @@ fn every_tuned_registry_row_round_trips_and_changes_the_output() {
     let mut tested = 0;
     let mut skipped = Vec::new();
     let mut unchanged = Vec::new();
-    for row in registry.rows().filter(|r| r.kind == "tuned") {
+    for row in registry.rows().filter(|r| r.kind == "tuned" || r.kind == "config") {
+        if DOCUMENTATION_ONLY.contains(&row.name.as_str()) {
+            continue;
+        }
         let inert = KNOWN_INERT.contains(&row.name.as_str());
         let (Some(value), Some(lo), Some(hi)) = (row.value, row.lo, row.hi) else {
             panic!("tuned row {} has no value or range", row.name);
@@ -210,7 +226,7 @@ fn every_tuned_registry_row_round_trips_and_changes_the_output() {
         }
         tested += 1;
     }
-    assert!(tested > 90, "only {tested} tuned rows tested");
+    assert!(tested > 90, "only {tested} tuned and config rows tested");
     assert!(unchanged.is_empty(), "rows whose setting did not change the output: {unchanged:?}");
     assert_eq!(skipped.len(), KNOWN_INERT.len(), "every known-inert row must be a tuned row");
 }

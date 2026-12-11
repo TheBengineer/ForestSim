@@ -47,7 +47,9 @@ pub struct MortalityParams {
     /// `CarbonParams::maint_g_c_per_g_dry_yr`. [ph]
     pub maint_g_c_per_g_dry_yr: f64,
     /// Living dry mass per m² of leaf area, foliage plus its fine roots, g dry per m².
-    /// Must match `LMA · (1 + root_leaf_ratio)` in `CarbonParams`. [ph]
+    /// `Settings::new` always sets this to `LMA · (1 + root_leaf_ratio)` from the carbon
+    /// rows (`lma`, `root_leaf_ratio`), so those two registry rows are the tunables. The
+    /// default here (160) is used only when a `MortalityParams` is built by hand. [ph]
     pub foliage_dry_g_per_m2: f64,
     /// Background hazard rate `λ_bg`, per year. One fitted unknown (SPEC §7). [ph]
     pub background_rate_per_yr: f64,

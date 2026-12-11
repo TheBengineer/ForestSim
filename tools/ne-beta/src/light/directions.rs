@@ -80,6 +80,11 @@ pub struct DirConfig {
     /// Sky floor: sky points with `z = sin α` below it are dropped. Default
     /// [`SKY_MIN_Z`] (registry `sky_min_z`).
     pub sky_min_z: f64,
+    /// Sky directions per year (registry `sky_directions`). Default [`SKY_DIRECTIONS`].
+    pub sky_directions: usize,
+    /// Summer strata per hour of daylight (registry `summer_strata_per_hour`). Default
+    /// [`SUMMER_STRATA_PER_HOUR`].
+    pub strata_per_hour: usize,
 }
 
 impl DirConfig {
@@ -99,7 +104,28 @@ impl DirConfig {
             leaf_on_doy: LEAF_ON_DOY,
             sun_min_alt_deg: SUN_MIN_ALT_DEG,
             sky_min_z: SKY_MIN_Z,
+            sky_directions: SKY_DIRECTIONS,
+            strata_per_hour: SUMMER_STRATA_PER_HOUR,
         }
+    }
+
+    /// Set the sun floor and the sky floor. Panics unless `sun_min_alt_deg` is in
+    /// `[0, 90)` and `sky_min_z` is in `[0, 1)`.
+    pub fn with_floors(mut self, sun_min_alt_deg: f64, sky_min_z: f64) -> Self {
+        assert!((0.0..90.0).contains(&sun_min_alt_deg), "sun floor must be in [0, 90) degrees");
+        assert!((0.0..1.0).contains(&sky_min_z), "sky floor must be in [0, 1)");
+        self.sun_min_alt_deg = sun_min_alt_deg;
+        self.sky_min_z = sky_min_z;
+        self
+    }
+
+    /// Set the sky direction count and the summer strata per hour. Panics unless both
+    /// are at least 1.
+    pub fn with_counts(mut self, sky_directions: usize, strata_per_hour: usize) -> Self {
+        assert!(sky_directions >= 1 && strata_per_hour >= 1, "direction counts must be >= 1");
+        self.sky_directions = sky_directions;
+        self.strata_per_hour = strata_per_hour;
+        self
     }
 
     /// Set the leaf-out day. Panics unless `SPRING_DOY < doy ≤ LEAF_ON_DOY`: the
@@ -288,7 +314,7 @@ fn month_strata(cfg: &DirConfig, month: u32, first_id: u64) -> (Vec<Stratum>, u6
     let dec = declination(mid_month_doy(month));
     let h0 = half_day_angle(cfg.latitude_deg.to_radians(), dec);
     let hours = 2.0 * h0 * 12.0 / PI;
-    let n = (hours * SUMMER_STRATA_PER_HOUR as f64).ceil().max(1.0) as usize;
+    let n = (hours * cfg.strata_per_hour as f64).ceil().max(1.0) as usize;
     let width = 2.0 * h0 / n as f64;
     let mut out = Vec::new();
     if let Some(lim) = floor_half_angle(cfg, dec) {
@@ -345,8 +371,8 @@ pub fn summer_pass(cfg: &DirConfig, seed: u64, year: i32) -> Vec<Direction> {
     out
 }
 
-/// Sky (overcast) pass: 46 Fibonacci directions on the upper hemisphere, less the
-/// points with `z < sky_min_z`.
+/// Sky (overcast) pass: `cfg.sky_directions` Fibonacci directions on the upper
+/// hemisphere (46 by default), less the points with `z < sky_min_z`.
 ///
 /// Points are equal-area in `z = sin α` (`z_i = (i + ½)/N`), azimuths follow the
 /// golden angle, and the whole set is rotated by a random azimuth drawn from the
@@ -357,7 +383,7 @@ pub fn sky_pass(cfg: &DirConfig, seed: u64, year: i32) -> Vec<Direction> {
     let total = sky_mass(cfg);
     let rotation = 2.0 * PI * u01(seed, Stream::SkyRotation, year, 0, 0);
     let golden = PI * (3.0 - 5.0f64.sqrt());
-    let n = SKY_DIRECTIONS;
+    let n = cfg.sky_directions;
     let raw: Vec<f64> = (0..n)
         .map(|i| {
             let z = (i as f64 + 0.5) / n as f64;

@@ -36,10 +36,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::alloc::{self, HdSpec};
 use crate::carbon::{self, CarbonEnv, CarbonParams};
 use crate::leaf::{self, LeafParams};
-use crate::light::directions::{sky_pass, summer_pass, DirConfig};
+use crate::light::directions::{sky_pass, summer_pass, DirConfig, SKY_DIRECTIONS, SKY_MIN_Z, SUMMER_STRATA_PER_HOUR, SUN_MIN_ALT_DEG};
 use crate::light::{Direction, Pass, PerPass};
 use crate::params::Params;
-use crate::sim::{CLUMPING, LIGHT_EMA_WEIGHT, PARAM_PAR_SCALE, PARAM_VOXEL, PAR_SCALE_DEFAULT};
+use crate::sim::{
+    CLUMPING, LIGHT_EMA_WEIGHT, PARAM_PAR_SCALE, PARAM_SKY_DIRECTIONS, PARAM_SKY_MIN_Z, PARAM_STRATA_PER_HOUR,
+    PARAM_SUN_MIN_ALT, PARAM_VOXEL, PAR_SCALE_DEFAULT,
+};
 use crate::grow_shared::{CrowdParams, LAD_MAX_M2_M3, MAX_OCCUPANTS};
 use crate::species::Species;
 
@@ -74,6 +77,10 @@ pub const OVERHANG_X_DEFAULT_M2: [f64; OVERHANG_KNOTS] = [0.0, 25.0, 100.0, 400.
 
 /// Height of the seedling's first voxel, m (the handover height, `recruit.rs`).
 pub const START_HEIGHT_M: f64 = 1.37;
+/// Registry rows of the voxel geometry and the direction sets that were code constants.
+pub const PARAM_START_HEIGHT: &str = "start_height_m";
+pub const PARAM_DOMAIN_DEPTH: &str = "domain_depth_m";
+
 
 /// Default voxel side, m. Matches `light::mod::VOXEL_M_DEFAULT`.
 pub const DEFAULT_VOXEL_M: f64 = 0.5;
@@ -91,8 +98,9 @@ pub const DEFAULT_NZ: usize = 80;
 ///
 /// Knots are `(x, y)` with `x` strictly increasing and `y ≥ 0`. Between knots the curve
 /// is linear. Below the first knot it is held at the first value. Above the last knot
-/// it continues along the last segment's slope, so it is defined at any distance. A
-/// flat set of knots gives a constant penalty.
+/// it continues along the last segment's slope, so it is defined at any distance, but
+/// never below zero: a falling last segment is floored at 0 (a penalty cannot reward a
+/// distant voxel). A flat set of knots gives a constant penalty.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OverhangCurve {
     knots: Vec<(f64, f64)>,
@@ -149,7 +157,7 @@ impl OverhangCurve {
             }
         }
         let ((x0, y0), (x1, y1)) = (k[k.len() - 2], k[k.len() - 1]);
-        y1 + (y1 - y0) * (s - x1) / (x1 - x0)
+        (y1 + (y1 - y0) * (s - x1) / (x1 - x0)).max(0.0)
     }
 }
 
@@ -213,6 +221,16 @@ pub struct GrowConfig {
     pub lad_max_m2_m3: f64,
     /// Most trees per shared voxel (registry `voxel_max_occupants`).
     pub max_occupants: usize,
+    /// Height of the seedling's first voxel, m (registry `start_height_m`).
+    pub start_height_m: f64,
+    /// Sun floor, degrees (registry `sun_min_alt_deg`).
+    pub sun_min_alt_deg: f64,
+    /// Sky floor, sin of altitude (registry `sky_min_z`).
+    pub sky_min_z: f64,
+    /// Sky directions per year (registry `sky_directions`).
+    pub sky_directions: usize,
+    /// Summer strata per hour of daylight (registry `summer_strata_per_hour`).
+    pub strata_per_hour: usize,
 }
 
 impl GrowConfig {
@@ -243,7 +261,19 @@ impl GrowConfig {
             leaf_projection_g: 0.5,
             lad_max_m2_m3: LAD_MAX_M2_M3,
             max_occupants: MAX_OCCUPANTS,
+            start_height_m: START_HEIGHT_M,
+            sun_min_alt_deg: SUN_MIN_ALT_DEG,
+            sky_min_z: SKY_MIN_Z,
+            sky_directions: SKY_DIRECTIONS,
+            strata_per_hour: SUMMER_STRATA_PER_HOUR,
         }
+    }
+
+    /// The direction-set configuration of this run (sun, sky and strata).
+    pub fn dir_config(&self) -> DirConfig {
+        DirConfig::new(self.latitude_deg, self.par_scale, self.diffuse_share)
+            .with_floors(self.sun_min_alt_deg, self.sky_min_z)
+            .with_counts(self.sky_directions, self.strata_per_hour)
     }
 
     /// Open-sky configuration with the tunable values read from `params`: voxel side
@@ -262,7 +292,31 @@ impl GrowConfig {
             return Err(format!("voxel size {voxel_m} m must divide the {} m torus into at least 4 voxels", cfg.side_m));
         }
         cfg.voxel_m = voxel_m;
-        cfg.nz = (DOMAIN_DEPTH_M / voxel_m).round().max(4.0) as usize;
+        let depth = params.value_or(PARAM_DOMAIN_DEPTH, DOMAIN_DEPTH_M)?;
+        if !(depth.is_finite() && depth > 0.0) {
+            return Err("domain depth must be finite and > 0".into());
+        }
+        cfg.nz = (depth / voxel_m).round().max(4.0) as usize;
+
+        cfg.start_height_m = params.value_or(PARAM_START_HEIGHT, START_HEIGHT_M)?;
+        if !(cfg.start_height_m.is_finite() && cfg.start_height_m >= 0.0 && cfg.start_height_m < cfg.nz as f64 * voxel_m) {
+            return Err(format!("start height {} m must lie inside the voxel domain", cfg.start_height_m));
+        }
+        cfg.sun_min_alt_deg = params.value_or(PARAM_SUN_MIN_ALT, SUN_MIN_ALT_DEG)?;
+        if !(cfg.sun_min_alt_deg.is_finite() && (0.0..90.0).contains(&cfg.sun_min_alt_deg)) {
+            return Err("sun floor must lie in [0, 90) degrees".into());
+        }
+        cfg.sky_min_z = params.value_or(PARAM_SKY_MIN_Z, SKY_MIN_Z)?;
+        if !(cfg.sky_min_z.is_finite() && (0.0..1.0).contains(&cfg.sky_min_z)) {
+            return Err("sky floor must lie in [0, 1)".into());
+        }
+        let sky_n = params.value_or(PARAM_SKY_DIRECTIONS, SKY_DIRECTIONS as f64)?;
+        let strata = params.value_or(PARAM_STRATA_PER_HOUR, SUMMER_STRATA_PER_HOUR as f64)?;
+        if sky_n.fract() != 0.0 || sky_n < 1.0 || strata.fract() != 0.0 || strata < 1.0 {
+            return Err(format!("sky_directions and summer_strata_per_hour must be whole numbers >= 1, got {sky_n} and {strata}"));
+        }
+        cfg.sky_directions = sky_n as usize;
+        cfg.strata_per_hour = strata as usize;
 
         cfg.par_scale = params.value_or(PARAM_PAR_SCALE, PAR_SCALE_DEFAULT)?;
         if !(cfg.par_scale.is_finite() && cfg.par_scale >= 0.0) {
@@ -446,7 +500,7 @@ impl GrowTree {
     pub fn seedling(cfg: GrowConfig) -> GrowTree {
         cfg.validate();
         let n = cfg.n();
-        let iz = (START_HEIGHT_M / cfg.voxel_m).floor() as usize;
+        let iz = (cfg.start_height_m / cfg.voxel_m).floor() as usize;
         let trunk = (n / 2, n / 2);
         let id = index(n, trunk.0, trunk.1, iz);
         let mut voxels = BTreeMap::new();
@@ -587,7 +641,7 @@ impl GrowTree {
         let lp = self.cfg.leaf.clone();
         let w = self.cfg.light_ema_weight;
         let year = self.year + 1;
-        let dc = DirConfig::new(self.cfg.latitude_deg, self.cfg.par_scale, self.cfg.diffuse_share);
+        let dc = self.cfg.dir_config();
         let mut dirs = summer_pass(&dc, self.cfg.seed, year as i32);
         dirs.extend(sky_pass(&dc, self.cfg.seed, year as i32));
 
@@ -831,7 +885,7 @@ impl GrowTree {
     /// by hand starts in equilibrium with its light.
     fn prime_lag(&mut self) {
         let v = self.cfg.voxel_m;
-        let dc = DirConfig::new(self.cfg.latitude_deg, self.cfg.par_scale, self.cfg.diffuse_share);
+        let dc = self.cfg.dir_config();
         let mut dirs = summer_pass(&dc, self.cfg.seed, 0);
         dirs.extend(sky_pass(&dc, self.cfg.seed, 0));
         let fld = Field { k: self.extinction_field(), top_z: self.height_m() + v, rb: self.lateral_extent() };
@@ -1054,6 +1108,43 @@ mod tests {
     /// Voxel size changes the voxel counts: voxels per torus side, layers, and the whole
     /// domain. Halving the voxel side doubles each side count and multiplies the cell
     /// count by 8.
+    /// The overhang curve never goes below zero, also past its last knot, where it
+    /// extrapolates along a falling last segment.
+    #[test]
+    fn overhang_curve_is_floored_at_zero_past_the_last_knot() {
+        let c = OverhangCurve::new(&[(0.0, 0.0), (25.0, 5.0), (100.0, 20.0), (400.0, 10.0)]);
+        assert_eq!(c.eval(2048.0), 0.0, "the falling extrapolation would be about -45");
+        assert!(c.eval(500.0) >= 0.0);
+        assert!((c.eval(400.0) - 10.0).abs() < 1e-12, "knots are reproduced");
+        let flat = OverhangCurve::new(&[(0.0, 3.0), (10.0, 3.0)]);
+        assert_eq!(flat.eval(1000.0), 3.0);
+    }
+
+    /// The direction and geometry rows that were code constants reach the config, and
+    /// invalid values are refused with an error, not a panic.
+    #[test]
+    fn direction_and_geometry_rows_are_read_and_checked() {
+        let cfg = GrowConfig::from_params(1, &params_with("sky_directions = 20\nsummer_strata_per_hour = 2\nsun_min_alt_deg = 10\nsky_min_z = 0.1\nstart_height_m = 2.0\ndomain_depth_m = 20")).expect("valid values");
+        assert_eq!((cfg.sky_directions, cfg.strata_per_hour), (20, 2));
+        assert_eq!((cfg.sun_min_alt_deg, cfg.sky_min_z), (10.0, 0.1));
+        assert_eq!((cfg.start_height_m, cfg.nz), (2.0, 40));
+        let dc = cfg.dir_config();
+        assert_eq!((dc.sky_directions, dc.strata_per_hour, dc.sun_min_alt_deg, dc.sky_min_z), (20, 2, 10.0, 0.1));
+        // Refused either by the registry range (out of domain) or by the cross-row check.
+        for bad in [
+            "sky_directions = 9.5",
+            "summer_strata_per_hour = 1.5",
+            "sun_min_alt_deg = 90",
+            "sky_min_z = 1",
+            "start_height_m = 45",
+            "domain_depth_m = 0",
+        ] {
+            let refused = Params::parse(bad, &registry())
+                .map_or(true, |p| GrowConfig::from_params(1, &p).is_err());
+            assert!(refused, "{bad} must be refused");
+        }
+    }
+
     #[test]
     fn voxel_size_change_alters_voxel_counts() {
         let coarse = GrowConfig::from_params(1, &params_with("voxel_m = 1.0")).expect("1 m voxels");

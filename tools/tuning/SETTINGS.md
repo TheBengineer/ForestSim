@@ -30,11 +30,17 @@ The conflicting rows are: `construction_cost`, `stem_fraction`, `background_mort
 
 - `latitude_deg` (site latitude is set in code)
 - `clump_multiplier`, `quantum_yield` (see conflicts above)
-- `leaf_off_doy`, `sun_min_alt_deg`, `sky_min_z` (set in `light/directions.rs`)
+- `leaf_off_doy` (set in `light/directions.rs`)
 - `sapwood_q10`, `hd_shade_plasticity`, `lateral_plasticity`, `reserve_years` (not used by the current model)
-- `sun_directions`, `sun_directions_spring`, `sky_directions`, `crown_cells_shell`,
-  `crown_cells_shell_hemlock`, `crown_cells_slice`, `floor_grid_m` (these set array sizes in code,
-  so they are not yet runtime settings)
+- `torus`, `tiling` (structural: the torus and the 3x3 tiling are fixed in the code)
+- `floor_grid_m` (sets an array size in code, so it is not yet a runtime setting)
+
+Read at run time since the registry audit fix: `sun_min_alt_deg`, `sky_min_z`, `sky_directions`,
+`summer_strata_per_hour` (summer sun strata per hour; replaces the retired `sun_directions` row, which
+the code never read), `crown_cells_shell`, `crown_cells_slice` (broadleaf crown; hemlock is a cone with one
+shell, so the retired `crown_cells_shell_hemlock` row is gone). Previously these were code constants only.
+Retired rows, with their old registry values: `sun_directions` 200, `sun_directions_spring` 2 (structural:
+SE and SW at solar noon), `crown_cells_shell_hemlock` 1 (cone geometry).
 
 ## Pending rows
 

@@ -92,6 +92,10 @@ pub struct RecruitParams {
     pub boundary: BoundaryRule,
     /// Years of light history kept per cohort, 1 to MAX_HISTORY_YEARS. Default HISTORY_YEARS.
     pub history_years: usize,
+    /// Equal-volume shells per broadleaf crown (registry `crown_cells_shell`). Default 3.
+    pub crown_shell: u8,
+    /// Height slices per crown (registry `crown_cells_slice`). Default 4.
+    pub crown_slice: u8,
     /// Dispersal kernel scale λ, m. The kernel is `exp(−d/λ) / (2πλ²)`, which integrates to 1 over the plane. `[ph]`
     pub dispersal_scale_m: f64,
     /// Smallest DBH of a seed source, cm. `[ph]`
@@ -146,6 +150,8 @@ impl Default for RecruitParams {
         RecruitParams {
             boundary: BoundaryRule::UniformPlusLocal,
             history_years: crate::state::HISTORY_YEARS,
+            crown_shell: 3,
+            crown_slice: 4,
             dispersal_scale_m: 20.0,
             seed_source_min_dbh_cm: 10.0,
             local_fecundity_per_m2_ba: 200.0,
@@ -533,7 +539,8 @@ pub fn handover_light_per_leaf_area(floor: f64, k: f64, lai: f64) -> f64 {
 /// [`handover_light_per_leaf_area`]), split across cells by leaf area.
 fn seedling_to_tree(id: u32, species: Species, pos: [f64; 2], height: f64, year: i32, light: &LightResult, p: &RecruitParams) -> Tree {
     let (x, y) = (pos[0], pos[1]);
-    let cells = CrownCells::for_species(species);
+    let (n_shell, n_slice) = species.crown_shape_with(p.crown_shell, p.crown_slice);
+    let cells = CrownCells::new(n_shell, n_slice);
     let n = cells.n_cells();
     let stem = p.stem_g_per_height_m * height;
     let crown_radius = p.crown_radius_per_height * height;
@@ -1300,6 +1307,16 @@ mod tests {
     }
 }
 
+/// A whole-number registry value in `1..=255`, or the default when the name is not in the
+/// registry. Used for the crown cell counts, which are stored as `u8`.
+fn whole_or(p: &crate::params::Params, name: &str, default: u8) -> Result<u8, String> {
+    let v = p.value_or(name, default as f64)?;
+    if v.fract() != 0.0 || !(1.0..=255.0).contains(&v) {
+        return Err(format!("{name} must be a whole number from 1 to 255, got {v}"));
+    }
+    Ok(v as u8)
+}
+
 impl RecruitParams {
     /// Recruitment and seedling parameters from the registry. Names that are not
     /// in the registry take the `Default` value. The boundary rule, the species
@@ -1325,6 +1342,8 @@ impl RecruitParams {
         }
         Ok(RecruitParams {
             history_years: h as usize,
+            crown_shell: whole_or(p, "crown_cells_shell", d.crown_shell)?,
+            crown_slice: whole_or(p, "crown_cells_slice", d.crown_slice)?,
             dispersal_scale_m: p.value_or("dispersal_scale_m", d.dispersal_scale_m)?,
             seed_source_min_dbh_cm: p.value_or("seed_source_min_dbh_cm", d.seed_source_min_dbh_cm)?,
             local_fecundity_per_m2_ba: p.value_or("local_fecundity_per_m2_ba", d.local_fecundity_per_m2_ba)?,

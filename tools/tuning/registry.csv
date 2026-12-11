@@ -27,12 +27,9 @@ c_br,ratio,4,tuned,0.5,0.0,2.0,linear,all,SPEC s12 item 3 placeholder (branch:le
 reserve_years,years of maintenance,5,fixed,3,1,5,linear,all,Richardson et al. 2013,[ph],ph,Reserve before death
 background_mortality,yr^-1,5,tuned,0.01,0.003,0.015,linear,all,Runkle 1982; Lorimer and Frelich 1989,[ph],conflict: code value in use,Background death probability per yr (sim BACKGROUND_DEFAULT). Code wins. Old registry value 0.003411734 (replaced; code value 0.01 wins).
 seed_input,seedlings per m2 per yr,5,tuned,0.05,0.0,1.0,linear,all,Ribbens et al. 1994,[ph],conflict: code value in use,"Outside seed rain, seedlings per m2 per yr (sim SEED_INPUT_DEFAULT). Code wins. Old registry value 0.0833152082 (replaced; code value 0.05 wins)."
-sun_directions,count,6,config,200,200,200,linear,all,SPEC s2.2 and s12 item 9,n/a,config,Stratified jittered; candidates 64 128 200 256 400 to test
-sun_directions_spring,count,6,config,2,2,2,linear,all,SPEC s2.1 (SE and SW at solar-noon altitude),n/a,config,Spring leaf-off pass
-sky_directions,count,6,config,46,46,46,linear,all,SPEC s2.3 and s12 item 8,n/a,config,Fibonacci set rotated by a random azimuth each year
-crown_cells_shell,count,6,config,3,3,3,linear,all,SPEC s12 item 2,n/a,config,Equal-volume shells per deciduous crown
-crown_cells_shell_hemlock,count,6,config,1,1,1,linear,eastern hemlock,SPEC s12 item 2,n/a,config,Hemlock crowns use 1 shell
-crown_cells_slice,count,6,config,4,4,4,linear,all,SPEC s12 item 2,n/a,config,Height slices per crown
+sky_directions,count,6,config,46,8,200,linear,all,SPEC s2.3 and s12 item 8; widened so the sun/sky range check accepts other counts,n/a,config,Fibonacci set rotated by a random azimuth each year. Read by grow.rs GrowConfig and sim.rs Settings (DirConfig::with_counts). Old registry range was 46 to 46 which refused every other count
+crown_cells_shell,count,6,config,3,1,8,linear,all,SPEC s12 item 2,n/a,config,Equal-volume shells per broadleaf crown. Read by recruit.rs RecruitParams (crown_shell) and sim.rs demo_tree. Hemlock is a cone with one shell (crown_shape_with)
+crown_cells_slice,count,6,config,4,1,16,linear,all,SPEC s12 item 2,n/a,config,Height slices per crown. Read by recruit.rs RecruitParams (crown_slice) and sim.rs demo_tree
 floor_grid_m,m,6,tuned,1.0,0.5,2.0,linear,all,SPEC s9 and s12 item 9,n/a,config,"Floor light cell size m (sim LIGHT_CELL_M default 1.0). Must divide the 64 m block: 0.5, 1, 2 or 4."
 torus,flag 1 is on,6,config,1,1,1,linear,all,SPEC s12 item 9,n/a,config,Modular coordinates for tracing
 tiling,count per side,6,config,3,3,3,linear,all,SPEC s9,n/a,config,3x3 tiling
@@ -46,8 +43,8 @@ overhang_knot_3_x,m2,4,tuned,100,0,1000,linear,all,grow.rs OVERHANG_X_DEFAULT_M2
 overhang_knot_3_y,g C per g C leaf,4,tuned,20,0,200,linear,all,grow.rs K_L_PLACEHOLDER times x,n/a,[ph],Overhang curve knot 3 penalty. Code default 0.2 times knot x.
 overhang_knot_4_x,m2,4,tuned,400,0,1000,linear,all,grow.rs OVERHANG_X_DEFAULT_M2,n/a,[ph],Overhang curve knot 4 abscissa (m2). Code default 400 (radius 20 m). Beyond the last knot the curve continues on the last slope. Must exceed knot 3.
 overhang_knot_4_y,g C per g C leaf,4,tuned,80,0,200,linear,all,grow.rs K_L_PLACEHOLDER times x,n/a,[ph],Overhang curve knot 4 penalty. Code default 0.2 times knot x.
-sun_min_alt_deg,deg,2,config,2,0,90,linear,all,SPEC s2.2 production floor (wave5 directions),n/a,config,Summer sun below this altitude is clipped out of each stratum; mirrors directions::SUN_MIN_ALT_DEG
-sky_min_z,dimensionless (sin of altitude),2,config,0.05,0,1,linear,all,SPEC s2.3 production floor (wave5 directions),n/a,config,Sky points with z below this are dropped without renormalising; mirrors directions::SKY_MIN_Z
+sun_min_alt_deg,deg,2,config,2,0,90,linear,all,SPEC s2.2 production floor (wave5 directions),n/a,config,Summer sun below this altitude is clipped out of each stratum; read by sim.rs Settings and grow.rs GrowConfig into DirConfig::with_floors; the code constant is the default
+sky_min_z,dimensionless (sin of altitude),2,config,0.05,0,1,linear,all,SPEC s2.3 production floor (wave5 directions),n/a,config,Sky points with z below this are dropped without renormalising; read by sim.rs Settings and grow.rs GrowConfig into DirConfig::with_floors; the code constant is the default
 alpha_g_c_per_mol,g C mol-1 PAR,3,tuned,0.6,0.3,1.0,linear,all,carbon.rs CarbonParams default,n/a,[ph] code default,"Light-response quantum efficiency, g C per mol PAR (carbon.rs). Uncertain."
 theta,dimensionless,3,tuned,0.7,0.1,0.99,linear,all,carbon.rs CarbonParams default,n/a,[ph] code default,Non-rectangular hyperbola curvature (carbon.rs).
 fertility_exp,exponent,3,tuned,1.0,0.5,1.5,linear,all,carbon.rs CarbonParams default,n/a,[ph] code default,Exponent b in Amax = Amax_ref F^b (carbon.rs).
@@ -135,3 +132,6 @@ outside_mix_white_ash_frac,fraction of outside seed rain,5,tuned,0.125,0,1,linea
 outside_mix_red_oak_frac,fraction of outside seed rain,5,tuned,0.125,0,1,linear,red_oak,tuning audit 2026-12-10 (recruit.rs outside_species_mix),n/a,[ph],Species share of outside seed rain. Shares are normalised to sum to 1 at load (recruit.rs default 1/8 each).
 outside_mix_eastern_hemlock_frac,fraction of outside seed rain,5,tuned,0.125,0,1,linear,eastern_hemlock,tuning audit 2026-12-10 (recruit.rs outside_species_mix),n/a,[ph],Species share of outside seed rain. Shares are normalised to sum to 1 at load (recruit.rs default 1/8 each).
 outside_mix_white_pine_frac,fraction of outside seed rain,5,tuned,0.125,0,1,linear,white_pine,tuning audit 2026-12-10 (recruit.rs outside_species_mix),n/a,[ph],Species share of outside seed rain. Shares are normalised to sum to 1 at load (recruit.rs default 1/8 each).
+start_height_m,m,4,tuned,1.37,0.5,3.0,linear,all,grow.rs START_HEIGHT_M,n/a,[ph],Height of the seedling's first voxel in the voxel growth engine (handover height). Read by GrowConfig::start_height_m; must lie inside the voxel domain. Was a code constant (not in the registry before)
+domain_depth_m,m,4,tuned,40,10,80,linear,all,grow.rs DOMAIN_DEPTH_M,n/a,[ph],Depth of the voxel domain above the ground. Layer count is round(domain_depth_m / voxel_m). Was a code constant (not in the registry before); code value 40 m is above H_max
+summer_strata_per_hour,count,6,config,3,1,12,linear,all,light/directions.rs SUMMER_STRATA_PER_HOUR,n/a,config,Summer sun strata per hour of daylight (20-minute bins at 3). Read by DirConfig::with_counts. Replaces the retired sun_directions row that the code never read; the summer count is month x strata

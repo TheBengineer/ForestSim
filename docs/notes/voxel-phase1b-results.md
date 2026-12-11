@@ -241,3 +241,24 @@ S9 still fails. The packing limit now sets the LAI, not the economics. The share
 positive at the limit at this light. That is the same finding as before, one step lower. Tuning
 `crowd_lad_pack_m2_m3` and `crowd_eps_penalty_max` is the next step. Sun brightness (`par_scale`), voxel size
 (`voxel_m`) and the overhang knots were already tunable rows.
+
+## Review fixes (phase 1b audit findings)
+
+Five confirmed findings, fixed on `voxel-phase1`. Code values win over registry values where they differ; old registry values are noted below.
+
+| Finding | Fix | Where |
+|---|---|---|
+| Crowding `eps` never reached realised carbon | Each occupant's gross is now `eps · cell_assimilation(...)`, with `eps` from the voxel's total leaf density. The decisions and the booked carbon now see the same penalty. The ledger still closes (it books the same `gross_t`) | `grow_shared.rs` step |
+| Config rows not read by the engine | `sun_min_alt_deg`, `sky_min_z`, `sky_directions`, `crown_cells_shell`, `crown_cells_slice` are now read (`DirConfig::with_floors`, `with_counts`, `RecruitParams::crown_shell/crown_slice`). `summer_strata_per_hour` is a new config row for the 3 per hour bins. Retired rows with no code behind them: `sun_directions` (old value 200; the summer count is month x strata), `sun_directions_spring` (old value 2; structural), `crown_cells_shell_hemlock` (old value 1; a cone has one shell). `sky_directions` range widened from 46-46 to 8-200 | `light/directions.rs`, `sim.rs` Settings, `grow.rs` GrowConfig, `recruit.rs`, `species.rs`, `registry.csv` |
+| Behavioural constants with no registry row | New tuned rows `start_height_m` (code 1.37) and `domain_depth_m` (code 40). The mortality foliage mass (160 g m-2) is not a free constant: Settings always sets it from `lma` and `root_leaf_ratio`, so the 160 is only the hand-built default (doc updated) | `grow.rs`, `mortality.rs`, `registry.csv` |
+| Overhang curve negative past the last knot | Extrapolation past the last knot is floored at 0 (a falling last segment reached about -45 at 2048 m2). Test added | `grow.rs` `OverhangCurve::eval` |
+| `voxel_m` not checked against the 64 m block in Settings | Settings refuses a side that does not divide the block into at least 4 voxels, so the C1 engine returns an error instead of panicking mid-run. The grow path already did this | `sim.rs` Settings::from_params |
+
+Tests: `tests/tunables.rs` now covers config rows as well as tuned rows. Every row that is read must change the output when set. `torus` and `tiling` are listed as documentation-only (structural). `crowd_eps_penalty_max` now changes the output, so it left the known-inert list. `domain_depth_m` and `stand_output_min_dbh_cm` are known-inert at the test horizon, with reasons in the test. New unit tests: crowding cuts realised gross in a dense voxel and leaves a lone tree unchanged (`grow_crowd.rs`); overhang floor; direction and geometry rows read and checked; voxel side must divide the block (Settings, both engines).
+
+`cargo test --release`: all pass.
+
+Open items (not fixed here):
+- `tools/tuning/registry.py` already rejects many rows on HEAD (status values such as `[ph]`, `[ph] code default` and `unused by code`; empty pages on the `hd_*` rows). The fixes add rows that follow the existing style, so they fail the same check. The checker needs its own fix.
+- `torus` and `tiling` config rows are documentation only.
+- The run used a short test horizon. No DOE sweep or long run was done.

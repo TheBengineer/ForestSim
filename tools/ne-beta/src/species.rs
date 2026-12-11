@@ -67,9 +67,16 @@ impl Species {
     /// Hemlock is 1 × 4. All other species are 3 × 4. White pine uses the
     /// deciduous default; this choice is recorded as an open question.
     pub fn crown_shape(self) -> (u8, u8) {
+        self.crown_shape_with(3, 4)
+    }
+
+    /// Crown cell grid `(shells, slices)` with `shell` shells and `slice` height slices
+    /// for a broadleaf crown (registry `crown_cells_shell`, `crown_cells_slice`). An
+    /// eastern hemlock is a cone, which has one shell whatever `shell` is.
+    pub fn crown_shape_with(self, shell: u8, slice: u8) -> (u8, u8) {
         match self {
-            Species::EasternHemlock => (1, 4),
-            _ => (3, 4),
+            Species::EasternHemlock => (1, slice),
+            _ => (shell, slice),
         }
     }
 }

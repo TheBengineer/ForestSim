@@ -4,6 +4,7 @@
 //!
 //! Modes:
 //! - `three`: three seedlings in one voxel at the torus centre (height 1.5 m).
+//! - `one`: one seedling in one voxel (the single-occupant reduction).
 //! - `two`: two seedlings in one voxel.
 //! - `block`: a 5 × 5 grid of seedlings at 1 m spacing around the centre.
 //!
@@ -50,6 +51,9 @@ fn main() {
             for _ in 0..3 {
                 g.add_tree(c, c, iz, q);
             }
+        }
+        "one" => {
+            g.add_tree(c, c, iz, q);
         }
         "two" => {
             for _ in 0..2 {
@@ -100,8 +104,8 @@ fn main() {
         let tallest = r.trees.iter().map(|t| t.height_m).fold(0.0, f64::max);
         eprintln!("summary mode={mode} year={} trees={} tallest_m={tallest:.3} total_leaf_m2={leaf:.3}", r.year, r.trees.len());
         eprintln!(
-            "summary shared_voxels={} max_occupants={} max_lai_m2_m2={:.3} lad_max_m2_m3={LAD_MAX_M2_M3} lad_cap_hits={}",
-            r.shared_voxels, r.max_occupants, r.max_lai, r.lad_cap_hits
+            "summary shared_voxels={} max_occupants={} max_lai_m2_m2={:.3} lad_max_m2_m3={LAD_MAX_M2_M3} lad_cap_hits={} pack_refusals={} lad_pack_m2_m3={}",
+            r.shared_voxels, r.max_occupants, r.max_lai, r.lad_cap_hits, r.pack_refusals, g.config().crowd.lad_pack_m2_m3
         );
         eprintln!("gate_carbon max_abs_residual_g_c={max_residual:.3e}");
         eprintln!("gate_share max_rel_err={max_share_err:.3e} (tolerance 1e-9)");

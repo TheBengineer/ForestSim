@@ -18,11 +18,16 @@
 //!   with `q = A_tot / L_tot` the same for every occupant.
 //!
 //! Leaves change in quanta `dq` (one seedling leaf volume, `lad_seed · v³`), at most one
-//! per occupant per year. An occupant decides on its marginal payback with the other
-//! occupants' leaf held at the start-of-year value and the voxel's lagged entering
-//! light (an EMA, as in `grow.rs`). It adds a quantum when the marginal payback is at
-//! least `c_br · dq`, and drops one when the marginal payback of its last quantum is
-//! below `−keep_margin`. Decisions use the start-of-year state and apply at once.
+//! per occupant per year. Every occupant of a voxel shares the voxel's own marginal
+//! return (the difference of two voxel paybacks at the start-of-year total, with the
+//! lagged entering light, an EMA as in `grow.rs`). There is no transfer term: a tree's
+//! share of the voxel light is not differentiated with respect to other trees' leaf.
+//! Alone in its voxel a tree gets the single-owner marginal, bitwise. An occupant adds a
+//! quantum when that return is at least `c_br · dq + add_margin`, and drops its last
+//! quantum when it falls below `−keep_margin`. Adds are ranked by return and taken
+//! within each tree's carbon budget and the voxel's packing limit. Decisions use the
+//! start-of-year state (Jacobi). The crowding factor `eps` (see [`CrowdParams`]) scales
+//! a super-dense voxel's gross assimilation.
 //!
 //! Growth: each tree may claim a free voxel, or one occupied by other trees, that is
 //! face-adjacent to one of its occupied voxels. The score is the payback of a seedling
@@ -32,7 +37,8 @@
 //! claim one voxel in a year, up to [`MAX_OCCUPANTS`] and the leaf cap.
 //!
 //! Safety limits: leaf area per voxel is capped at `LAD_MAX_M2_M3 · v³` (refused adds are
-//! counted in `lad_cap_hits`), and a voxel holds at most [`MAX_OCCUPANTS`] trees.
+//! counted in `lad_cap_hits`, a tripwire), the packing limit `crowd.lad_pack_m2_m3` refuses
+//! adds past it (counted in `pack_refusals`), and a voxel holds at most [`MAX_OCCUPANTS`] trees.
 //!
 //! Units: SI. Light is mol PAR per m² of ground over the pass period. Carbon is g C.
 //! Leaf area is m². Lengths are m. Only the summer and sky passes carry light (the
@@ -46,6 +52,79 @@ use crate::grow::{CarbonLedger, GrowConfig};
 use crate::leaf::LeafParams;
 use crate::light::directions::{sky_pass, summer_pass, DirConfig};
 use crate::light::{Direction, Pass, PerPass};
+use crate::params::Params;
+
+/// Registry rows of the crowding penalty and the leaf economy (all `tuned`, all
+/// placeholders until fitted). Defaults are the code values.
+pub const PARAM_CROWD_LAD_PACK: &str = "crowd_lad_pack_m2_m3";
+pub const PARAM_CROWD_EPS_MAX: &str = "crowd_eps_penalty_max";
+pub const PARAM_CROWD_EPS_HALF: &str = "crowd_eps_half_m2_m3";
+pub const PARAM_LEAF_ADD_MARGIN: &str = "leaf_add_margin_g_c";
+
+/// Crowding and leaf-economy parameters of the shared-voxel model. `[ph]` throughout.
+///
+/// The crowding penalty is zero at or below the packing limit `lad_pack_m2_m3`. Above
+/// it, a voxel's gross assimilation is multiplied by `eps = 1 − pen_max · s / (s + half)`
+/// with `s = LAD − lad_pack` (a saturating response: it approaches `1 − pen_max` for very
+/// dense voxels). Adds that would take a voxel above the packing limit are refused and
+/// counted. The default limit 6 lies below the tripwire [`LAD_MAX_M2_M3`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CrowdParams {
+    /// Packing limit on leaf area density, m² m⁻³. PLACEHOLDER 6.0.
+    pub lad_pack_m2_m3: f64,
+    /// Largest fractional loss of gross assimilation in a super-dense voxel. PLACEHOLDER 0.3.
+    pub eps_penalty_max: f64,
+    /// Excess density (m² m⁻³ above the packing limit) at which half the largest penalty
+    /// applies. PLACEHOLDER 1.0.
+    pub eps_half_m2_m3: f64,
+    /// Margin added to the carrying cost before a tree adds a quantum, g C. A tree adds
+    /// when its marginal return is at least `branch cost + margin`. PLACEHOLDER 0.0
+    /// (the code rule before this row existed).
+    pub add_margin_g_c: f64,
+}
+
+impl Default for CrowdParams {
+    fn default() -> Self {
+        CrowdParams { lad_pack_m2_m3: 6.0, eps_penalty_max: 0.3, eps_half_m2_m3: 1.0, add_margin_g_c: 0.0 }
+    }
+}
+
+impl CrowdParams {
+    /// Read the four registry rows; a missing row keeps its default.
+    pub fn from_params(params: &Params) -> Result<CrowdParams, String> {
+        let d = CrowdParams::default();
+        let c = CrowdParams {
+            lad_pack_m2_m3: params.value_or(PARAM_CROWD_LAD_PACK, d.lad_pack_m2_m3)?,
+            eps_penalty_max: params.value_or(PARAM_CROWD_EPS_MAX, d.eps_penalty_max)?,
+            eps_half_m2_m3: params.value_or(PARAM_CROWD_EPS_HALF, d.eps_half_m2_m3)?,
+            add_margin_g_c: params.value_or(PARAM_LEAF_ADD_MARGIN, d.add_margin_g_c)?,
+        };
+        if !(c.lad_pack_m2_m3.is_finite() && c.lad_pack_m2_m3 > 0.0 && c.lad_pack_m2_m3 <= LAD_MAX_M2_M3) {
+            return Err(format!("{PARAM_CROWD_LAD_PACK} must lie in (0, {LAD_MAX_M2_M3}]"));
+        }
+        if !(c.eps_penalty_max.is_finite() && (0.0..1.0).contains(&c.eps_penalty_max)) {
+            return Err(format!("{PARAM_CROWD_EPS_MAX} must lie in [0, 1)"));
+        }
+        if !(c.eps_half_m2_m3.is_finite() && c.eps_half_m2_m3 > 0.0) {
+            return Err(format!("{PARAM_CROWD_EPS_HALF} must be finite and > 0"));
+        }
+        if !c.add_margin_g_c.is_finite() {
+            return Err(format!("{PARAM_LEAF_ADD_MARGIN} must be finite"));
+        }
+        Ok(c)
+    }
+
+    /// Crowding factor `eps` for a voxel of leaf area density `lad` (m² m⁻³). Exactly 1
+    /// at or below the packing limit.
+    pub fn eps(&self, lad: f64) -> f64 {
+        let s = lad - self.lad_pack_m2_m3;
+        if s > 0.0 {
+            1.0 - self.eps_penalty_max * s / (s + self.eps_half_m2_m3)
+        } else {
+            1.0
+        }
+    }
+}
 
 /// Safety cap on leaf area density in a voxel, m² m⁻³. Adds beyond it are refused and
 /// counted. A normal run never reaches it.
@@ -185,8 +264,10 @@ pub struct SharedYearReport {
     pub max_lai: f64,
     /// Largest relative error of `Σ A_i` against `A_tot` over all voxels this year.
     pub max_share_err: f64,
-    /// Cumulative count of leaf adds refused by the `LAD_MAX_M2_M3` cap.
+    /// Cumulative count of leaf adds refused by the `LAD_MAX_M2_M3` cap (tripwire).
     pub lad_cap_hits: u64,
+    /// Cumulative count of leaf adds refused by the packing limit `crowd.lad_pack_m2_m3`.
+    pub pack_refusals: u64,
 }
 
 /// Per-tree state of the grid, computed from the voxels.
@@ -359,19 +440,21 @@ struct Econ {
 }
 
 impl Econ {
-    /// Payback of `l` m² of leaf when the voxel's leaf total is `l_other + l` and the
-    /// entering light is `lag` (summer, sky). Same form as `leaf::payback_g_c` with the
-    /// occupant's share of the voxel light.
-    fn payback(&self, lag: (f64, f64), chord: (f64, f64), l_other: f64, l: f64) -> f64 {
-        if !(l > LEAF_EPS_M2) {
+    /// Payback of a voxel holding `lt` m² of leaf in total, with the entering light `lag`
+    /// (summer, sky) and the crowding factor `eps`. It is the same number for every
+    /// occupant, so a tree's marginal return on a quantum is the difference of two voxel
+    /// paybacks. Alone in the voxel (one tree) it is the single-owner payback, term for
+    /// term.
+    fn voxel_payback(&self, lag: (f64, f64), chord: (f64, f64), lt: f64, crowd: &CrowdParams) -> f64 {
+        if !(lt > LEAF_EPS_M2) {
             return 0.0;
         }
-        let lt = l_other.max(0.0) + l;
         let a = absorbed_oblique(lag.0, lt, self.v, self.omega, chord.0)
             + absorbed_oblique(lag.1, lt, self.v, self.omega, chord.1);
-        let share = a * l / lt;
-        let gross = carbon::cell_assimilation(share, l, Pass::Summer, &self.cp, &self.env);
-        self.lifespan * (gross - l * self.maint) - l * self.build
+        let share = a * lt / lt;
+        let eps = crowd.eps(lt / (self.v * self.v * self.v));
+        let gross = carbon::cell_assimilation(share, lt, Pass::Summer, &self.cp, &self.env) * eps;
+        self.lifespan * (gross - lt * self.maint) - lt * self.build
     }
 }
 
@@ -385,6 +468,7 @@ pub struct SharedGrid {
     trees: Vec<SharedTree>,
     year: u32,
     lad_cap_hits: u64,
+    pack_refusals: u64,
 }
 
 impl SharedGrid {
@@ -396,7 +480,7 @@ impl SharedGrid {
         assert!(cfg.nz >= 4, "need at least 4 voxel layers");
         assert!((0.0..=1.0).contains(&cfg.clumping), "clumping must lie in [0, 1]");
         let hd = alloc::hd_ratio(&HdSpec::for_species(cfg.species), 0.0);
-        SharedGrid { cfg, n, hd, voxels: BTreeMap::new(), trees: Vec::new(), year: 0, lad_cap_hits: 0 }
+        SharedGrid { cfg, n, hd, voxels: BTreeMap::new(), trees: Vec::new(), year: 0, lad_cap_hits: 0, pack_refusals: 0 }
     }
 
     /// Leaf area of one growth or leaf quantum, m² (`lad_seed · v³`).
@@ -456,6 +540,11 @@ impl SharedGrid {
     /// Cumulative count of leaf adds refused by the LAD cap.
     pub fn lad_cap_hits(&self) -> u64 {
         self.lad_cap_hits
+    }
+
+    /// Cumulative count of leaf adds refused by the packing limit.
+    pub fn pack_refusals(&self) -> u64 {
+        self.pack_refusals
     }
 
     fn leaf_carbon_per_m2(&self) -> f64 {
@@ -593,7 +682,8 @@ impl SharedGrid {
         let mut maint_t = vec![0.0; ntree];
         let mut turn_t = vec![0.0; ntree];
         let mut absorbed_t = vec![0.0; ntree];
-        let mut decisions: Vec<(usize, usize, f64)> = Vec::new(); // (voxel id, tree, delta)
+        let mut drops: Vec<(usize, usize, f64)> = Vec::new(); // (voxel id, tree, delta < 0)
+        let mut adds: Vec<(f64, usize, f64, usize)> = Vec::new(); // (marginal, voxel id, own leaf, tree)
         let mut shared_voxels = 0usize;
         let mut max_occupants = 0usize;
         let mut max_lai: f64 = 0.0;
@@ -611,6 +701,11 @@ impl SharedGrid {
                 shared_voxels += 1;
             }
             max_occupants = max_occupants.max(vx.occupants.len());
+            // The voxel's own marginal return on one quantum, the same for every occupant
+            // (Jacobi: from the start-of-year total). Alone in the voxel it is the
+            // single-owner marginal.
+            let pb_here = econ.voxel_payback(lag, chord, lt, &cfg.crowd);
+            let m_add = econ.voxel_payback(lag, chord, lt + dq, &cfg.crowd) - pb_here;
             let mut sum_share = 0.0;
             for o in &vx.occupants {
                 let l = o.leaf_area_m2;
@@ -623,23 +718,18 @@ impl SharedGrid {
                     maint_t[t] += l * econ.maint;
                     turn_t[t] += carbon::annual_turnover_g_c(l, &cfg.carbon);
                 }
-                let l_other = (lt - l).max(0.0);
-                let mut delta = 0.0;
                 if l > 0.0 {
-                    let m_last = econ.payback(lag, chord, l_other, l)
-                        - econ.payback(lag, chord, l_other, (l - dq).max(0.0));
-                    if m_last < -lp.keep_margin_g_c {
-                        delta = -l.min(dq);
+                    // One quantum at most: drop the occupant's last quantum when its voxel
+                    // marginal falls below the keep margin.
+                    let d = l.min(dq);
+                    let m_drop = pb_here - econ.voxel_payback(lag, chord, (lt - d).max(0.0), &cfg.crowd);
+                    if m_drop < -lp.keep_margin_g_c {
+                        drops.push((id, t, -d));
+                        continue;
                     }
                 }
-                if delta == 0.0 {
-                    let m_next = econ.payback(lag, chord, l_other, l + dq) - econ.payback(lag, chord, l_other, l);
-                    if m_next >= cbr * dq {
-                        delta = dq;
-                    }
-                }
-                if delta != 0.0 {
-                    decisions.push((id, t, delta));
+                if m_add >= cbr * dq + cfg.crowd.add_margin_g_c {
+                    adds.push((m_add, id, l, t));
                 }
             }
             if a_all > 0.0 {
@@ -647,7 +737,11 @@ impl SharedGrid {
             }
         }
 
-        // 2. Apply the leaf decisions. Adds are refused above the LAD cap.
+        // 2. Apply the leaf decisions. Drops first. Adds are ranked by marginal return (ties
+        //    by voxel id, then the occupant's own leaf area (larger first), then tree id, so
+        //    occupants that differ in state are not ranked by index). A tree takes an add while it can pay the build cost
+        //    from its budget, and a voxel takes it while it stays under the packing limit.
+        //    The LAD tripwire is checked too and counted.
         let mut added = vec![0usize; ntree];
         let mut dropped = vec![0usize; ntree];
         let mut leaf_new_t = vec![0.0; ntree];
@@ -656,24 +750,7 @@ impl SharedGrid {
         let mut litter_t = vec![0.0; ntree];
         let mut branch_t = vec![0.0; ntree];
         let mut grown = vec![0usize; ntree];
-        // Proposed adds per voxel. A voxel whose proposed adds would pass the cap refuses
-        // all of them, so the refusal does not depend on tree index.
-        let mut adds_in: BTreeMap<usize, f64> = BTreeMap::new();
-        for &(id, _, delta) in &decisions {
-            if delta > 0.0 {
-                *adds_in.entry(id).or_insert(0.0) += delta;
-            }
-        }
-        let over: BTreeSet<usize> = adds_in
-            .iter()
-            .filter(|(id, extra)| self.voxels[id].leaf_total() + **extra > cap_leaf * (1.0 + 1e-12))
-            .map(|(&id, _)| id)
-            .collect();
-        for (id, t, delta) in decisions {
-            if delta > 0.0 && over.contains(&id) {
-                self.lad_cap_hits += 1;
-                continue;
-            }
+        for (id, t, delta) in drops {
             let vx = self.voxels.get_mut(&id).expect("occupied voxel");
             let o = vx.occupants.iter_mut().find(|o| o.tree == t).expect("occupant");
             let mut new = o.leaf_area_m2 + delta;
@@ -681,15 +758,43 @@ impl SharedGrid {
                 new = 0.0;
             }
             o.leaf_area_m2 = new;
-            if delta > 0.0 {
-                added[t] += 1;
-                leaf_new_t[t] += delta * leafc;
-                construction_t[t] += delta * (econ.build - leafc);
-                regrow_t[t] += delta * econ.build;
-            } else {
-                dropped[t] += 1;
-                litter_t[t] += -delta * leafc;
+            dropped[t] += 1;
+            litter_t[t] += -delta * leafc;
+        }
+        let mut tot_now: BTreeMap<usize, f64> = self.voxels.iter().map(|(&id, vx)| (id, vx.leaf_total())).collect();
+        let budget_add: Vec<f64> = (0..ntree).map(|t| (gross_t[t] - maint_t[t] - turn_t[t]).max(0.0)).collect();
+        let mut spent_add = vec![0.0; ntree];
+        let pack_cap = cfg.crowd.lad_pack_m2_m3 * v.powi(3);
+        adds.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .expect("finite marginal")
+                .then(a.1.cmp(&b.1))
+                .then(b.2.partial_cmp(&a.2).expect("finite leaf"))
+                .then(a.3.cmp(&b.3))
+        });
+        for (_, id, _, t) in adds {
+            let cost = econ.build * dq;
+            if spent_add[t] + cost > budget_add[t] {
+                continue;
             }
+            let total = tot_now[&id];
+            if total + dq > cap_leaf * (1.0 + 1e-12) {
+                self.lad_cap_hits += 1;
+                continue;
+            }
+            if total + dq > pack_cap * (1.0 + 1e-12) {
+                self.pack_refusals += 1;
+                continue;
+            }
+            spent_add[t] += cost;
+            tot_now.insert(id, total + dq);
+            let vx = self.voxels.get_mut(&id).expect("occupied voxel");
+            let o = vx.occupants.iter_mut().find(|o| o.tree == t).expect("occupant");
+            o.leaf_area_m2 += dq;
+            added[t] += 1;
+            leaf_new_t[t] += dq * leafc;
+            construction_t[t] += dq * (econ.build - leafc);
+            regrow_t[t] += dq * econ.build;
         }
 
         // 3. Growth. Score each candidate with the start-of-year light, then accept in
@@ -698,7 +803,9 @@ impl SharedGrid {
         for &(cid, t) in &cand {
             let e = &e_map[&cid];
             let lc = total_of.get(&cid).copied().unwrap_or(0.0);
-            let pi_c = econ.payback((e.flux.summer, e.flux.sky), (e.chord.summer, e.chord.sky), lc, dq);
+            let lag = (e.flux.summer, e.flux.sky);
+            let chord = (e.chord.summer, e.chord.sky);
+            let pi_c = econ.voxel_payback(lag, chord, lc + dq, &cfg.crowd) - econ.voxel_payback(lag, chord, lc, &cfg.crowd);
             if pi_c < cbr * dq {
                 continue;
             }
@@ -731,7 +838,7 @@ impl SharedGrid {
                 Some(x) => (x.occupants.len(), x.leaf_total()),
                 None => (0, 0.0),
             };
-            if count >= MAX_OCCUPANTS || total + dq > cap_leaf {
+            if count >= MAX_OCCUPANTS || total + dq > cap_leaf || total + dq > pack_cap * (1.0 + 1e-12) {
                 continue;
             }
             spent[t] += cost_each;
@@ -812,6 +919,7 @@ impl SharedGrid {
             max_lai,
             max_share_err,
             lad_cap_hits: self.lad_cap_hits,
+            pack_refusals: self.pack_refusals,
         }
     }
 }

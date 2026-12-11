@@ -40,6 +40,7 @@ use crate::light::directions::{sky_pass, summer_pass, DirConfig};
 use crate::light::{Direction, Pass, PerPass};
 use crate::params::Params;
 use crate::sim::{CLUMPING, LIGHT_EMA_WEIGHT, PARAM_PAR_SCALE, PARAM_VOXEL, PAR_SCALE_DEFAULT};
+use crate::grow_shared::CrowdParams;
 use crate::species::Species;
 
 /// Seedling leaf-area density, m² m⁻³. Same value as the recruit default
@@ -197,6 +198,9 @@ pub struct GrowConfig {
     pub seed: u64,
     /// EMA weight on the new year's light (`sim::LIGHT_EMA_WEIGHT`).
     pub light_ema_weight: f64,
+    /// Crowding and leaf-economy rows of the shared-voxel model (`grow_shared`). Unused
+    /// by the single-owner model.
+    pub crowd: CrowdParams,
 }
 
 impl GrowConfig {
@@ -220,6 +224,7 @@ impl GrowConfig {
             env: CarbonEnv::default(),
             seed,
             light_ema_weight: LIGHT_EMA_WEIGHT,
+            crowd: CrowdParams::default(),
         }
     }
 
@@ -254,6 +259,7 @@ impl GrowConfig {
             knots.push((x, y));
         }
         cfg.overhang = OverhangCurve::try_new(&knots)?;
+        cfg.crowd = CrowdParams::from_params(params)?;
         Ok(cfg)
     }
 

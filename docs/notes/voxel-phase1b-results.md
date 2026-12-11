@@ -164,3 +164,80 @@ sits at the cap, not at an economic equilibrium.
 4. Ray box is capped at `side/2 − v` about the torus centre. Stands wider than the cap would
    truncate shading. Not reached in these runs.
 5. Speed is measured only at the three sizes above. Per-tree cost is not separated.
+
+## Update: crowding leaf economy (shared voxels, decisions and packing)
+
+Code: `tools/ne-beta/src/grow_shared.rs` (`CrowdParams`, `Econ::voxel_payback`, step 1 and 2),
+tests `tools/ne-beta/tests/grow_crowd.rs`, example mode `one` (single seedling).
+Registry rows added (tuned, placeholders marked `[ph]`): `crowd_lad_pack_m2_m3` (6.0),
+`crowd_eps_penalty_max` (0.3), `crowd_eps_half_m2_m3` (1.0), `leaf_add_margin_g_c` (0). Count 105 to 109.
+No old values: these are new rows. `leaf_keep_margin_g_c` keeps its meaning.
+
+What changed:
+
+1. Decisions use the voxel's own marginal return, the same number for every occupant. The return of
+   one quantum is `PB(L + dq) − PB(L)`, with `PB` the payback of the whole voxel. The per-tree transfer
+   term is gone. Alone in a voxel this equals the old single-owner marginal, term for term.
+2. Jacobi: all decisions use start-of-year totals. Each occupant adds or drops at most one quantum.
+   Drop when the voxel marginal of its last quantum is below `−keep_margin`. Add when the marginal
+   return is at least `branch cost + leaf_add_margin`.
+3. Adds are ranked by return (ties by voxel id, then the occupant's own leaf area, larger first, then
+   tree id). A tree takes an add only while its gross less maintenance and turnover covers the build
+   cost of all its adds. A voxel takes an add only while it stays under the packing limit.
+4. Packing limit `crowd_lad_pack_m2_m3`: adds past it are refused and counted in `pack_refusals`. The
+   LAD tripwire (8 m² m⁻³) stays as the assertion, counted in `lad_cap_hits`.
+5. Crowding factor `eps` scales a voxel's gross assimilation by `1 − pen·s/(s + half)`, `s` the LAD above
+   the packing limit. It is exactly 1 at or below the limit. Deviation from the brief: `eps` is a function
+   of LAD excess, not of absorbed light `I`. A light-based `eps` would change single-tree output at normal
+   light, which the reduction rule forbids. Because the packing limit refuses adds first, `eps` never acts
+   in the runs below (`s` stays at zero). It is kept as the soft part of the rule for when the limit is raised.
+6. Carbon: each tree's ledger still closes (gross, maintenance, turnover, construction, leaf transfer,
+   branch, litter, pool change). Max residual 4.4e-11 g C on the 30-year runs.
+
+Not built from the brief, with reasons:
+
+- Equal occupants converge to the same voxel total within N·q: not tested. A check on the centre column
+  was vacuous, because the seedling leaves that column in the first years (the voxel is empty at year 25).
+- Adding an occupant never raises the equilibrium total: not tested in the grid for the same reason. By
+  construction the voxel marginal depends only on the total, so an occupant changes the total only through
+  the Jacobi step (up to N·q per year). No numeric check was run.
+- Permutation invariance: tested for four distinct seedlings, two orders, 12 years. Per-tree and per-voxel
+  totals agree to 1e-9 relative. Byte-identical output is not claimed: float sums follow occupant order.
+
+## Tests
+
+`cargo test --release`: all pass (lib 286, `grow_shared` 10, `grow_crowd` 3, others unchanged).
+
+| Test | Result |
+|---|---|
+| one tree in a voxel matches the pre-change output | 12-year `grow_shared --mode one` CSV is byte-identical to the output before the change (`cmp`). Printed to 3 decimals, so this checks the reduction at print precision, not bit for bit |
+| no period-2 chattering after the transient | three occupants, 30 years, centre voxel: no alternation run of 6 years, pass |
+| carbon ledger closes, relative 1e-9, every tree, every year | five trees, 15 years, pass |
+| permutation invariance (4 seedlings, two orders) | voxel totals and per-tree leaf agree to 1e-9 relative, pass |
+
+## Runs (30 years, seed 1, short single runs)
+
+| Mode | Leaf m² (before) | Leaf m² (now) | Max voxel LAI m²/m² (before) | Max LAI now | LAD cap hits | Pack refusals | Max ledger residual g C |
+|---|---|---|---|---|---|---|---|
+| three | 2812 | 2282 | 3.75 | 3.00 | 0 | 0 | 2.9e-11 |
+| block (25 trees) | 4437 | 3754 | 4.00 | 3.00 | 0 | 12155 | 4.4e-11 |
+
+Leaves in the block: 4 of 25 trees have no leaf at year 30 (before: 10 of 25). Interior trees still lose
+leaves; this is the same finding as before.
+
+## Gate check (phase 1b, this update)
+
+| Gate | Result | Verdict |
+|---|---|---|
+| S1 light conservation | max relative error 4.0e-16 (block), 2.8e-16 (three) | PASS |
+| S4 carbon closes | residual below 5e-11 g C | PASS |
+| S5 determinism | unit and grid tests pass | PASS |
+| S6 single-owner baseline (`grow_single`) | `grow.rs` untouched; lib suite passes | PASS |
+| S7 identical trees grow alike | `identical_trees_in_one_voxel_grow_alike_every_year` passes | PASS |
+| S8 LAD stays below the tripwire | 0 cap hits. The packing limit (6) now binds in the block: 12155 refusals | PASS (cap) / the packing limit binds |
+| S9 economics, not the cap, bound the LAI | the LAI sits at the packing limit (3.0 = LAD 6), not at an economic equilibrium | FAIL |
+
+S9 still fails. The packing limit now sets the LAI, not the economics. The shared-voxel marginal is still
+positive at the limit at this light. That is the same finding as before, one step lower. Tuning
+`crowd_lad_pack_m2_m3` and `crowd_eps_penalty_max` is the next step. Sun brightness (`par_scale`), voxel size
+(`voxel_m`) and the overhang knots were already tunable rows.

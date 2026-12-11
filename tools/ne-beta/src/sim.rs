@@ -185,6 +185,18 @@ pub fn light_model(kind: LightKind, s: &Settings) -> Result<Box<dyn LightModel>,
     }
 }
 
+/// Refuse a `--set` name that the selected light model never reads. The engine records
+/// every registry name it reads (`Params::was_read`), so a name left unread is a setting
+/// with no effect in this run, for example `voxel_m` under `--light c2`.
+pub fn check_set_reads(params: &Params, sets: &[(String, String)], light: LightKind) -> Result<(), String> {
+    for (name, _) in sets {
+        if !params.was_read(name) {
+            return Err(format!("--set {name}: the {} light model never reads this parameter", light.name()));
+        }
+    }
+    Ok(())
+}
+
 /// C3 wrapped around R0. The jitter and scramble are fixed by the run seed and the
 /// year, so each year gets fresh sample points (C3Config::new). The year is read from
 /// the stand, which the annual loop sets before each call.
@@ -310,7 +322,8 @@ impl Settings {
         let par_scale = get(PARAM_PAR_SCALE, PAR_SCALE_DEFAULT)?;
         let background_prob = get(PARAM_BACKGROUND, BACKGROUND_DEFAULT)?;
         let light_ray_m = get(PARAM_LIGHT_RAY, RAY_M_DEFAULT)?;
-        let voxel_m = get(PARAM_VOXEL, VOXEL_M_DEFAULT)?;
+        // The C1 voxel side is read only under the C1 light (see `check_set_reads`).
+        let voxel_m = if options.light == LightKind::C1 { get(PARAM_VOXEL, VOXEL_M_DEFAULT)? } else { VOXEL_M_DEFAULT };
 
         if !(site.fertility.is_finite() && site.fertility >= 0.0) {
             return Err("fertility must be finite and ≥ 0".into());
@@ -358,6 +371,9 @@ impl Settings {
         if !(leaf_projection_g.is_finite() && leaf_projection_g > 0.0 && leaf_projection_g <= 1.0) {
             return Err("leaf_projection_g must lie in (0, 1]".into());
         }
+        // The C3 rules and the C3 share are read only under the C3 light, so a --set of
+        // them under any other light is a setup error (`check_set_reads`).
+        let c3_active = options.light == LightKind::C3;
         let whole = |name: &str, default: f64| -> Result<usize, String> {
             let v = get(name, default)?;
             if !(v.is_finite() && v >= 1.0 && v.fract() == 0.0) {
@@ -365,14 +381,19 @@ impl Settings {
             }
             Ok(v as usize)
         };
-        let c3_rules = crate::light::c3_cv::C3Rules {
-            min_reduced: whole("c3_min_reduced_directions", 2.0)?,
-            min_budget: whole("c3_min_pass_budget", 2.0)?,
-            cheap_share: get("c3_cv_cheap_share", 0.25)?,
+        let c3_rules = if c3_active {
+            let rules = crate::light::c3_cv::C3Rules {
+                min_reduced: whole("c3_min_reduced_directions", 2.0)?,
+                min_budget: whole("c3_min_pass_budget", 2.0)?,
+                cheap_share: get("c3_cv_cheap_share", 0.25)?,
+            };
+            if !(rules.cheap_share > 0.0 && rules.cheap_share < 1.0) {
+                return Err("c3_cv_cheap_share must lie in (0, 1)".into());
+            }
+            rules
+        } else {
+            crate::light::c3_cv::C3Rules::default()
         };
-        if !(c3_rules.cheap_share > 0.0 && c3_rules.cheap_share < 1.0) {
-            return Err("c3_cv_cheap_share must lie in (0, 1)".into());
-        }
         let n_cells = site.block_side_m / floor_cell_m;
         if !(floor_cell_m.is_finite() && floor_cell_m > 0.0) || (n_cells.round() * floor_cell_m - site.block_side_m).abs() > 1e-9 {
             return Err(format!("floor_grid_m {floor_cell_m} must divide the {} m block", site.block_side_m));
@@ -457,7 +478,11 @@ impl Settings {
             stem_fraction: params.value_or("stem_fraction", STEM_FRACTION)?,
             light_ema_weight: params.value_or("light_ema_weight", LIGHT_EMA_WEIGHT)?,
             demo_sapwood_fraction: params.value_or("demo_sapwood_fraction", DEMO_SAPWOOD_FRACTION)?,
-            c3_max_fraction: params.value_or("c3_max_fraction", crate::light::c3_cv::DEFAULT_MAX_FRACTION)?,
+            c3_max_fraction: if c3_active {
+                params.value_or("c3_max_fraction", crate::light::c3_cv::DEFAULT_MAX_FRACTION)?
+            } else {
+                crate::light::c3_cv::DEFAULT_MAX_FRACTION
+            },
             stand_output_min_dbh_cm: params.value_or("stand_output_min_dbh_cm", DBH_MIN_STAND_CM)?,
             background_prob,
             par_scale,
@@ -1125,8 +1150,17 @@ pub fn stand_description(kind: &str, stand: &Stand) -> String {
     format!("{kind};n={};seed_input={}", stand.trees.len(), stand.seed_input_per_m2_yr)
 }
 
-/// Build the manifest for a run. `threads` is recorded but not hashed.
-pub fn manifest(params: &Params, registry_version: u64, s: &Settings, stand_desc: &str, git_commit: &str) -> Manifest {
+/// Build the manifest for a run. `threads` is recorded but not hashed. `set_values` are the
+/// applied `--set` pairs, recorded as `set_values` and not hashed (`params_hash` covers
+/// their values).
+pub fn manifest(
+    params: &Params,
+    registry_version: u64,
+    s: &Settings,
+    stand_desc: &str,
+    git_commit: &str,
+    set_values: &[(String, String)],
+) -> Manifest {
     let site = &s.site;
     let species_config = Species::ALL
         .iter()
@@ -1170,6 +1204,7 @@ pub fn manifest(params: &Params, registry_version: u64, s: &Settings, stand_desc
         ),
         seed: s.options.seed,
         threads: s.options.threads as u32,
+        set_values: set_values.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(";"),
     }
 }
 
@@ -1247,7 +1282,7 @@ pub fn verify_run(dir: &Path) -> Result<String, String> {
     let mut stored_hash = None;
     for (k, v) in &pairs {
         match k.as_str() {
-            "threads" => {}
+            "threads" | "set_values" => {}
             "manifest_hash" => stored_hash = Some(v.clone()),
             _ => {
                 canonical.push_str(k);
@@ -1668,7 +1703,7 @@ mod tests {
         let mut stand = demo(&s);
         let desc = stand_description("demo", &stand);
         let out = run(&mut stand, &s, &OpenSky).unwrap();
-        let m = manifest(&params(), 0x0123, &s, &desc, "test");
+        let m = manifest(&params(), 0x0123, &s, &desc, "test", &[]);
         let dir = std::env::temp_dir().join(format!("ne_beta_verify_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         write_run(&dir, &out, &m).unwrap();
@@ -1869,7 +1904,7 @@ mod tests {
         let mut stand = demo(&s);
         let desc = stand_description("demo", &stand);
         let out = run(&mut stand, &s, &OpenSky).unwrap();
-        let m = manifest(&params(), 0x0123, &s, &desc, "test");
+        let m = manifest(&params(), 0x0123, &s, &desc, "test", &[]);
         let dir = std::env::temp_dir().join(format!("ne_beta_sim_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         write_run(&dir, &out, &m).unwrap();
@@ -1882,13 +1917,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A `--set` name the selected light never reads is refused at setup, and the error
+    /// names the key and the light. The same key read by its own light passes.
+    #[test]
+    fn unread_set_key_is_an_error_for_the_light_that_ignores_it() {
+        let reg = Registry::parse(include_str!("../../tuning/registry.csv")).expect("real registry parses");
+        let set = |name: &str| vec![(name.to_string(), "1.0".to_string())];
+        let p = Params::parse("voxel_m = 1.0\n", &reg).expect("parameters parse");
+        let c2 = Settings::new(&p, RunOptions { light: LightKind::C2, ..RunOptions::default() }).expect("c2 settings");
+        assert!(!p.was_read("voxel_m"), "c2 does not read voxel_m");
+        assert_eq!(c2.voxel_m, VOXEL_M_DEFAULT);
+        let err = check_set_reads(&p, &set("voxel_m"), LightKind::C2).expect_err("voxel_m under c2 is unread");
+        assert!(err.contains("voxel_m") && err.contains("c2"), "{err}");
+
+        let p = Params::parse("voxel_m = 1.0\n", &reg).expect("parameters parse");
+        Settings::new(&p, RunOptions { light: LightKind::C1, ..RunOptions::default() }).expect("c1 settings");
+        check_set_reads(&p, &set("voxel_m"), LightKind::C1).expect("c1 reads voxel_m");
+
+        // C3 rules are read under C3 only.
+        let p = Params::parse("c3_cv_cheap_share = 0.3\n", &reg).expect("parameters parse");
+        Settings::new(&p, RunOptions { light: LightKind::C2, ..RunOptions::default() }).expect("c2 settings");
+        let err = check_set_reads(&p, &set("c3_cv_cheap_share"), LightKind::C2).expect_err("c3 rule under c2");
+        assert!(err.contains("c3_cv_cheap_share") && err.contains("c2"), "{err}");
+        let p = Params::parse("c3_cv_cheap_share = 0.3\n", &reg).expect("parameters parse");
+        Settings::new(&p, RunOptions { light: LightKind::C3, ..RunOptions::default() }).expect("c3 settings");
+        check_set_reads(&p, &set("c3_cv_cheap_share"), LightKind::C3).expect("c3 reads its rules");
+    }
+
+    /// `set_values` lands in manifest.json, verifies with the run, and is not part of the hash.
+    #[test]
+    fn set_values_are_recorded_in_the_manifest_and_not_hashed() {
+        let s = settings(1, 3);
+        let sets = vec![("voxel_m".to_string(), "1.0".to_string()), ("fertility".to_string(), "0.8".to_string())];
+        let plain = manifest(&params(), 0x0123, &s, "demo", "test", &[]);
+        let with = manifest(&params(), 0x0123, &s, "demo", "test", &sets);
+        assert_eq!(plain.hash_hex(), with.hash_hex(), "set_values is not hashed");
+        assert!(plain.to_json().contains("\"set_values\": \"\""), "empty set_values is still written");
+
+        let mut stand = demo(&s);
+        let desc = stand_description("demo", &stand);
+        let out = run(&mut stand, &s, &OpenSky).unwrap();
+        let m = manifest(&params(), 0x0123, &s, &desc, "test", &sets);
+        let dir = std::env::temp_dir().join(format!("ne_beta_set_values_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        write_run(&dir, &out, &m).unwrap();
+        verify_run(&dir).expect("a run with set_values verifies");
+        let text = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+        let pairs = parse_manifest_json(&text).unwrap();
+        let recorded = pairs.iter().find(|(k, _)| k == "set_values").map(|(_, v)| v.as_str());
+        assert_eq!(recorded, Some("voxel_m=1.0;fertility=0.8"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn manifest_hash_ignores_threads() {
         let s1 = settings(1, 5);
         let s4 = settings(4, 5);
         let desc = "demo;n=16";
-        let a = manifest(&params(), 1, &s1, desc, "x");
-        let b = manifest(&params(), 1, &s4, desc, "x");
+        let a = manifest(&params(), 1, &s1, desc, "x", &[]);
+        let b = manifest(&params(), 1, &s4, desc, "x", &[]);
         assert_eq!(a.hash_hex(), b.hash_hex());
         assert_ne!(a.to_json(), b.to_json(), "threads is still written to manifest.json");
     }

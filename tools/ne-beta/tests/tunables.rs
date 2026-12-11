@@ -189,6 +189,56 @@ fn outputs(params: &Params, light: LightKind) -> String {
     text
 }
 
+/// Verdict of the output-identity audit for one row.
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    /// The setting changed the output.
+    Changed,
+    /// The setting left the output identical to the base.
+    Inert,
+    /// One of the outputs holds only zeros, so the audit cannot judge the row. It is never
+    /// reported as inert.
+    Zero,
+}
+
+/// True when the text holds at least one number and every number in it is zero.
+fn only_zeros(text: &str) -> bool {
+    let mut any = false;
+    for tok in text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))) {
+        if tok.chars().any(|c| c.is_ascii_digit()) {
+            if let Ok(v) = tok.parse::<f64>() {
+                any = true;
+                if v != 0.0 {
+                    return false;
+                }
+            }
+        }
+    }
+    any
+}
+
+/// The audit verdict for a row: zero outputs are checked first, so an all-zero output is
+/// never called inert.
+fn audit_verdict(base: &str, varied: &str) -> Verdict {
+    if only_zeros(base) || only_zeros(varied) {
+        Verdict::Zero
+    } else if base == varied {
+        Verdict::Inert
+    } else {
+        Verdict::Changed
+    }
+}
+
+#[test]
+fn zero_output_is_never_called_inert() {
+    let zeros = "StandRow { basal: 0.0, trees: 0, leaf: [0.0, 0.0e0] }";
+    assert_eq!(audit_verdict(zeros, zeros), Verdict::Zero, "an all-zero output is not inert");
+    assert_eq!(audit_verdict("leaf: 1.5", "leaf: 1.5"), Verdict::Inert);
+    assert_eq!(audit_verdict("leaf: 1.5", "leaf: 2.5"), Verdict::Changed);
+    assert_eq!(audit_verdict("leaf: 0.0", "leaf: 2.5"), Verdict::Zero, "a zero base is not judged either");
+    assert!(!only_zeros("no numbers at all"), "text without numbers is not a zero output");
+}
+
 #[test]
 fn every_tuned_registry_row_round_trips_and_changes_the_output() {
     let registry = Registry::parse(REAL).expect("real registry parses");
@@ -201,6 +251,7 @@ fn every_tuned_registry_row_round_trips_and_changes_the_output() {
     let mut tested = 0;
     let mut skipped = Vec::new();
     let mut unchanged = Vec::new();
+    let mut zero_output = Vec::new();
     for row in registry.rows().filter(|r| r.kind == "tuned" || r.kind == "config") {
         if DOCUMENTATION_ONLY.contains(&row.name.as_str()) {
             continue;
@@ -220,13 +271,20 @@ fn every_tuned_registry_row_round_trips_and_changes_the_output() {
         }
         let light = light_for(&row.name);
         if inert {
+            eprintln!("WARNING: {} is read but leaves the test output unchanged (known inert)", row.name);
             skipped.push(row.name.clone());
-        } else if outputs(&params, light) == base_for(light) {
-            unchanged.push(format!("{} = {alt} ({light:?})", row.name));
+        } else {
+            let varied = outputs(&params, light);
+            match audit_verdict(&base_for(light), &varied) {
+                Verdict::Inert => unchanged.push(format!("{} = {alt} ({light:?})", row.name)),
+                Verdict::Zero => zero_output.push(format!("{} = {alt} ({light:?})", row.name)),
+                Verdict::Changed => {}
+            }
         }
         tested += 1;
     }
     assert!(tested > 90, "only {tested} tuned and config rows tested");
+    assert!(zero_output.is_empty(), "rows whose output is all zeros, so the audit cannot judge them: {zero_output:?}");
     assert!(unchanged.is_empty(), "rows whose setting did not change the output: {unchanged:?}");
     assert_eq!(skipped.len(), KNOWN_INERT.len(), "every known-inert row must be a tuned row");
 }

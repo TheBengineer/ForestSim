@@ -197,6 +197,8 @@ The example registry used by the tests is `tests/fixtures/registry_example.csv`.
 
 - `hash_hex()` is FNV-1a-64 of the canonical text.
 - `threads` is written to `manifest.json` but **excluded from the hash** (see questions).
+- `set_values` (after `threads`) records the applied `--set` pairs as `name=value;...`. It is excluded from the hash, since `params_hash` covers the values. `verify` skips it.
+- `--set` read tracking: a `--set` name the selected light model never reads is an error at setup (`voxel_m` under `c2`, for example). Only `voxel_m` and the `c3_*` rules are read per light; other keys are read under every light.
 - Golden test: `tests/fixtures/manifest_golden.txt`, hash `ce768d0d3954b6c1`.
 
 ### rng (T06, extended in wave 3)

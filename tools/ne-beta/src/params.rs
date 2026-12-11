@@ -14,6 +14,7 @@
 //! file may not set it, and [`Params::get`] reports it as
 //! [`ParamError::Unresolved`]. Every other row needs finite numbers.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -264,10 +265,23 @@ impl std::error::Error for ParamError {}
 /// Resolved parameter set: every resolved registry name maps to a value.
 /// Pending rows are not in the set; they are remembered so that lookups
 /// can say why they have no value.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// The set also records every registry name that the engine reads through
+/// [`Params::get`] (and so through [`Params::value_or`]). Reading the set for
+/// output (`iter`, `to_text`, `hash_hex`) is not a read. The record is used to
+/// refuse a `--set` name that the selected light model never reads.
+#[derive(Clone, Debug)]
 pub struct Params {
     values: BTreeMap<String, f64>,
     pending: BTreeSet<String>,
+    reads: RefCell<BTreeSet<String>>,
+}
+
+/// Equality is over the parameter values only; the read record is not part of it.
+impl PartialEq for Params {
+    fn eq(&self, other: &Params) -> bool {
+        self.values == other.values && self.pending == other.pending
+    }
 }
 
 impl Params {
@@ -324,19 +338,32 @@ impl Params {
             }
             values.insert(name.to_string(), value);
         }
-        Ok(Params { values, pending })
+        Ok(Params { values, pending, reads: RefCell::new(BTreeSet::new()) })
     }
 
     /// Value of a parameter. `UnknownKey` for a name not in the registry;
     /// `Unresolved` for a pending registry row.
     pub fn get(&self, name: &str) -> Result<f64, ParamError> {
         if let Some(v) = self.values.get(name) {
+            self.note_read(name);
             return Ok(*v);
         }
         if self.pending.contains(name) {
+            self.note_read(name);
             return Err(ParamError::Unresolved(name.to_string()));
         }
         Err(ParamError::UnknownKey(None, name.to_string()))
+    }
+
+    fn note_read(&self, name: &str) {
+        self.reads.borrow_mut().insert(name.to_string());
+    }
+
+    /// True when the engine has read this registry name through [`Params::get`] or
+    /// [`Params::value_or`] since the set was parsed (or cloned). A name that is not
+    /// in the registry is never read.
+    pub fn was_read(&self, name: &str) -> bool {
+        self.reads.borrow().contains(name)
     }
 
     /// Value of a parameter, or `default` when the name is not in the registry.

@@ -296,6 +296,9 @@ pub struct Manifest {
     pub seed: u64,
     /// Worker threads (not part of the hash).
     pub threads: u32,
+    /// Applied `--set` pairs as `name=value;...` in the order given (not part of the hash;
+    /// `params_hash` already covers their values).
+    pub set_values: String,
 }
 
 impl Manifest {
@@ -349,6 +352,7 @@ impl Manifest {
             pairs.push((k.to_string(), quoted));
         }
         pairs.push(("threads".into(), self.threads.to_string()));
+        pairs.push(("set_values".into(), json_string(&self.set_values)));
         pairs.push(("manifest_hash".into(), json_string(&self.hash_hex())));
         let body: Vec<String> = pairs
             .iter()
@@ -394,6 +398,7 @@ mod tests {
             sky_config: "n=46;rotation=annual".into(),
             seed: 42,
             threads: 32,
+            set_values: String::new(),
         }
     }
 

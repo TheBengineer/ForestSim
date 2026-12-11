@@ -701,6 +701,7 @@ mod tests {
             sky_config: "n=46;rotation=annual".into(),
             seed,
             threads,
+            set_values: String::new(),
         }
     }
 

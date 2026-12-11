@@ -36,7 +36,7 @@ fn usage() -> String {
          \noptions for run, benchmark and export-manifest:\n  \
          --registry <csv>  registry CSV (required)\n  \
          --params <file>   parameter file (optional)\n  \
-         --set <name=value> override one parameter (repeatable; checked against its range)\n  \
+         --set <name=value> override one parameter (repeatable; checked against its range; refused if the light never reads it)\n  \
          --light <name>    open | r0 | c1 | c2 | c3 (default r0)\n  \
          --years <n>       simulated years (default 230)\n  \
          --seed <n>        run seed (default 1)\n  \
@@ -72,7 +72,10 @@ fn parse_num<T: std::str::FromStr>(args: &[String], flag: &str, default: T) -> R
 }
 
 /// Registry and parameter set from `--registry` and the optional `--params`.
-fn load_params(args: &[String]) -> Result<(Registry, Params), String> {
+/// Applied `--set` pairs, in the order given, with the values as written (trimmed).
+type SetPairs = Vec<(String, String)>;
+
+fn load_params(args: &[String]) -> Result<(Registry, Params, SetPairs), String> {
     let reg_path = need(args, "--registry")?;
     let reg_text = std::fs::read_to_string(reg_path).map_err(|e| format!("{reg_path}: {e}"))?;
     let registry = Registry::parse(&reg_text).map_err(|e| format!("{reg_path}: {e}"))?;
@@ -108,7 +111,7 @@ fn load_params(args: &[String]) -> Result<(Registry, Params), String> {
         Some(p) => format!("{p}: {e}"),
         None => e.to_string(),
     })?;
-    Ok((registry, params))
+    Ok((registry, params, sets))
 }
 
 /// Run options from the command line, and the starting-stand name.
@@ -141,7 +144,7 @@ fn git_commit() -> String {
 }
 
 fn validate(args: &[String]) -> Result<String, String> {
-    let (registry, params) = load_params(args)?;
+    let (registry, params, _) = load_params(args)?;
     Ok(format!(
         "ok: {} registry rows, registry version {:016x}, {} resolved parameters, params hash {}",
         registry.len(),
@@ -151,15 +154,17 @@ fn validate(args: &[String]) -> Result<String, String> {
     ))
 }
 
-/// The starting stand and its manifest description.
+/// The starting stand, its manifest description and the applied `--set` pairs.
 struct Built {
     stand: Stand,
     desc: String,
+    set_values: SetPairs,
 }
 
 /// Registry, parameters, settings and the starting stand, from the command line.
+/// Refuses a `--set` name that the selected light model never reads.
 fn prepare(args: &[String]) -> Result<(Registry, Params, Settings, Built), String> {
-    let (registry, params) = load_params(args)?;
+    let (registry, params, sets) = load_params(args)?;
     let (mut options, stand_kind) = run_options(args)?;
     // The seed rain comes from the registry (seed_input) unless --seed-input is given.
     if opt(args, "--seed-input").is_none() {
@@ -167,8 +172,9 @@ fn prepare(args: &[String]) -> Result<(Registry, Params, Settings, Built), Strin
     }
     let settings = Settings::new(&params, options)?;
     let stand = sim::initial_stand(&stand_kind, &settings)?;
+    sim::check_set_reads(&params, &sets, settings.options.light)?;
     let desc = sim::stand_description(&stand_kind, &stand);
-    Ok((registry, params, settings, Built { stand, desc }))
+    Ok((registry, params, settings, Built { stand, desc, set_values: sets }))
 }
 
 fn cmd_run(args: &[String]) -> Result<String, String> {
@@ -208,7 +214,7 @@ fn cmd_run(args: &[String]) -> Result<String, String> {
         std::fs::write(vpath, vox_csv).map_err(|e| format!("{vpath}: {e}"))?;
         eprintln!("wrote {vox_rows} voxel rows over {} years to {vpath}", settings.options.years);
     }
-    let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit());
+    let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit(), &built.set_values);
     sim::write_run(&out_dir, &out, &manifest).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let summary = format!(
         "ran {} years in {secs:.2} s ({} stand rows, {} tree rows); wrote {}; manifest hash {}",
@@ -251,7 +257,7 @@ fn cmd_benchmark(args: &[String]) -> Result<String, String> {
 fn cmd_export_manifest(args: &[String]) -> Result<String, String> {
     let out_path = PathBuf::from(need(args, "--out")?);
     let (registry, params, settings, built) = prepare(args)?;
-    let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit());
+    let manifest = sim::manifest(&params, registry.version(), &settings, &built.desc, &git_commit(), &built.set_values);
     if let Some(parent) = out_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }

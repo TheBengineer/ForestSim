@@ -16,7 +16,7 @@
   nav button { background:none; border:1px solid var(--line); color:var(--fg); padding:5px 12px; border-radius:6px; cursor:pointer; margin-right:4px; }
   nav button.on { border-color:var(--accent); color:var(--accent); }
   select, input { background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:4px 8px; font:inherit; }
-  main { padding:16px; }
+  main { padding:16px; box-sizing:border-box; }
   .muted { color:var(--mut); }
   table { border-collapse:collapse; width:100%; }
   th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
@@ -38,6 +38,13 @@
   .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
   .kv { display:grid; grid-template-columns: max-content 1fr; gap:2px 12px; font-size:13px; }
   .kv div:nth-child(odd) { color:var(--mut); }
+  /* leaderboard fills the window: header on top, the table scrolls inside the remaining height */
+  html, body { height:100%; }
+  body { display:flex; flex-direction:column; }
+  main { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; }
+  #board:not([hidden]) { flex:1; min-height:0; display:flex; flex-direction:column; }
+  #board:not([hidden]) > .scroll { flex:1; min-height:0; max-height:none; }
+  #tbl th[data-arrow]::after { content: attr(data-arrow); color:var(--accent); }
   .scroll { max-height:360px; overflow:auto; }
   .pick { margin-right:4px; }
   .hint { font-size:12px; color:var(--mut); }
@@ -72,7 +79,7 @@
           <th data-k="rmse_log_ba">rmse BA</th><th data-k="rmse_log_tpa">rmse TPA</th>
           <th data-k="n_passed">passed</th><th data-k="git_commit">commit</th>
           <th data-k="params_hash">params</th><th data-k="registry_version">registry</th>
-          <th data-k="status">status</th><th data-k="years">yrs</th>
+          <th data-k="status">status</th><th data-k="years">yrs</th><th data-k="seconds">time</th><th data-k="finished">finished</th>
         </tr></thead>
         <tbody></tbody>
       </table>
@@ -117,6 +124,18 @@
         <div><canvas id="vProf" style="height:340px;"></canvas></div>
       </div>
     </div>
+    <div class="card" id="vox3" style="margin-top:16px;" hidden>
+      <h3>Voxels in 3D</h3>
+      <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:8px;">
+        <label>Year <input type="range" id="v3Year" min="0" max="0" value="0" style="width:240px;"></label>
+        <span id="v3Yr" class="muted" style="white-space:nowrap;"></span>
+        <label>Colour <select id="v3Mode"><option value="0">dominant tree</option><option value="1">leaf density</option></select></label>
+        <label>Point size <input type="range" id="v3Size" min="1" max="8" step="0.5" value="3" style="width:110px;"></label>
+        <span class="hint">Drag to rotate, scroll to zoom.</span>
+      </div>
+      <canvas id="v3d" style="width:100%; height:520px; display:block; cursor:grab;"></canvas>
+      <div id="v3Info" class="muted" style="margin-top:6px; font-size:12px;"></div>
+    </div>
   </section>
 
   <section id="compare" hidden>
@@ -139,6 +158,8 @@ let stageCache = {};
 let compareSet = [];
 let sortKey = 'loss', sortDir = 1;
 const fmt = (v, d=3) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : Number(v).toFixed(d);
+// run wall time from the results file: seconds below two minutes, minutes above
+const fmtTime = s => (s === null || s === undefined || Number.isNaN(s)) ? '–' : s < 120 ? `${Number(s).toFixed(0)} s` : `${(s / 60).toFixed(1)} min`;
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const short = h => h ? String(h).slice(0, 8) : '–';
 const key = r => r.stage + '/' + r.point;
@@ -171,6 +192,11 @@ function renderBoard() {
   const rows = filtered();
   const val = r => r[sortKey] ?? (sortDir > 0 ? Infinity : -Infinity);
   rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+  // show which column the table is sorted by, and in which direction
+  document.querySelectorAll('#tbl th[data-k]').forEach(th => {
+    th.dataset.arrow = th.dataset.k === sortKey ? (sortDir > 0 ? ' ▲' : ' ▼') : '';
+    th.setAttribute('aria-sort', th.dataset.k === sortKey ? (sortDir > 0 ? 'ascending' : 'descending') : 'none');
+  });
   const tb = document.querySelector('#tbl tbody');
   tb.innerHTML = rows.map(r => {
     const k = key(r);
@@ -184,7 +210,7 @@ function renderBoard() {
       <td class="num">${fmt(r.loss)}</td><td class="num">${fmt(r.rmse_log_ba)}</td><td class="num">${fmt(r.rmse_log_tpa)}</td>
       <td class="num">${r.n_passed ?? '–'}/${r.n_compared ?? '–'}</td>
       <td>${esc(short(r.git_commit))}</td><td>${esc(short(r.params_hash))}</td><td>${esc(short(r.registry_version))}</td>
-      <td>${stTag}</td><td class="num">${r.years ?? '–'}</td></tr>`;
+      <td>${stTag}</td><td class="num">${r.years ?? '–'}</td><td class="num">${fmtTime(r.seconds)}</td><td>${esc(r.finished ?? '–')}</td></tr>`;
   }).join('');
   document.getElementById('status').textContent = `${rows.length} of ${index.length} runs`;
   document.getElementById('ncmp').textContent = compareSet.length ? `(${compareSet.length})` : '';
@@ -251,6 +277,113 @@ async function showRun(stage, point) {
   if (meta.has_voxels) await showVoxels(stage, point); else document.getElementById('vox').hidden = true;
 }
 
+/* ---------- voxels in 3D (WebGL2, no library) ---------- */
+const V3_VS = `#version 300 es
+in vec3 a_pos; in float a_k; in float a_tree;
+uniform mat4 u_mvp; uniform float u_size; uniform float u_kmax; uniform int u_mode;
+out vec4 v_col;
+vec3 hue(float h) { vec3 p = abs(fract(vec3(h) + vec3(0.0, 2.0/3.0, 1.0/3.0)) * 6.0 - 3.0); return clamp(p - 1.0, 0.0, 1.0); }
+void main() {
+  gl_Position = u_mvp * vec4(a_pos, 1.0);
+  gl_PointSize = u_size;
+  if (u_mode == 0) { v_col = vec4(hue(fract(a_tree * 0.618034)), 0.9); }
+  else { float t = clamp(a_k / u_kmax, 0.0, 1.0); v_col = vec4(mix(vec3(0.75, 0.9, 0.7), vec3(0.0, 0.3, 0.05), t), 0.35 + 0.6 * t); }
+}`;
+const V3_FS = `#version 300 es
+precision mediump float;
+in vec4 v_col; out vec4 o;
+void main() { vec2 c = gl_PointCoord - 0.5; if (dot(c, c) > 0.25) discard; o = v_col; }`;
+let v3 = null;
+function m4mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k*4 + r] * b[c*4 + k]; o[c*4 + r] = s; } return o; }
+function m4persp(fov, asp, n, f) { const t = 1 / Math.tan(fov / 2), o = new Float32Array(16); o[0] = t / asp; o[5] = t; o[10] = (f + n) / (n - f); o[11] = -1; o[14] = 2 * f * n / (n - f); return o; }
+function m4rot(ax, a) { const c = Math.cos(a), s = Math.sin(a), o = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+  if (ax === 'x') { o[5] = c; o[6] = s; o[9] = -s; o[10] = c; } else { o[0] = c; o[2] = -s; o[8] = s; o[10] = c; } return o; }
+function m4trans(x, y, z) { return new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, x,y,z,1]); }
+function m4scale(s) { return new Float32Array([s,0,0,0, 0,s,0,0, 0,0,s,0, 0,0,0,1]); }
+function mkProg(gl) {
+  const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x);
+    if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+  const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, V3_VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, V3_FS)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+function initV3(cv) {
+  const gl = cv.getContext('webgl2', { antialias: true, alpha: true });
+  const prog = mkProg(gl);
+  const st = { cv, gl, prog, buf: gl.createBuffer(), key: null, cache: {}, years: [], cur: null, voxel_m: null,
+    yaw: 0.6, pitch: -0.35, dist: 3.2, size: 3, mode: 0,
+    a: { pos: gl.getAttribLocation(prog, 'a_pos'), k: gl.getAttribLocation(prog, 'a_k'), tree: gl.getAttribLocation(prog, 'a_tree') },
+    u: { mvp: gl.getUniformLocation(prog, 'u_mvp'), size: gl.getUniformLocation(prog, 'u_size'), kmax: gl.getUniformLocation(prog, 'u_kmax'), mode: gl.getUniformLocation(prog, 'u_mode') } };
+  let drag = null;
+  cv.addEventListener('mousedown', e => { drag = { x: e.clientX, y: e.clientY }; });
+  window.addEventListener('mouseup', () => { drag = null; });
+  window.addEventListener('mousemove', e => { if (!drag) return;
+    st.yaw += (e.clientX - drag.x) * 0.01; st.pitch = Math.max(-1.5, Math.min(1.5, st.pitch + (e.clientY - drag.y) * 0.01));
+    drag = { x: e.clientX, y: e.clientY }; drawV3(); });
+  cv.addEventListener('wheel', e => { e.preventDefault(); st.dist = Math.max(1.2, Math.min(12, st.dist * Math.exp(e.deltaY * 0.001))); drawV3(); }, { passive: false });
+  return st;
+}
+function drawV3() {
+  if (!v3 || !v3.cur) return;
+  const { cv, gl, prog, u, a } = v3, c = v3.cur, dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * dpr; cv.height = h * dpr; gl.viewport(0, 0, cv.width, cv.height);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const P = m4persp(0.9, w / h, 0.05, 10);
+  const V = m4mul(m4trans(0, 0, -v3.dist), m4mul(m4rot('x', v3.pitch), m4rot('y', v3.yaw)));
+  const M = m4mul(V, m4mul(m4scale(2 / c.ext), m4trans(-c.cx, -c.cy, -c.cz)));
+  gl.useProgram(prog);
+  gl.uniformMatrix4fv(u.mvp, false, m4mul(P, M));
+  gl.uniform1f(u.size, v3.size * dpr); gl.uniform1f(u.kmax, c.kmax || 1); gl.uniform1i(u.mode, v3.mode);
+  gl.bindBuffer(gl.ARRAY_BUFFER, v3.buf);
+  gl.enableVertexAttribArray(a.pos); gl.vertexAttribPointer(a.pos, 3, gl.FLOAT, false, 20, 0);
+  gl.enableVertexAttribArray(a.k); gl.vertexAttribPointer(a.k, 1, gl.FLOAT, false, 20, 12);
+  gl.enableVertexAttribArray(a.tree); gl.vertexAttribPointer(a.tree, 1, gl.FLOAT, false, 20, 16);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.POINTS, 0, c.count);
+}
+async function loadV3Year(i) {
+  const y = v3.years[i];
+  document.getElementById('v3Yr').textContent = `year ${y} (age ${y - START_AGE})`;
+  if (!v3.cache[y]) {
+    const j = await getJSON(`data/vox3d_${v3.key.replace('/', '_')}_${y}.json`);
+    const arr = new Float32Array(j.pts), n = arr.length / 5;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity, kmax = 0;
+    for (let p = 0; p < n; p++) { const b = p * 5;
+      x0 = Math.min(x0, arr[b]); x1 = Math.max(x1, arr[b]); y0 = Math.min(y0, arr[b+1]); y1 = Math.max(y1, arr[b+1]);
+      z0 = Math.min(z0, arr[b+2]); z1 = Math.max(z1, arr[b+2]); kmax = Math.max(kmax, arr[b+3]); }
+    v3.cache[y] = { data: arr, count: n, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, cz: (z0 + z1) / 2,
+      ext: Math.max(x1 - x0, y1 - y0, z1 - z0, 1e-6), kmax };
+  }
+  v3.cur = v3.cache[y];
+  v3.gl.bindBuffer(v3.gl.ARRAY_BUFFER, v3.buf);
+  v3.gl.bufferData(v3.gl.ARRAY_BUFFER, v3.cur.data, v3.gl.STATIC_DRAW);
+  document.getElementById('v3Info').textContent =
+    `${v3.cur.count.toLocaleString()} occupied voxels · voxel ${v3.voxel_m} m · colour: ${v3.mode === 0 ? 'dominant tree' : 'leaf density k'} · drag to rotate, scroll to zoom`;
+  drawV3();
+}
+async function show3D(stage, point) {
+  const box = document.getElementById('vox3'), cv = document.getElementById('v3d');
+  box.hidden = false;
+  if (!window.WebGL2RenderingContext) { document.getElementById('v3Info').textContent = 'This browser has no WebGL2, so the 3D view is unavailable.'; return; }
+  const key2 = stage + '/' + point;
+  try {
+    if (!v3) v3 = initV3(cv);
+    if (v3.key !== key2) {
+      v3.key = key2; v3.cache = {}; v3.cur = null;
+      const meta = await getJSON(`data/vox3d_${stage}_${point}.json`);
+      v3.years = meta.years; v3.voxel_m = meta.voxel_m;
+      const sl = document.getElementById('v3Year'); sl.min = 0; sl.max = v3.years.length - 1; sl.value = v3.years.length - 1;
+    }
+    await loadV3Year(Number(document.getElementById('v3Year').value));
+  } catch (err) {
+    document.getElementById('v3Info').textContent = '3D view failed: ' + err.message;
+  }
+}
+document.getElementById('v3Year').addEventListener('input', e => { if (v3 && v3.years.length) loadV3Year(Number(e.target.value)); });
+document.getElementById('v3Mode').addEventListener('change', e => { if (!v3) return; v3.mode = Number(e.target.value); if (v3.cur) loadV3Year(Number(document.getElementById('v3Year').value)); });
+document.getElementById('v3Size').addEventListener('input', e => { if (!v3) return; v3.size = Number(e.target.value); drawV3(); });
+
 /* ---------- voxels ---------- */
 let voxCache = null, voxKey = null;
 async function showVoxels(stage, point) {
@@ -264,6 +397,7 @@ async function showVoxels(stage, point) {
   }
   box.hidden = false;
   drawVoxelYear(Number(document.getElementById('vYear').value));
+  await show3D(stage, point);
 }
 function drawVoxelYear(i) {
   if (!voxCache) return;
@@ -329,7 +463,9 @@ async function showCompare() {
     const distinct = new Set(vals.map(v => v == null ? 'null' : Number(v).toPrecision(9)));
     if (distinct.size > 1) rows.push(`<tr><td>${esc(n)}</td>${vals.map(v => `<td class="num">${v==null?'not recorded':fmt(v,4)}</td>`).join('')}</tr>`);
   }
-  document.getElementById('kPar').innerHTML = `<thead><tr><th>parameter</th>${series.map(x=>`<th>${esc(x.k)}</th>`).join('')}</tr></thead><tbody>${rows.join('') || '<tr><td class="muted">None differ.</td></tr>'}</tbody>`;
+  const timeRow = `<tr><td>run time</td>${series.map(x => `<td class="num">${fmtTime(x.meta.seconds)}</td>`).join('')}</tr>`
+    + `<tr><td>finished</td>${series.map(x => `<td class="num">${esc(x.meta.finished ?? '–')}</td>`).join('')}</tr>`;
+  document.getElementById('kPar').innerHTML = `<thead><tr><th>parameter</th>${series.map(x=>`<th>${esc(x.k)}</th>`).join('')}</tr></thead><tbody>${timeRow}${rows.join('') || '<tr><td class="muted">None differ.</td></tr>'}</tbody>`;
   const commits = new Set(series.map(x => x.meta.git_commit));
   if (commits.size > 1) document.getElementById('cSel').insertAdjacentHTML('beforeend', ` <span class="warn">Mixed commits (${[...commits].map(short).join(', ')}): losses are not directly comparable.</span>`);
 }

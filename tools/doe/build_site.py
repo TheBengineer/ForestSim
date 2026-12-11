@@ -12,6 +12,7 @@ Run it again whenever new runs finish. It skips nothing, so it is cheap to rerun
 Serve the page with:  cd tools/doe/site && python3 -m http.server 8790
 """
 import csv, json, math, re
+from datetime import datetime
 from pathlib import Path
 
 DIR = Path(__file__).resolve().parent
@@ -122,6 +123,18 @@ def registry_defaults():
     return out
 
 
+def finished_time(run_dir):
+    """Local time the run's output was last written (manifest or stand file, whichever is later).
+
+    The simulator does not record a finish time, so this uses file modification times.
+    They change if the folder is copied or touched; a recorded timestamp would be better.
+    """
+    stamps = [run_dir / n for n in ("manifest.json", "stand_annual.csv") if (run_dir / n).exists()]
+    if not stamps:
+        return None
+    return datetime.fromtimestamp(max(p.stat().st_mtime for p in stamps)).isoformat(timespec="minutes")
+
+
 def build_voxels(run_dir, out_path):
     """Aggregate a voxels.csv (from sim --voxels-out, light c1) per year.
 
@@ -180,6 +193,35 @@ def run_light(run_dir, res):
     return "c1" if (run_dir / "voxels.csv").exists() else "c2"
 
 
+def build_points3d(run_dir, stage, point):
+    """Write per-year voxel point lists for the 3D viewer from runs/.../voxels.csv.
+
+    vox3d_<stage>_<point>.json lists the years and voxel size. vox3d_<stage>_<point>_<year>.json
+    holds a flat array of [x_m, y_m, z_m, k_per_m, dominant_tree] for every occupied voxel (k > 0).
+    """
+    path = run_dir / "voxels.csv"
+    if not path.exists():
+        return False
+    by_year = {}
+    voxel_m = None
+    for r in csv.DictReader(path.open()):
+        k = float(r["k_per_m"])
+        if k <= 0.0:
+            continue
+        y = int(r["year"])
+        voxel_m = float(r["voxel_m"])
+        by_year.setdefault(y, []).extend((round(float(r["x_m"]), 3), round(float(r["y_m"]), 3),
+                                          round(float(r["z_m"]), 3), round(k, 5), int(r["dominant_tree"])))
+    if not by_year:
+        return False
+    years = sorted(by_year)
+    for y in years:
+        out = DATA / f"vox3d_{stage}_{point}_{y}.json"
+        out.write_text(json.dumps({"year": y, "voxel_m": voxel_m, "pts": by_year[y]}, separators=(",", ":")))
+    (DATA / f"vox3d_{stage}_{point}.json").write_text(json.dumps({"years": years, "voxel_m": voxel_m}))
+    return True
+
+
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
     results = read_results()
@@ -219,10 +261,13 @@ def main():
                 "sun_config": manifest.get("sun_config"), "initial_stand": manifest.get("initial_stand"),
                 "known_bad": bad[0] if bad else None,
                 "seconds": to_float(res.get("seconds")) if res else None,
+                "finished": finished_time(run_dir),
                 "params": {k[2:]: to_float(v) for k, v in res.items() if k.startswith("p_")} if res else {},
             }
             index.append(entry)
             has_vox = build_voxels(run_dir, DATA / f"vox_{stage}_{point}.json")
+            if has_vox:
+                build_points3d(run_dir, stage, point)
             entry["has_voxels"] = has_vox
             if (run_dir / "stand_annual.csv").exists():
                 by_stage.setdefault(stage, {})[point] = {

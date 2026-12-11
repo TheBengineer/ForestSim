@@ -32,8 +32,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SIM = ROOT / "tools" / "ne-beta" / "target" / "release" / "sim"
-REGISTRY = ROOT / "tools" / "tuning" / "registry.csv"
+# DOE_SIM and DOE_REGISTRY let a sweep run a build from another checkout
+SIM = Path(os.environ.get("DOE_SIM", ROOT / "tools" / "ne-beta" / "target" / "release" / "sim"))
+REGISTRY = Path(os.environ.get("DOE_REGISTRY", ROOT / "tools" / "tuning" / "registry.csv"))
 OBS = ROOT / "docs" / "research" / "stand-observations.csv"
 HARNESS = ROOT / "tools" / "harness"
 sys.path.insert(0, str(HARNESS))
@@ -50,6 +51,15 @@ TUNABLE = [
     "seed_input", "dispersal_scale_m", "local_fecundity_per_m2_ba", "mast_probability", "mast_multiplier",
     "spring_s_max", "summer_s_max", "spring_half_rel_light", "summer_half_rel_light",
     "height_growth_max_m_per_yr", "height_growth_half_rel_light",
+]
+
+# Added by the control stage (--control). Only parameters that change the stand (c2)
+# output are listed; the voxel-only rows (overhang knots, crowding, packing, voxel
+# size, reach costs) were checked and are inert for c2, so they are not swept here.
+CONTROL_EXTRA = [
+    "par_scale", "demo_initial_shade", "crown_base_frac_conifer", "crown_base_frac_hardwood",
+    "stem_form_factor", "demo_initial_reserve_frac", "demo_dbh_min_cm", "demo_dbh_range_cm",
+    "leaf_projection_g",
 ]
 
 # Search ranges narrower than the registry's domain, where the registry range admits
@@ -251,7 +261,7 @@ def append_result(stage: str, row: dict) -> None:
 
 def cmd_design(args) -> int:
     reg = read_registry()
-    names = TUNABLE + (GROWTH if args.growth else []) + (STRUCTURE if args.structure else [])
+    names = TUNABLE + (GROWTH if args.growth else []) + (STRUCTURE if args.structure else []) + (CONTROL_EXTRA if args.control else [])
     box = bounds(names, reg)
     points = latin_hypercube(args.n, names, box, args.seed)
     stage = args.stage
@@ -496,6 +506,7 @@ def main(argv=None) -> int:
     d.add_argument("--seed", type=int, default=20261210)
     d.add_argument("--growth", action="store_true", help="include the growth-model parameters")
     d.add_argument("--structure", action="store_true", help="include the structure parameters (stage h1)")
+    d.add_argument("--control", action="store_true", help="add the stand-live tunables from the voxel-branch registry (CONTROL_EXTRA)")
     d.set_defaults(fn=cmd_design)
     r = sub.add_parser("run")
     r.add_argument("--stage", default="s1")

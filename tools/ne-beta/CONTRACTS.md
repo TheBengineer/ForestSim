@@ -189,6 +189,11 @@ The example registry used by the tests is `tests/fixtures/registry_example.csv`.
 `stand_annual.csv` columns (18, in order):
 `year, stand_id, seed, ba5_ft2_ac, qmd5_in, tpa5_ac, ht5_ft, saw_ft2_ac, lai, gpp_lbc_ac_yr, npp_lbc_ac_yr, dead_starve_ac, dead_background_ac, dead_size_ac, tpa_all_ac, seedlings_ac, ba_all_ft2_ac, qmd_all_in`
 
+`stand_annual.csv` `seedlings_ac` is **not seedlings alone**. It is (seedlings + trees under 5 in DBH) per acre: a sub-threshold stem count. The name is kept because the column schema is frozen. The seedling counts on their own are in `seedlings_annual.csv`.
+
+`seedlings_annual.csv` columns (4, in order, one row per simulated year, block totals):
+`year, seedlings_arrived, seedlings_died, seedlings_established`. `seedlings_arrived` is seeds that germinated that year, `seedlings_died` is seedlings that died on that year's light, and `seedlings_established` is seedlings that reached tree height and were handed over to trees (`trees_created`). The file is written beside `stand_annual.csv` and is not hashed.
+
 `trees_annual.csv` columns (16, in order):
 `year, tree_id, species, x_ft, y_ft, dbh_in, ht_ft, crown_base_ft, crown_radius_ft, leaf_area_ft2, absorbed_spring_mol, absorbed_summer_mol, absorbed_sky_mol, npp_lbc, reserve_lbc, mortality_cause`
 
@@ -197,6 +202,8 @@ The example registry used by the tests is `tests/fixtures/registry_example.csv`.
 
 - `hash_hex()` is FNV-1a-64 of the canonical text.
 - `threads` is written to `manifest.json` but **excluded from the hash** (see questions).
+- `field_note_seedlings_ac` and `field_note_seedlings_annual` are written to `manifest.json` as explanatory notes (the meaning of `seedlings_ac` and of `seedlings_annual.csv`). They are excluded from the hash and `verify` skips them.
+- `git_commit` is the short commit the binary was built from (`build.rs` sets `NE_BETA_GIT_COMMIT`), not the commit of the caller's working directory.
 - `set_values` (after `threads`) records the applied `--set` pairs as `name=value;...`. It is excluded from the hash, since `params_hash` covers the values. `verify` skips it.
 - `--set` read tracking: a `--set` name the selected light model never reads is an error at setup (`voxel_m` under `c2`, for example). Only `voxel_m` and the `c3_*` rules are read per light; other keys are read under every light.
 - Golden test: `tests/fixtures/manifest_golden.txt`, hash `ce768d0d3954b6c1`.

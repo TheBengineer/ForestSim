@@ -4,11 +4,14 @@
 //! imperial units. Files:
 //! - `stand_annual.csv`: one row per year (see [`STAND_COLUMNS`]).
 //! - `trees_annual.csv`: one row per tree per year (see [`TREE_COLUMNS`]).
+//! - `seedlings_annual.csv`: one row per year, seedling deaths and establishment (see
+//!   [`SEEDLINGS_COLUMNS`]).
 //! - `manifest.json`: run configuration; its canonical text is hashed with
 //!   FNV-1a-64 to give the run identity.
 //!
 //! Numbers are written with fixed 6-decimal precision so output is byte-stable.
 
+use crate::recruit::RecruitReport;
 use crate::species::Species;
 
 /// Stand-level DBH threshold for the "5 in and up" summaries (BA5, QMD5, TPA5, HT5), cm.
@@ -45,6 +48,22 @@ pub const STAND_COLUMNS: [&str; 18] = [
     "ba_all_ft2_ac",
     "qmd_all_in",
 ];
+
+/// Meaning of `seedlings_ac` in `stand_annual.csv`, kept as a manifest field note. The column
+/// name is fixed by the schema. Its value counts every seedling plus every tree below the stand
+/// DBH threshold ([`DBH_MIN_STAND_CM`]), per acre. It is not seedlings alone.
+pub const SEEDLINGS_AC_NOTE: &str = "seedlings_ac in stand_annual.csv = (seedlings + trees under 5 in DBH) per acre; \
+     the name is kept for schema stability and does not mean seedlings only; \
+     seedlings alone are in seedlings_annual.csv";
+
+/// Meaning of the seedling counts in `seedlings_annual.csv`, as a manifest field note.
+pub const SEEDLINGS_ANNUAL_NOTE: &str = "seedlings_annual.csv: seedlings_arrived = seeds that germinated this year; \
+     seedlings_died = seedlings that died on this year's light; \
+     seedlings_established = seedlings that reached tree height this year and became trees (handover); \
+     counts for the whole block, not per acre";
+
+/// Columns of `seedlings_annual.csv`, in order. One row per simulated year.
+pub const SEEDLINGS_COLUMNS: [&str; 4] = ["year", "seedlings_arrived", "seedlings_died", "seedlings_established"];
 
 /// Columns of `trees_annual.csv`, in order.
 pub const TREE_COLUMNS: [&str; 16] = [
@@ -211,6 +230,22 @@ pub fn summary_imperial(s: &StandAnnual) -> [f64; 8] {
     ]
 }
 
+/// Header line of `seedlings_annual.csv`.
+pub fn seedlings_header() -> String {
+    SEEDLINGS_COLUMNS.join(",")
+}
+
+/// One `seedlings_annual.csv` row: the year's recruitment counts (block totals, not per area).
+pub fn seedlings_row(year: i32, r: &RecruitReport) -> String {
+    [
+        year.to_string(),
+        r.seeds_arrived.to_string(),
+        r.seedlings_died.to_string(),
+        r.trees_created.to_string(),
+    ]
+    .join(",")
+}
+
 /// Header line of `trees_annual.csv`.
 pub fn tree_header() -> String {
     TREE_COLUMNS.join(",")
@@ -337,7 +372,7 @@ impl Manifest {
         fnv_hex(fnv1a64(self.canonical_text().as_bytes()))
     }
 
-    /// `manifest.json` text: the hashed fields plus `threads` and `manifest_hash`.
+    /// `manifest.json` text: the hashed fields plus `threads`, the field notes and `manifest_hash`.
     /// Two-space indent, keys in canonical order, trailing newline.
     pub fn to_json(&self) -> String {
         let mut pairs: Vec<(String, String)> = Vec::new();
@@ -353,6 +388,9 @@ impl Manifest {
         }
         pairs.push(("threads".into(), self.threads.to_string()));
         pairs.push(("set_values".into(), json_string(&self.set_values)));
+        // Field notes explain output columns. They are not hashed, like `threads`.
+        pairs.push(("field_note_seedlings_ac".into(), json_string(SEEDLINGS_AC_NOTE)));
+        pairs.push(("field_note_seedlings_annual".into(), json_string(SEEDLINGS_ANNUAL_NOTE)));
         pairs.push(("manifest_hash".into(), json_string(&self.hash_hex())));
         let body: Vec<String> = pairs
             .iter()
@@ -422,6 +460,25 @@ mod tests {
         assert_eq!(a.hash_hex(), b.hash_hex());
         b.seed = 43;
         assert_ne!(a.hash_hex(), b.hash_hex());
+    }
+
+    #[test]
+    fn seedlings_file_header_and_row() {
+        let r = RecruitReport { seeds_arrived: 12, seedlings_died: 3, trees_created: 1, ..Default::default() };
+        assert_eq!(seedlings_header(), "year,seedlings_arrived,seedlings_died,seedlings_established");
+        assert_eq!(seedlings_row(2007, &r), "2007,12,3,1");
+        assert_eq!(seedlings_header().split(',').count(), SEEDLINGS_COLUMNS.len());
+    }
+
+    #[test]
+    fn field_notes_are_in_json_but_not_in_the_hash() {
+        let m = golden_manifest();
+        let json = m.to_json();
+        assert!(json.contains("\"field_note_seedlings_ac\""));
+        assert!(json.contains("\"field_note_seedlings_annual\""));
+        assert!(SEEDLINGS_AC_NOTE.contains("does not mean seedlings only"));
+        assert!(!m.canonical_text().contains("field_note"));
+        assert_eq!(m.hash_hex(), GOLDEN_HASH);
     }
 
     #[test]

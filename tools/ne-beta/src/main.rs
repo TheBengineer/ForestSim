@@ -131,17 +131,22 @@ fn run_options(args: &[String]) -> Result<(RunOptions, String), String> {
     Ok((options, stand))
 }
 
-/// Git commit of the working tree, or `unknown` when git is not available.
+/// Git commit the binary was built from (short hash, set by `build.rs`), or `unknown`.
+/// It is fixed at build time, so a run launched from another checkout still names this build.
 fn git_commit() -> String {
-    std::process::Command::new("git")
-        .args(["rev-parse", "--short", "HEAD"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
+    env!("NE_BETA_GIT_COMMIT").to_string()
 }
+
+/// Progress line for `run`, written to stderr every 25 simulated years. `done` is the number
+/// of years simulated so far, `year` the calendar year just finished.
+fn progress_line(done: u64, year: i32, elapsed_s: f64) -> Option<String> {
+    (done % PROGRESS_EVERY_YEARS == 0).then(|| {
+        format!("progress: {done} years simulated, year {year}, {elapsed_s:.1} s elapsed")
+    })
+}
+
+/// Years between progress lines on stderr.
+const PROGRESS_EVERY_YEARS: u64 = 25;
 
 fn validate(args: &[String]) -> Result<String, String> {
     let (registry, params, _) = load_params(args)?;
@@ -192,7 +197,12 @@ fn cmd_run(args: &[String]) -> Result<String, String> {
     let mut vox_csv = String::from("year,ix,iy,iz,x_m,y_m,z_m,voxel_m,k_per_m,owners,dominant_tree\n");
     let mut vox_rows = 0usize;
     let v = settings.voxel_m;
+    let mut done = 0u64;
     let out = sim::run_observed(&mut stand, &settings, model.as_ref(), |st, year| {
+        done += 1;
+        if let Some(line) = progress_line(done, year, started.elapsed().as_secs_f64()) {
+            eprintln!("{line}");
+        }
         if voxel_path.is_none() {
             return;
         }
@@ -314,5 +324,30 @@ fn main() -> ExitCode {
             eprintln!("sim {cmd}: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_commit_is_the_build_commit_not_the_cwd() {
+        let c = git_commit();
+        assert!(!c.is_empty());
+        assert!(
+            c == "unknown" || c.chars().all(|ch| ch.is_ascii_hexdigit()),
+            "git commit must be a short hash or unknown, got {c}"
+        );
+    }
+
+    #[test]
+    fn progress_line_every_25_years_only() {
+        assert!(progress_line(1, 2001, 0.1).is_none());
+        assert!(progress_line(24, 2024, 0.1).is_none());
+        let line = progress_line(25, 2025, 3.456).expect("line at 25 years");
+        assert_eq!(line, "progress: 25 years simulated, year 2025, 3.5 s elapsed");
+        assert!(progress_line(50, 2050, 7.0).is_some());
+        assert!(progress_line(51, 2051, 7.0).is_none());
     }
 }

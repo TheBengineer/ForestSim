@@ -537,6 +537,8 @@ struct Ctx<'a> {
 pub struct RunOutput {
     pub stand_rows: Vec<String>,
     pub tree_rows: Vec<String>,
+    /// `seedlings_annual.csv` rows, one per simulated year.
+    pub seedling_rows: Vec<String>,
     pub checks: Vec<YearCheck>,
 }
 
@@ -973,6 +975,8 @@ pub struct YearOutput {
     pub stand: StandAnnual,
     /// Invariant results for this year.
     pub checks: Vec<YearCheck>,
+    /// Recruitment counts for this year (arrivals, deaths, handovers).
+    pub recruit: recruit::RecruitReport,
 }
 
 /// Simulate one year, labelled `year`, updating `stand` in place. `lcfg` is the light
@@ -1029,7 +1033,7 @@ pub fn step_year_with_light(
     let stand_annual = summarise(stand, s.options.seed, year, &flux, s.stand_output_min_dbh_cm);
     let stand_row = output::stand_row(&stand_annual);
     let checks = record_checks(year, &light, &outcomes, stand, allowance, report.seeds_arrived);
-    Ok(YearOutput { tree_rows, stand_row, stand: stand_annual, checks })
+    Ok(YearOutput { tree_rows, stand_row, stand: stand_annual, checks, recruit: report })
 }
 
 /// Run the annual loop for `s.options.years` years, starting at `stand.year`.
@@ -1061,6 +1065,7 @@ pub fn run_observed<F: FnMut(&Stand, i32)>(
         let year_out = step_year(stand, s, model, &lcfg, year)?;
         out.tree_rows.extend(year_out.tree_rows);
         out.stand_rows.push(year_out.stand_row);
+        out.seedling_rows.push(output::seedlings_row(year, &year_out.recruit));
         out.checks.extend(year_out.checks);
         on_year(stand, year);
     }
@@ -1208,7 +1213,7 @@ pub fn manifest(
     }
 }
 
-/// Write `stand_annual.csv`, `trees_annual.csv` and `manifest.json` into `dir`.
+/// Write `stand_annual.csv`, `trees_annual.csv`, `seedlings_annual.csv` and `manifest.json` into `dir`.
 pub fn write_run(dir: &Path, out: &RunOutput, manifest: &Manifest) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let mut stand = output::stand_header();
@@ -1223,8 +1228,15 @@ pub fn write_run(dir: &Path, out: &RunOutput, manifest: &Manifest) -> std::io::R
         trees.push_str(r);
         trees.push('\n');
     }
+    let mut seedlings = output::seedlings_header();
+    seedlings.push('\n');
+    for r in &out.seedling_rows {
+        seedlings.push_str(r);
+        seedlings.push('\n');
+    }
     std::fs::write(dir.join("stand_annual.csv"), stand)?;
     std::fs::write(dir.join("trees_annual.csv"), trees)?;
+    std::fs::write(dir.join("seedlings_annual.csv"), seedlings)?;
     std::fs::write(dir.join("manifest.json"), manifest.to_json())
 }
 
@@ -1282,7 +1294,7 @@ pub fn verify_run(dir: &Path) -> Result<String, String> {
     let mut stored_hash = None;
     for (k, v) in &pairs {
         match k.as_str() {
-            "threads" | "set_values" => {}
+            "threads" | "set_values" | "field_note_seedlings_ac" | "field_note_seedlings_annual" => {}
             "manifest_hash" => stored_hash = Some(v.clone()),
             _ => {
                 canonical.push_str(k);
@@ -1708,6 +1720,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         write_run(&dir, &out, &m).unwrap();
         dir
+    }
+
+    #[test]
+    fn seedlings_annual_sits_beside_stand_and_stand_columns_are_unchanged() {
+        let dir = written_run("seedlings");
+        let seed = std::fs::read_to_string(dir.join("seedlings_annual.csv")).unwrap();
+        let mut lines = seed.lines();
+        assert_eq!(lines.next(), Some("year,seedlings_arrived,seedlings_died,seedlings_established"));
+        let rows: Vec<Vec<u64>> = lines
+            .map(|l| {
+                let cells: Vec<&str> = l.split(',').collect();
+                assert_eq!(cells.len(), 4, "{l}");
+                cells.iter().map(|c| c.parse::<u64>().unwrap_or_else(|_| panic!("{l}"))).collect()
+            })
+            .collect();
+        assert_eq!(rows.len(), 3, "one row per simulated year");
+        for w in rows.windows(2) {
+            assert_eq!(w[1][0], w[0][0] + 1, "years are consecutive");
+        }
+        let stand = std::fs::read_to_string(dir.join("stand_annual.csv")).unwrap();
+        assert_eq!(stand.lines().next(), Some(output::stand_header().as_str()));
+        assert_eq!(STAND_COLUMNS.len(), 18, "stand_annual.csv schema is unchanged");
+        assert!(!stand.contains("seedlings_died"), "deaths are not added to stand_annual.csv");
+        verify_run(&dir).expect("run with seedlings file still verifies");
+    }
+
+    #[test]
+    fn seedlings_rows_match_the_year_report() {
+        let s = settings(1, 3);
+        let mut stand = demo(&s);
+        let out = run(&mut stand, &s, &OpenSky).unwrap();
+        assert_eq!(out.seedling_rows.len(), out.stand_rows.len());
+        // Each year's row is "year,arrived,died,established" for the same year as its stand row.
+        for (seed_row, stand_row) in out.seedling_rows.iter().zip(&out.stand_rows) {
+            let year = stand_row.split(',').next().unwrap();
+            assert!(seed_row.starts_with(&format!("{year},")), "{seed_row} vs {year}");
+        }
     }
 
     #[test]

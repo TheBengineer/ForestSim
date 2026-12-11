@@ -40,7 +40,7 @@ use crate::light::directions::{sky_pass, summer_pass, DirConfig};
 use crate::light::{Direction, Pass, PerPass};
 use crate::params::Params;
 use crate::sim::{CLUMPING, LIGHT_EMA_WEIGHT, PARAM_PAR_SCALE, PARAM_VOXEL, PAR_SCALE_DEFAULT};
-use crate::grow_shared::CrowdParams;
+use crate::grow_shared::{CrowdParams, LAD_MAX_M2_M3, MAX_OCCUPANTS};
 use crate::species::Species;
 
 /// Seedling leaf-area density, m² m⁻³. Same value as the recruit default
@@ -159,7 +159,7 @@ const TAU_CAP: f64 = 30.0;
 
 /// Smallest height gap used in the height reach term, m. It stops the term from
 /// diverging once the tree is at `H_max`.
-const MIN_HEIGHT_GAP_M: f64 = 0.5;
+pub const MIN_HEIGHT_GAP_M: f64 = 0.5;
 
 /// Configuration of one open-sky growth run.
 #[derive(Clone, Debug)]
@@ -201,6 +201,18 @@ pub struct GrowConfig {
     /// Crowding and leaf-economy rows of the shared-voxel model (`grow_shared`). Unused
     /// by the single-owner model.
     pub crowd: CrowdParams,
+    /// Smallest height gap in the reach term, m (registry `h_min_gap_m`).
+    pub h_min_gap_m: f64,
+    /// Initial reserve as a share of its cap (registry `reserve_init_fraction`).
+    pub reserve_init_fraction: f64,
+    /// Crown radius gain per leafy voxel, in voxel sides (registry `crown_radius_gain_voxel_frac`).
+    pub crown_radius_gain: f64,
+    /// Leaf-projection factor G in `k = G Ω LAD` (registry `leaf_projection_g`).
+    pub leaf_projection_g: f64,
+    /// Leaf-area density safety cap per voxel, m2 m-3 (registry `lad_max_m2_m3`).
+    pub lad_max_m2_m3: f64,
+    /// Most trees per shared voxel (registry `voxel_max_occupants`).
+    pub max_occupants: usize,
 }
 
 impl GrowConfig {
@@ -225,6 +237,12 @@ impl GrowConfig {
             seed,
             light_ema_weight: LIGHT_EMA_WEIGHT,
             crowd: CrowdParams::default(),
+            h_min_gap_m: MIN_HEIGHT_GAP_M,
+            reserve_init_fraction: 0.5,
+            crown_radius_gain: 0.5,
+            leaf_projection_g: 0.5,
+            lad_max_m2_m3: LAD_MAX_M2_M3,
+            max_occupants: MAX_OCCUPANTS,
         }
     }
 
@@ -259,7 +277,47 @@ impl GrowConfig {
             knots.push((x, y));
         }
         cfg.overhang = OverhangCurve::try_new(&knots)?;
+        cfg.clumping = params.value_or("clumping", cfg.clumping)?;
+        cfg.diffuse_share = params.value_or("diffuse_share", cfg.diffuse_share)?;
+        cfg.light_ema_weight = params.value_or("light_ema_weight", cfg.light_ema_weight)?;
+        cfg.lad_seed_m2_m3 = params.value_or("leaf_area_density_m2_m3", cfg.lad_seed_m2_m3)?;
+        cfg.h_max_m = params.value_or("h_max_m", cfg.h_max_m)?;
+        cfg.k_h = params.value_or("height_reach_cost_k_h_gc_per_m", cfg.k_h)?;
+        cfg.h_min_gap_m = params.value_or("h_min_gap_m", cfg.h_min_gap_m)?;
+        cfg.reserve_init_fraction = params.value_or("reserve_init_fraction", cfg.reserve_init_fraction)?;
+        cfg.crown_radius_gain = params.value_or("crown_radius_gain_voxel_frac", cfg.crown_radius_gain)?;
+        cfg.leaf_projection_g = params.value_or("leaf_projection_g", cfg.leaf_projection_g)?;
+        cfg.lad_max_m2_m3 = params.value_or("lad_max_m2_m3", cfg.lad_max_m2_m3)?;
+        let occ = params.value_or("voxel_max_occupants", cfg.max_occupants as f64)?;
+        if occ.fract() != 0.0 || occ < 1.0 {
+            return Err(format!("voxel_max_occupants must be a whole number >= 1, got {occ}"));
+        }
+        cfg.max_occupants = occ as usize;
+        cfg.carbon = CarbonParams::from_params(params)?;
+        cfg.leaf.lifespan_yr = cfg.carbon.leaf_lifespan_yr;
+        cfg.leaf.keep_margin_g_c = params.value_or("leaf_keep_margin_g_c", cfg.leaf.keep_margin_g_c)?;
+        cfg.env.fertility = params.value_or("fertility", cfg.env.fertility)?;
+        cfg.env.temp_factor = params.value_or("temp_factor", cfg.env.temp_factor)?;
         cfg.crowd = CrowdParams::from_params(params)?;
+        let checks = [
+            (cfg.clumping, 0.0, 1.0, "clumping"),
+            (cfg.diffuse_share, 0.0, 1.0, "diffuse_share"),
+            (cfg.reserve_init_fraction, 0.0, 1.0, "reserve_init_fraction"),
+            (cfg.leaf_projection_g, f64::MIN_POSITIVE, 1.0, "leaf_projection_g"),
+            (cfg.h_min_gap_m, f64::MIN_POSITIVE, f64::INFINITY, "h_min_gap_m"),
+            (cfg.lad_max_m2_m3, f64::MIN_POSITIVE, f64::INFINITY, "lad_max_m2_m3"),
+            (cfg.h_max_m, f64::MIN_POSITIVE, f64::INFINITY, "h_max_m"),
+            (cfg.k_h, 0.0, f64::INFINITY, "height_reach_cost_k_h_gc_per_m"),
+            (cfg.crown_radius_gain, 0.0, f64::INFINITY, "crown_radius_gain_voxel_frac"),
+        ];
+        for (v, lo, hi, name) in checks {
+            if !(v.is_finite() && v >= lo && v <= hi && (v > lo || lo == 0.0)) {
+                return Err(format!("{name} = {v} is outside its domain"));
+            }
+        }
+        if cfg.crowd.lad_pack_m2_m3 > cfg.lad_max_m2_m3 {
+            return Err(format!("crowd_lad_pack_m2_m3 must not exceed lad_max_m2_m3 ({})", cfg.lad_max_m2_m3));
+        }
         Ok(cfg)
     }
 
@@ -406,7 +464,7 @@ impl GrowTree {
             removed_g_c: 0.0,
         };
         let dbh = t.dbh_cm();
-        t.reserve_g_c = 0.5 * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
+        t.reserve_g_c = t.cfg.reserve_init_fraction * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
         t.pool_g_c = t.total_pool();
         t.prime_lag();
         t
@@ -437,7 +495,7 @@ impl GrowTree {
             removed_g_c: 0.0,
         };
         let dbh = t.dbh_cm();
-        t.reserve_g_c = 0.5 * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
+        t.reserve_g_c = t.cfg.reserve_init_fraction * carbon::reserve_cap_g_c(dbh, &t.cfg.carbon);
         t.pool_g_c = t.total_pool();
         t.prime_lag();
         t
@@ -544,7 +602,7 @@ impl GrowTree {
         let build = carbon::foliage_build_g_c_per_m2(&cp);
         let cbr = carbon::branch_cost_g_c_per_m2(&cp);
         let maint = carbon::foliage_maint_g_c_per_m2_yr(&cp);
-        let k_seed = alloc::extinction_per_m(self.cfg.clumping, self.cfg.lad_seed_m2_m3);
+        let k_seed = alloc::extinction_g(self.cfg.leaf_projection_g, self.cfg.clumping, self.cfg.lad_seed_m2_m3);
         let la_seed = seed_leaf_area(&self.cfg);
         let fld = Field { k: self.extinction_field(), top_z, rb };
 
@@ -654,7 +712,7 @@ impl GrowTree {
             let (ix, iy, iz) = decode(n, cid);
             let z_top = (iz + 1) as f64 * v;
             let dh = (z_top - h0).max(0.0);
-            let gap = (self.cfg.h_max_m - h0).max(MIN_HEIGHT_GAP_M);
+            let gap = (self.cfg.h_max_m - h0).max(self.cfg.h_min_gap_m);
             let reach_h = self.cfg.k_h * dh / gap;
             let dx = wrap_diff(ix, self.trunk.0, n) * v;
             let dy = wrap_diff(iy, self.trunk.1, n) * v;
@@ -727,7 +785,7 @@ impl GrowTree {
                 crown_r = crown_r.max((dx * dx + dy * dy).sqrt());
             }
         }
-        let crown_radius = if leafy > 0 { crown_r + 0.5 * v } else { 0.0 };
+        let crown_radius = if leafy > 0 { crown_r + self.cfg.crown_radius_gain * v } else { 0.0 };
         let crown_base = if leafy > 0 { crown_base } else { height };
         // Mean absorbed light per leaf area over the leaves that saw light this year
         // (the leafy voxels at the start of the year).
@@ -777,7 +835,7 @@ impl GrowTree {
         let mut dirs = summer_pass(&dc, self.cfg.seed, 0);
         dirs.extend(sky_pass(&dc, self.cfg.seed, 0));
         let fld = Field { k: self.extinction_field(), top_z: self.height_m() + v, rb: self.lateral_extent() };
-        let k_seed = alloc::extinction_per_m(self.cfg.clumping, self.cfg.lad_seed_m2_m3);
+        let k_seed = alloc::extinction_g(self.cfg.leaf_projection_g, self.cfg.clumping, self.cfg.lad_seed_m2_m3);
         let ids: Vec<usize> = self.voxels.keys().copied().collect();
         for id in ids {
             let e = self.entering(&fld, self.centre(id), &dirs);
@@ -798,7 +856,7 @@ impl GrowTree {
         for (&id, vx) in &self.voxels {
             if vx.leaf_area_m2 > 0.0 {
                 let lad = vx.leaf_area_m2 / (v * v * v);
-                k[id] = alloc::extinction_per_m(self.cfg.clumping, lad);
+                k[id] = alloc::extinction_g(self.cfg.leaf_projection_g, self.cfg.clumping, lad);
             }
         }
         k

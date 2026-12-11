@@ -26,12 +26,14 @@ pub struct LateralParams {
     pub theta_max_deg: f64,
     /// Exponent of the lean penalty `1 − (θ/θ_max)^n`. 2 in the SPEC formula. `[ph]`
     pub penalty_exp: f64,
+    /// Rim directions sampled for the lateral light (registry `lateral_sectors`). Default 8.
+    pub sectors: usize,
 }
 
 impl Default for LateralParams {
     /// SPEC §12 item 4 placeholders: φ = 0.3, e_min = 0.1 m/yr, θ_max = 10°.
     fn default() -> Self {
-        LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0, penalty_exp: 2.0 }
+        LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0, penalty_exp: 2.0, sectors: 8 }
     }
 }
 
@@ -46,6 +48,9 @@ impl LateralParams {
         }
         if !(self.theta_max_deg.is_finite() && self.theta_max_deg > 0.0 && self.theta_max_deg < 90.0) {
             return Err("θ_max must lie in (0°, 90°)".into());
+        }
+        if self.sectors < 1 {
+            return Err("lateral sectors must be at least 1".into());
         }
         Ok(())
     }
@@ -133,7 +138,7 @@ pub fn advance_offset(
 mod tests {
     use super::*;
 
-    const P: LateralParams = LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0, penalty_exp: 2.0 };
+    const P: LateralParams = LateralParams { phi: 0.3, e_min_m_yr: 0.1, theta_max_deg: 10.0, penalty_exp: 2.0, sectors: 8 };
 
     /// Eight cells around the crown. Those on the east side see a gap (light 1),
     /// those on the west side are shaded (light 0.1).
@@ -263,6 +268,16 @@ impl LateralParams {
             e_min_m_yr: p.value_or("lateral_e_min", d.e_min_m_yr)?,
             theta_max_deg: p.value_or("theta_max", d.theta_max_deg)?,
             penalty_exp: p.value_or("lateral_penalty_exp", d.penalty_exp)?,
+            sectors: lateral_sectors(p, d.sectors)?,
         })
     }
+}
+
+/// Registry `lateral_sectors` as a whole number of rim directions, at least 1.
+fn lateral_sectors(p: &crate::params::Params, default: usize) -> Result<usize, String> {
+    let v = p.value_or("lateral_sectors", default as f64)?;
+    if !(v.is_finite() && v >= 1.0 && v.fract() == 0.0) {
+        return Err(format!("lateral_sectors must be a whole number >= 1, got {v}"));
+    }
+    Ok(v as usize)
 }

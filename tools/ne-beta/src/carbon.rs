@@ -138,10 +138,12 @@ impl CarbonParams {
     /// not in the registry takes the value in `Default` (the code default).
     pub fn from_params(p: &crate::params::Params) -> Result<CarbonParams, String> {
         let d = CarbonParams::default();
-        Ok(CarbonParams {
+        let diffuse = p.value_or("diffuse_share", 0.3)?;
+        let latitude = p.value_or("latitude_deg", 44.0)?;
+        let out = CarbonParams {
             alpha_g_c_per_mol: p.value_or("alpha_g_c_per_mol", d.alpha_g_c_per_mol)?,
             amax_ref_g_c_m2_yr: p.value_or("amax_ref", d.amax_ref_g_c_m2_yr)?,
-            spring_amax_share: d.spring_amax_share,
+            spring_amax_share: spring_daylight_share(&DirConfig::new(latitude, 1.0, diffuse)),
             theta: p.value_or("theta", d.theta)?,
             fertility_exp: p.value_or("fertility_exp", d.fertility_exp)?,
             duration_frac: PerPass {
@@ -159,7 +161,12 @@ impl CarbonParams {
             reserve_cap_exp: p.value_or("reserve_cap_exp", d.reserve_cap_exp)?,
             leaf_lifespan_yr: p.value_or("leaf_lifespan", d.leaf_lifespan_yr)?,
             fine_root_turnover_yr: p.value_or("fine_root_turnover", d.fine_root_turnover_yr)?,
-        })
+        };
+        let sum = out.duration_frac.spring + out.duration_frac.summer + out.duration_frac.sky;
+        if (sum - 1.0).abs() > 1e-9 {
+            return Err(format!("duration_spring + duration_summer + duration_sky must sum to 1, got {sum}"));
+        }
+        Ok(out)
     }
 }
 

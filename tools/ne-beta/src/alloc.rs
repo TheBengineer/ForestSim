@@ -197,9 +197,15 @@ pub fn crown_radius_m(
 /// Extinction per cell, m⁻¹: `k = 0.5 · Ω · LAD` (SPEC §12 item 1).
 /// `clumping` is Ω, dimensionless, in `[0, 1]`. `lad` is leaf-area density, m² m⁻³.
 pub fn extinction_per_m(clumping: f64, lad_m2_m3: f64) -> f64 {
+    extinction_g(0.5, clumping, lad_m2_m3)
+}
+
+/// Extinction per cell, m⁻¹: `k = G · Ω · LAD`, with the leaf-projection factor `G`
+/// (registry `leaf_projection_g`, 0.5 by default). `clumping` is Ω in `[0, 1]`.
+pub fn extinction_g(g: f64, clumping: f64, lad_m2_m3: f64) -> f64 {
     assert!((0.0..=1.0).contains(&clumping), "clumping Ω must lie in [0, 1]");
     assert!(lad_m2_m3.is_finite() && lad_m2_m3 >= 0.0, "LAD must be finite and ≥ 0");
-    0.5 * clumping * lad_m2_m3
+    g * clumping * lad_m2_m3
 }
 
 /// Total leaf area of one crown, m², summed over its cells. Validates the cell grid first.

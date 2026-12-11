@@ -454,7 +454,7 @@ mod tests {
     fn real_registry_parses() {
         const REAL: &str = include_str!("../../tuning/registry.csv");
         let r = Registry::parse(REAL).expect("tools/tuning/registry.csv parses");
-        assert_eq!(r.len(), 109);
+        assert_eq!(r.len(), 136);
         let pending: Vec<&str> = r.rows().filter(|row| row.is_pending()).map(|row| row.name.as_str()).collect();
         assert_eq!(
             pending,
@@ -462,7 +462,6 @@ mod tests {
                 "crown_allometry",
                 "crown_transmission_canham",
                 "dark_resp_ref",
-                "wood_density",
             ]
         );
         let p = Params::parse("", &r).expect("empty parameter file parses");

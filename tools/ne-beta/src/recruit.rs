@@ -1310,6 +1310,19 @@ impl RecruitParams {
         if h.fract() != 0.0 || h < 1.0 || h > crate::state::MAX_HISTORY_YEARS as f64 {
             return Err(format!("history_years must be a whole number from 1 to {}", crate::state::MAX_HISTORY_YEARS));
         }
+        // Outside seed-rain shares, one row per species, normalised to sum to 1. The
+        // defaults (1/8 each) are already normalised.
+        let mut outside_species_mix = d.outside_species_mix;
+        for (i, sp) in Species::ALL.iter().enumerate() {
+            outside_species_mix[i] = p.value_or(&format!("outside_mix_{}_frac", sp.code()), outside_species_mix[i])?;
+        }
+        let mix_total: f64 = outside_species_mix.iter().sum();
+        if !(mix_total.is_finite() && mix_total > 0.0) {
+            return Err("outside_mix shares must sum to a positive number".into());
+        }
+        for m in outside_species_mix.iter_mut() {
+            *m /= mix_total;
+        }
         Ok(RecruitParams {
             history_years: h as usize,
             dispersal_scale_m: p.value_or("dispersal_scale_m", d.dispersal_scale_m)?,
@@ -1335,6 +1348,7 @@ impl RecruitParams {
             extinction_per_m: p.value_or("extinction_per_m", d.extinction_per_m)?,
             crown_radius_per_height: p.value_or("crown_radius_per_height", d.crown_radius_per_height)?,
             crown_base_per_height: p.value_or("crown_base_per_height", d.crown_base_per_height)?,
+            outside_species_mix,
             ..d
         })
     }

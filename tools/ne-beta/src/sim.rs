@@ -176,7 +176,7 @@ pub fn light_model(kind: LightKind, s: &Settings) -> Result<Box<dyn LightModel>,
         }
         LightKind::C1 => Ok(Box::new(C1Voxel::new(s.voxel_m))),
         LightKind::C2 => Ok(Box::new(C2Fragment)),
-        LightKind::C3 => Ok(Box::new(YearlyC3 { seed: s.options.seed, max_fraction: s.c3_max_fraction })),
+        LightKind::C3 => Ok(Box::new(YearlyC3 { seed: s.options.seed, max_fraction: s.c3_max_fraction, rules: s.c3_rules })),
     }
 }
 
@@ -186,11 +186,12 @@ pub fn light_model(kind: LightKind, s: &Settings) -> Result<Box<dyn LightModel>,
 struct YearlyC3 {
     seed: u64,
     max_fraction: f64,
+    rules: crate::light::c3_cv::C3Rules,
 }
 
 impl LightModel for YearlyC3 {
     fn compute(&self, stand: &Stand, dirs: &[Direction], cfg: &LightConfig) -> LightResult {
-        C3Cv::new(R0, C3Config::new(self.seed, stand.year).with_max_fraction(self.max_fraction)).compute(stand, dirs, cfg)
+        C3Cv::new(R0, C3Config::new(self.seed, stand.year).with_max_fraction(self.max_fraction).with_rules(self.rules)).compute(stand, dirs, cfg)
     }
 }
 
@@ -260,6 +261,30 @@ pub struct Settings {
     pub c3_max_fraction: f64,
     /// Minimum DBH, cm, for the stand-level summaries (basal area and trees per acre).
     pub stand_output_min_dbh_cm: f64,
+    /// Leaf-projection factor G in `k = G Ω LAD` (registry `leaf_projection_g`).
+    pub leaf_projection_g: f64,
+    /// C3 planning rules (registry `c3_min_reduced_directions`, `c3_min_pass_budget`, `c3_cv_cheap_share`).
+    pub c3_rules: crate::light::c3_cv::C3Rules,
+    /// Light grid cell, m (registry `floor_grid_m`). Divides the block side.
+    pub floor_cell_m: f64,
+    /// Wood dry density, g m^-3 (registry `wood_density`, kg m^-3, times 1000).
+    pub wood_density_g_m3: f64,
+    /// Leaf-area density of the demo stand's crowns, m2 m-3 (registry `leaf_area_density_m2_m3`).
+    pub demo_lad_m2_m3: f64,
+    /// Shade index for the initial H:D of demo trees (registry `demo_initial_shade`).
+    pub demo_initial_shade: f64,
+    /// Initial crown base as a fraction of height, conifers (registry `crown_base_frac_conifer`).
+    pub crown_base_frac_conifer: f64,
+    /// Initial crown base as a fraction of height, hardwoods (registry `crown_base_frac_hardwood`).
+    pub crown_base_frac_hardwood: f64,
+    /// Stem volume as form factor times (pi/4) D^2 H (registry `stem_form_factor`).
+    pub stem_form_factor: f64,
+    /// Share of reserve capacity held by demo trees at the start (registry `demo_initial_reserve_frac`).
+    pub demo_reserve_frac: f64,
+    /// Smallest initial DBH of demo trees, cm (registry `demo_dbh_min_cm`).
+    pub demo_dbh_min_cm: f64,
+    /// Initial DBH spread of demo trees above the minimum, cm (registry `demo_dbh_range_cm`).
+    pub demo_dbh_range_cm: f64,
 }
 
 impl Settings {
@@ -297,8 +322,49 @@ impl Settings {
         if !(light_ray_m.is_finite() && light_ray_m > 0.0) {
             return Err("light ray spacing must be finite and > 0".into());
         }
+        if ((site.block_side_m / light_ray_m).round() * light_ray_m - site.block_side_m).abs() > 1e-9 {
+            return Err(format!("light ray spacing {light_ray_m} m must divide the {} m block", site.block_side_m));
+        }
         if !(voxel_m.is_finite() && voxel_m > 0.0) {
             return Err("voxel size must be finite and > 0".into());
+        }
+        let floor_cell_m = get("floor_grid_m", LIGHT_CELL_M)?;
+        let leaf_projection_g = get("leaf_projection_g", 0.5)?;
+        if !(leaf_projection_g.is_finite() && leaf_projection_g > 0.0 && leaf_projection_g <= 1.0) {
+            return Err("leaf_projection_g must lie in (0, 1]".into());
+        }
+        let whole = |name: &str, default: f64| -> Result<usize, String> {
+            let v = get(name, default)?;
+            if !(v.is_finite() && v >= 1.0 && v.fract() == 0.0) {
+                return Err(format!("{name} must be a whole number >= 1, got {v}"));
+            }
+            Ok(v as usize)
+        };
+        let c3_rules = crate::light::c3_cv::C3Rules {
+            min_reduced: whole("c3_min_reduced_directions", 2.0)?,
+            min_budget: whole("c3_min_pass_budget", 2.0)?,
+            cheap_share: get("c3_cv_cheap_share", 0.25)?,
+        };
+        if !(c3_rules.cheap_share > 0.0 && c3_rules.cheap_share < 1.0) {
+            return Err("c3_cv_cheap_share must lie in (0, 1)".into());
+        }
+        let n_cells = site.block_side_m / floor_cell_m;
+        if !(floor_cell_m.is_finite() && floor_cell_m > 0.0) || (n_cells.round() * floor_cell_m - site.block_side_m).abs() > 1e-9 {
+            return Err(format!("floor_grid_m {floor_cell_m} must divide the {} m block", site.block_side_m));
+        }
+        let wood_density_g_m3 = get("wood_density", WOOD_DENSITY_G_M3 / 1000.0)? * 1000.0;
+        let demo_lad_m2_m3 = get("leaf_area_density_m2_m3", DEMO_LAD_M2_M3)?;
+        let demo_initial_shade = get("demo_initial_shade", 0.3)?;
+        let crown_base_frac_conifer = get("crown_base_frac_conifer", 0.3)?;
+        let crown_base_frac_hardwood = get("crown_base_frac_hardwood", 0.4)?;
+        let stem_form_factor = get("stem_form_factor", 0.5)?;
+        let demo_reserve_frac = get("demo_initial_reserve_frac", 0.5)?;
+        let demo_dbh_min_cm = get("demo_dbh_min_cm", 10.0)?;
+        let demo_dbh_range_cm = get("demo_dbh_range_cm", 15.0)?;
+        for (name, v) in [("wood_density", wood_density_g_m3), ("leaf_area_density_m2_m3", demo_lad_m2_m3), ("stem_form_factor", stem_form_factor), ("demo_dbh_min_cm", demo_dbh_min_cm), ("demo_dbh_range_cm", demo_dbh_range_cm)] {
+            if !(v.is_finite() && v >= 0.0) {
+                return Err(format!("{name} must be finite and ≥ 0"));
+            }
         }
         if options.threads == 0 {
             return Err("threads must be ≥ 1".into());
@@ -308,6 +374,7 @@ impl Settings {
         }
 
         let carbon = CarbonParams::from_params(params)?;
+        let env_fertility = site.fertility;
         let mut carbon_deciduous = carbon.clone();
         carbon_deciduous.duration_frac = PerPass { spring: 0.0, summer: 1.0, sky: 0.0 };
 
@@ -333,7 +400,7 @@ impl Settings {
             options,
             carbon,
             carbon_deciduous,
-            env: CarbonEnv { temp_factor: params.value_or("temp_factor", 1.0)?, ..CarbonEnv::default() },
+            env: CarbonEnv { fertility: env_fertility, temp_factor: params.value_or("temp_factor", 1.0)?, ..CarbonEnv::default() },
             leaf,
             lateral,
             hd,
@@ -357,6 +424,18 @@ impl Settings {
             par_scale,
             light_ray_m,
             voxel_m,
+            floor_cell_m,
+            leaf_projection_g,
+            c3_rules,
+            wood_density_g_m3,
+            demo_lad_m2_m3,
+            demo_initial_shade,
+            crown_base_frac_conifer,
+            crown_base_frac_hardwood,
+            stem_form_factor,
+            demo_reserve_frac,
+            demo_dbh_min_cm,
+            demo_dbh_range_cm,
         })
     }
 }
@@ -499,12 +578,12 @@ fn cell_volumes(tree: &Tree) -> Vec<f64> {
 }
 
 /// Set each cell's extinction from its leaf-area density, `k = 0.5 · Ω · LA / V` (SPEC §12 item 1).
-fn refresh_extinction(tree: &mut Tree, clumping: f64) {
+fn refresh_extinction(tree: &mut Tree, g: f64, clumping: f64) {
     let vols = cell_volumes(tree);
     let cells: &mut CrownCells = &mut tree.cells;
     for c in 0..cells.leaf_area_m2.len() {
         let (la, v) = (cells.leaf_area_m2[c], vols[c]);
-        cells.k_per_m[c] = if la > 0.0 && v > 0.0 { alloc::extinction_per_m(clumping, la / v) } else { 0.0 };
+        cells.k_per_m[c] = if la > 0.0 && v > 0.0 { alloc::extinction_g(g, clumping, la / v) } else { 0.0 };
     }
 }
 
@@ -602,9 +681,9 @@ fn lateral_step(tree: &mut Tree, light: &LightResult, lp: &LateralParams, delta_
         return;
     }
     let (cx, cy) = tree.crown_centre_m();
-    let sides: Vec<LightSide> = (0..LATERAL_SECTORS)
+    let sides: Vec<LightSide> = (0..lp.sectors)
         .map(|k| {
-            let th = 2.0 * PI * k as f64 / LATERAL_SECTORS as f64;
+            let th = 2.0 * PI * k as f64 / lp.sectors as f64;
             let (dx, dy) = (th.cos(), th.sin());
             LightSide {
                 e: light.floor.sample(cx + r * dx, cy + r * dy, Pass::Summer),
@@ -701,9 +780,9 @@ fn update_tree(i: usize, tree: &mut Tree, ctx: &Ctx<'_>) -> TreeOutcome {
     }
 
     // g. Crown geometry changes, so the extinction is refreshed around the lateral shift.
-    refresh_extinction(tree, s.clumping);
+    refresh_extinction(tree, s.leaf_projection_g, s.clumping);
     lateral_step(tree, light, &s.lateral, delta_h);
-    refresh_extinction(tree, s.clumping);
+    refresh_extinction(tree, s.leaf_projection_g, s.clumping);
 
     // h. Mortality. The year's NPP goes into the history first.
     tree.npp_history_g_c.push(npp);
@@ -908,7 +987,7 @@ pub fn run_observed<F: FnMut(&Stand, i32)>(
     let start = stand.year;
     let mut out = RunOutput::default();
     let lcfg = LightConfig {
-        floor_cell_m: LIGHT_CELL_M,
+        floor_cell_m: s.floor_cell_m,
         ray_m: s.light_ray_m,
         voxel_m: Some(s.voxel_m),
         torus: stand.site.torus,
@@ -932,12 +1011,12 @@ pub fn stand_summary(stand: &Stand, seed: u64, min_dbh_cm: f64) -> StandAnnual {
 
 /// A demo tree at `dbh_cm` on `(x, y)`, with crown and foliage set from the allometry.
 fn demo_tree(s: &Settings, id: u32, species: Species, x: f64, y: f64, dbh_cm: f64, year: i32) -> Tree {
-    let hd = alloc::hd_ratio(&s.hd.spec(species), 0.3);
+    let hd = alloc::hd_ratio(&s.hd.spec(species), s.demo_initial_shade);
     let height = alloc::height_from_dbh_m(dbh_cm, hd);
-    let crown_base = if species.is_conifer() { 0.3 } else { 0.4 } * height;
+    let crown_base = if species.is_conifer() { s.crown_base_frac_conifer } else { s.crown_base_frac_hardwood } * height;
     let radius = alloc::crown_radius_m(&s.cw, dbh_cm, height, crown_base, s.hopkins);
     let (n_shell, n_slice) = species.crown_shape();
-    let stem = WOOD_DENSITY_G_M3 * PI / 4.0 * (dbh_cm / 100.0).powi(2) * height * 0.5;
+    let stem = s.wood_density_g_m3 * PI / 4.0 * (dbh_cm / 100.0).powi(2) * height * s.stem_form_factor;
     let reserve_cap = carbon::reserve_cap_g_c(dbh_cm, &s.carbon);
     let n = n_shell as usize * n_slice as usize;
     let mut tree = Tree {
@@ -953,16 +1032,16 @@ fn demo_tree(s: &Settings, id: u32, species: Species, x: f64, y: f64, dbh_cm: f6
         cells: CrownCells::new(n_shell, n_slice),
         stem_dry_g: stem,
         sapwood_dry_g: stem * s.demo_sapwood_fraction,
-        reserve_g_c: 0.5 * reserve_cap,
+        reserve_g_c: s.demo_reserve_frac * reserve_cap,
         born_year: year,
         lagged_light: PerPass { spring: vec![0.0; n], summer: vec![0.0; n], sky: vec![0.0; n] },
         npp_history_g_c: Vec::new(),
     };
     let vols = cell_volumes(&tree);
     for (a, v) in tree.cells.leaf_area_m2.iter_mut().zip(&vols) {
-        *a = DEMO_LAD_M2_M3 * v;
+        *a = s.demo_lad_m2_m3 * v;
     }
-    refresh_extinction(&mut tree, s.clumping);
+    refresh_extinction(&mut tree, s.leaf_projection_g, s.clumping);
     tree
 }
 
@@ -991,7 +1070,7 @@ pub fn initial_stand(kind: &str, s: &Settings) -> Result<Stand, String> {
                 let e = i as u64;
                 let x = (u01(seed, Stream::Placement, 0, e, 0) * side).min(side - 1e-6);
                 let y = (u01(seed, Stream::Placement, 0, e, 1) * side).min(side - 1e-6);
-                let dbh = 10.0 + 15.0 * u01(seed, Stream::Placement, 0, e, 2);
+                let dbh = s.demo_dbh_min_cm + s.demo_dbh_range_cm * u01(seed, Stream::Placement, 0, e, 2);
                 let species = mix[i as usize % mix.len()];
                 let tree = demo_tree(s, i, species, x, y, dbh, s.options.start_year);
                 stand.trees.push(tree);
@@ -1035,7 +1114,7 @@ pub fn manifest(params: &Params, registry_version: u64, s: &Settings, stand_desc
         species_config,
         years: s.options.years,
         step: "annual".to_string(),
-        resolution_m: LIGHT_CELL_M,
+        resolution_m: s.floor_cell_m,
         tiling: "torus-1x1".to_string(),
         sun_config: format!(
             "model={};months=5-9;strata_per_hour=3;spring=2;leaf_on_doy={};par_scale={};min_alt_deg={}",
@@ -1358,7 +1437,9 @@ mod tests {
 
     fn params() -> Params {
         let reg = Registry::parse(REGISTRY).expect("fixture registry parses");
-        Params::parse("", &reg).expect("empty parameter file parses")
+        // The fixture's fertility is 0.75. Carbon now reads the site fertility, so the
+        // fixed value 1.0 keeps the test stands on the same footing as before.
+        Params::parse("fertility = 1.0\n", &reg).expect("parameter file parses")
     }
 
     fn settings(threads: usize, years: u32) -> Settings {

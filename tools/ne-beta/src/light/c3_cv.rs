@@ -58,6 +58,25 @@ const MIN_REDUCED: usize = 2;
 /// Smallest pass budget that still reduces. Below this the pass is evaluated exactly.
 const MIN_BUDGET: usize = 2;
 
+/// Planning rules of the reduction: the thresholds and the cheap share of the budget.
+/// The defaults are the code constants; the registry rows are `c3_min_reduced_directions`,
+/// `c3_min_pass_budget` and `c3_cv_cheap_share`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct C3Rules {
+    /// Passes with at most this many directions are evaluated exactly.
+    pub min_reduced: usize,
+    /// Smallest pass budget that still reduces.
+    pub min_budget: usize,
+    /// Share of a reduced pass's budget given to the cheap control variate.
+    pub cheap_share: f64,
+}
+
+impl Default for C3Rules {
+    fn default() -> Self {
+        C3Rules { min_reduced: MIN_REDUCED, min_budget: MIN_BUDGET, cheap_share: 0.25 }
+    }
+}
+
 /// Configuration for the reduction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct C3Config {
@@ -69,6 +88,8 @@ pub struct C3Config {
     pub max_fraction: f64,
     /// When false, the whole budget goes to fine samples and no cheap-model calls are made.
     pub control_variate: bool,
+    /// Planning thresholds and the cheap share.
+    pub rules: C3Rules,
 }
 
 impl C3Config {
@@ -79,7 +100,14 @@ impl C3Config {
             year,
             max_fraction: DEFAULT_MAX_FRACTION,
             control_variate: true,
+            rules: C3Rules::default(),
         }
+    }
+
+    /// Set the planning rules.
+    pub fn with_rules(mut self, rules: C3Rules) -> Self {
+        self.rules = rules;
+        self
     }
 
     /// Turn the control variate off. The budget then goes entirely to fine samples.
@@ -129,7 +157,7 @@ impl<M: LightModel> LightModel for C3Cv<M> {
         }
         let counts = pass_counts(dirs);
         let budget = budget_for(dirs.len(), self.cfg.max_fraction);
-        let alloc = plan(counts, budget, self.cfg.control_variate);
+        let alloc = plan_with(counts, budget, self.cfg.control_variate, &self.cfg.rules);
 
         let mut acc = Accum::new(stand, cfg);
         for pass in Pass::ALL {
@@ -250,7 +278,12 @@ impl Alloc {
 /// calls is at most `budget` plus the exact passes' counts. With the spring pair in
 /// the set, that surplus is the two spring directions.
 pub fn plan(counts: [usize; 3], budget: usize, control_variate: bool) -> [Alloc; 3] {
-    let mut reduced: Vec<usize> = (0..3).filter(|&p| counts[p] > MIN_REDUCED).collect();
+    plan_with(counts, budget, control_variate, &C3Rules::default())
+}
+
+/// [`plan`] with explicit planning rules.
+pub fn plan_with(counts: [usize; 3], budget: usize, control_variate: bool, rules: &C3Rules) -> [Alloc; 3] {
+    let mut reduced: Vec<usize> = (0..3).filter(|&p| counts[p] > rules.min_reduced).collect();
     let mut shares = [0usize; 3];
     loop {
         let exact_cost: usize = (0..3).filter(|p| !reduced.contains(p)).map(|p| counts[p]).sum();
@@ -260,7 +293,7 @@ pub fn plan(counts: [usize; 3], budget: usize, control_variate: bool) -> [Alloc;
         for &p in &reduced {
             let m = if total > 0 { avail * counts[p] / total } else { 0 };
             shares[p] = m;
-            if m < MIN_BUDGET || m >= counts[p] {
+            if m < rules.min_budget || m >= counts[p] {
                 dropped = Some(p);
                 break;
             }
@@ -274,7 +307,7 @@ pub fn plan(counts: [usize; 3], budget: usize, control_variate: bool) -> [Alloc;
     for &p in &reduced {
         let m = shares[p];
         out[p] = if control_variate {
-            let cheap = (m / 4).max(1);
+            let cheap = ((m as f64 * rules.cheap_share) as usize).max(1);
             Alloc { cheap, fine: m - cheap, exact: false }
         } else {
             Alloc { cheap: 0, fine: m, exact: false }

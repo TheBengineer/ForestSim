@@ -99,8 +99,8 @@ impl CrowdParams {
             eps_half_m2_m3: params.value_or(PARAM_CROWD_EPS_HALF, d.eps_half_m2_m3)?,
             add_margin_g_c: params.value_or(PARAM_LEAF_ADD_MARGIN, d.add_margin_g_c)?,
         };
-        if !(c.lad_pack_m2_m3.is_finite() && c.lad_pack_m2_m3 > 0.0 && c.lad_pack_m2_m3 <= LAD_MAX_M2_M3) {
-            return Err(format!("{PARAM_CROWD_LAD_PACK} must lie in (0, {LAD_MAX_M2_M3}]"));
+        if !(c.lad_pack_m2_m3.is_finite() && c.lad_pack_m2_m3 > 0.0) {
+            return Err(format!("{PARAM_CROWD_LAD_PACK} must be finite and > 0"));
         }
         if !(c.eps_penalty_max.is_finite() && (0.0..1.0).contains(&c.eps_penalty_max)) {
             return Err(format!("{PARAM_CROWD_EPS_MAX} must lie in [0, 1)"));
@@ -140,7 +140,6 @@ pub const LEAF_EPS_M2: f64 = 1e-12;
 const TAU_CAP: f64 = 30.0;
 
 /// Smallest height gap used in the height reach term, m (as in `grow.rs`).
-const MIN_HEIGHT_GAP_M: f64 = 0.5;
 
 const NEIGHBOURS: [(i64, i64, i64); 6] = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)];
 
@@ -159,7 +158,7 @@ pub fn absorbed_oblique(entering: f64, leaf_total_m2: f64, voxel_m: f64, clumpin
     if !(leaf_total_m2 > LEAF_EPS_M2) || !(entering > 0.0) {
         return 0.0;
     }
-    let tau = 0.5 * clumping * leaf_total_m2 / (voxel_m * voxel_m) * chord;
+    let tau = clumping * leaf_total_m2 / (voxel_m * voxel_m) * chord;
     entering * voxel_m * voxel_m * (1.0 - (-tau).exp())
 }
 
@@ -400,7 +399,7 @@ fn absorbed_rays(rays: &[(Pass, f64, f64)], pass: Pass, leaf_total_m2: f64, voxe
     if !(leaf_total_m2 > LEAF_EPS_M2) {
         return 0.0;
     }
-    let c = 0.5 * clumping * leaf_total_m2 / (voxel_m * voxel_m);
+    let c = clumping * leaf_total_m2 / (voxel_m * voxel_m);
     let a: f64 = rays
         .iter()
         .filter(|(p, _, _)| *p == pass)
@@ -502,11 +501,11 @@ impl SharedGrid {
             lag_sky: 0.0,
             fresh: true,
         });
-        assert!(vx.occupants.len() < MAX_OCCUPANTS, "voxel is full");
+        assert!(vx.occupants.len() < self.cfg.max_occupants, "voxel is full");
         vx.occupants.push(Occupant { tree: id, leaf_area_m2 });
         let height = (iz + 1) as f64 * v;
         let dbh = height * 100.0 / self.hd;
-        let reserve = 0.5 * carbon::reserve_cap_g_c(dbh, &self.cfg.carbon);
+        let reserve = self.cfg.reserve_init_fraction * carbon::reserve_cap_g_c(dbh, &self.cfg.carbon);
         let leafc = self.leaf_carbon_per_m2();
         self.trees.push(SharedTree {
             trunk: (ix, iy),
@@ -574,7 +573,7 @@ impl SharedGrid {
         }
         for st in &mut s {
             if st.leafy > 0 {
-                st.crown_r += 0.5 * v;
+                st.crown_r += self.cfg.crown_radius_gain * v;
             }
         }
         s
@@ -600,7 +599,7 @@ impl SharedGrid {
                         Some(x) => (x.occupants.len(), x.occupants.iter().any(|p| p.tree == o.tree)),
                         None => (0, false),
                     };
-                    if count < MAX_OCCUPANTS && !has {
+                    if count < self.cfg.max_occupants && !has {
                         set.insert((nid, o.tree));
                     }
                 }
@@ -616,6 +615,7 @@ impl SharedGrid {
         let n = self.n;
         let nz = cfg.nz;
         let omega = cfg.clumping;
+        let kappa = cfg.leaf_projection_g * omega;
         let w = cfg.light_ema_weight;
         let year = self.year + 1;
         let ntree = self.trees.len();
@@ -625,7 +625,7 @@ impl SharedGrid {
 
         let econ = Econ {
             v,
-            omega,
+            omega: kappa,
             cp: cfg.carbon.clone(),
             env: cfg.env.clone(),
             lifespan: cfg.leaf.lifespan_yr,
@@ -636,7 +636,7 @@ impl SharedGrid {
         let cbr = carbon::branch_cost_g_c_per_m2(&cfg.carbon);
         let leafc = self.leaf_carbon_per_m2();
         let dq = self.quantum_m2();
-        let cap_leaf = LAD_MAX_M2_M3 * v.powi(3);
+        let cap_leaf = cfg.lad_max_m2_m3 * v.powi(3);
 
         // Start-of-year state.
         let start = self.tree_stats();
@@ -653,7 +653,7 @@ impl SharedGrid {
         let mut k = vec![0.0; n * n * nz];
         for (i, &id) in ids.iter().enumerate() {
             if ltot[i] > LEAF_EPS_M2 {
-                k[id] = alloc::extinction_per_m(omega, ltot[i] / v.powi(3));
+                k[id] = alloc::extinction_g(cfg.leaf_projection_g, omega, ltot[i] / v.powi(3));
             }
         }
         let c0 = n / 2;
@@ -693,8 +693,8 @@ impl SharedGrid {
             let lt = ltot[i];
             let e = &e_map[&id];
             let chord = (e.chord.summer, e.chord.sky);
-            let a_all = absorbed_rays(&e.rays, Pass::Summer, lt, v, omega)
-                + absorbed_rays(&e.rays, Pass::Sky, lt, v, omega);
+            let a_all = absorbed_rays(&e.rays, Pass::Summer, lt, v, kappa)
+                + absorbed_rays(&e.rays, Pass::Sky, lt, v, kappa);
             let lag = (vx.lag_summer, vx.lag_sky);
             max_lai = max_lai.max(lt / (v * v));
             if vx.occupants.len() >= 2 {
@@ -813,7 +813,7 @@ impl SharedGrid {
             let h0 = start[t].height;
             let z_top = (iz + 1) as f64 * v;
             let dh = (z_top - h0).max(0.0);
-            let gap = (cfg.h_max_m - h0).max(MIN_HEIGHT_GAP_M);
+            let gap = (cfg.h_max_m - h0).max(cfg.h_min_gap_m);
             let reach_h = cfg.k_h * dh / gap;
             let (tx, ty) = self.trees[t].trunk;
             let dx = wrap_diff(ix, tx, n) * v;
@@ -838,7 +838,7 @@ impl SharedGrid {
                 Some(x) => (x.occupants.len(), x.leaf_total()),
                 None => (0, 0.0),
             };
-            if count >= MAX_OCCUPANTS || total + dq > cap_leaf || total + dq > pack_cap * (1.0 + 1e-12) {
+            if count >= cfg.max_occupants || total + dq > cap_leaf || total + dq > pack_cap * (1.0 + 1e-12) {
                 continue;
             }
             spent[t] += cost_each;
@@ -999,7 +999,8 @@ mod tests {
         let c = ((n / 2) as f64 + 0.5) * v;
         let p = [c, c, 1.5];
         // With clumping 1, leaf = lad · v³ and k = ½ · lad, so lad = 2k.
-        let omega = 1.0;
+        // G Omega with the leaf-projection G = 0.5 and clumping 1.
+        let omega = 0.5;
         let leaf = 2.0 * k * v.powi(3);
         for d in [[0.0, 0.0, 1.0], [0.6, 0.0, 0.8], [0.866_025_403_784_438_6, 0.0, 0.5]] {
             let tau = light.optical_depth(p, d);

@@ -702,6 +702,7 @@ mod tests {
             seed,
             threads,
             set_values: String::new(),
+            stand_min_dbh_cm: 12.7,
         }
     }
 

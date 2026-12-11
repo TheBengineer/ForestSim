@@ -189,7 +189,7 @@ The example registry used by the tests is `tests/fixtures/registry_example.csv`.
 `stand_annual.csv` columns (18, in order):
 `year, stand_id, seed, ba5_ft2_ac, qmd5_in, tpa5_ac, ht5_ft, saw_ft2_ac, lai, gpp_lbc_ac_yr, npp_lbc_ac_yr, dead_starve_ac, dead_background_ac, dead_size_ac, tpa_all_ac, seedlings_ac, ba_all_ft2_ac, qmd_all_in`
 
-`stand_annual.csv` `seedlings_ac` is **not seedlings alone**. It is (seedlings + trees under 5 in DBH) per acre: a sub-threshold stem count. The name is kept because the column schema is frozen. The seedling counts on their own are in `seedlings_annual.csv`.
+`stand_annual.csv` `seedlings_ac` is **not seedlings alone**. It is (seedlings + trees under the stand DBH threshold) per acre: a sub-threshold stem count. The threshold is the run's `stand_output_min_dbh_cm` (default 12.7 cm = 5 in; `--set stand_output_min_dbh_cm=...` changes it and `set_values` records the override). `manifest.json` `field_note_seedlings_ac` states the threshold the run used. The name is kept because the column schema is frozen. The seedling counts on their own are in `seedlings_annual.csv`.
 
 `seedlings_annual.csv` columns (4, in order, one row per simulated year, block totals):
 `year, seedlings_arrived, seedlings_died, seedlings_established`. `seedlings_arrived` is seeds that germinated that year, `seedlings_died` is seedlings that died on that year's light, and `seedlings_established` is seedlings that reached tree height and were handed over to trees (`trees_created`). The file is written beside `stand_annual.csv` and is not hashed.

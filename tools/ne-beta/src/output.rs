@@ -49,12 +49,19 @@ pub const STAND_COLUMNS: [&str; 18] = [
     "qmd_all_in",
 ];
 
-/// Meaning of `seedlings_ac` in `stand_annual.csv`, kept as a manifest field note. The column
-/// name is fixed by the schema. Its value counts every seedling plus every tree below the stand
-/// DBH threshold ([`DBH_MIN_STAND_CM`]), per acre. It is not seedlings alone.
-pub const SEEDLINGS_AC_NOTE: &str = "seedlings_ac in stand_annual.csv = (seedlings + trees under 5 in DBH) per acre; \
-     the name is kept for schema stability and does not mean seedlings only; \
-     seedlings alone are in seedlings_annual.csv";
+/// Meaning of `seedlings_ac` in `stand_annual.csv`, as a manifest field note for the run's own
+/// stand DBH threshold (`stand_output_min_dbh_cm`, default [`DBH_MIN_STAND_CM`]). The column
+/// name is fixed by the schema. Its value counts every seedling plus every tree below that
+/// threshold, per acre. It is not seedlings alone.
+pub fn seedlings_ac_note(min_dbh_cm: f64) -> String {
+    format!(
+        "seedlings_ac in stand_annual.csv = (seedlings + trees under {min_dbh_cm:.2} cm ({:.2} in) DBH) per acre; \
+         the threshold is the run's stand_output_min_dbh_cm (see set_values if it was overridden); \
+         the name is kept for schema stability and does not mean seedlings only; \
+         seedlings alone are in seedlings_annual.csv",
+        min_dbh_cm / 2.54
+    )
+}
 
 /// Meaning of the seedling counts in `seedlings_annual.csv`, as a manifest field note.
 pub const SEEDLINGS_ANNUAL_NOTE: &str = "seedlings_annual.csv: seedlings_arrived = seeds that germinated this year; \
@@ -334,6 +341,9 @@ pub struct Manifest {
     /// Applied `--set` pairs as `name=value;...` in the order given (not part of the hash;
     /// `params_hash` already covers their values).
     pub set_values: String,
+    /// Stand DBH threshold used for `stand_annual.csv` (`stand_output_min_dbh_cm`, cm). Only
+    /// used for the `seedlings_ac` field note (not part of the hash).
+    pub stand_min_dbh_cm: f64,
 }
 
 impl Manifest {
@@ -389,7 +399,7 @@ impl Manifest {
         pairs.push(("threads".into(), self.threads.to_string()));
         pairs.push(("set_values".into(), json_string(&self.set_values)));
         // Field notes explain output columns. They are not hashed, like `threads`.
-        pairs.push(("field_note_seedlings_ac".into(), json_string(SEEDLINGS_AC_NOTE)));
+        pairs.push(("field_note_seedlings_ac".into(), json_string(&seedlings_ac_note(self.stand_min_dbh_cm))));
         pairs.push(("field_note_seedlings_annual".into(), json_string(SEEDLINGS_ANNUAL_NOTE)));
         pairs.push(("manifest_hash".into(), json_string(&self.hash_hex())));
         let body: Vec<String> = pairs
@@ -437,6 +447,7 @@ mod tests {
             seed: 42,
             threads: 32,
             set_values: String::new(),
+            stand_min_dbh_cm: DBH_MIN_STAND_CM,
         }
     }
 
@@ -476,8 +487,21 @@ mod tests {
         let json = m.to_json();
         assert!(json.contains("\"field_note_seedlings_ac\""));
         assert!(json.contains("\"field_note_seedlings_annual\""));
-        assert!(SEEDLINGS_AC_NOTE.contains("does not mean seedlings only"));
+        assert!(json.contains("does not mean seedlings only"));
+        assert!(json.contains("under 12.70 cm (5.00 in)"));
         assert!(!m.canonical_text().contains("field_note"));
+        assert_eq!(m.hash_hex(), GOLDEN_HASH);
+    }
+
+    #[test]
+    fn seedlings_note_follows_the_run_threshold() {
+        let mut m = golden_manifest();
+        m.stand_min_dbh_cm = 20.0;
+        let json = m.to_json();
+        assert!(json.contains("under 20.00 cm (7.87 in) DBH"));
+        assert!(!json.contains("under 12.70 cm"));
+        assert!(json.contains("stand_output_min_dbh_cm"));
+        // The threshold is a field note only: the hash does not move.
         assert_eq!(m.hash_hex(), GOLDEN_HASH);
     }
 

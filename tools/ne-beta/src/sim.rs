@@ -1210,6 +1210,7 @@ pub fn manifest(
         seed: s.options.seed,
         threads: s.options.threads as u32,
         set_values: set_values.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(";"),
+        stand_min_dbh_cm: s.stand_output_min_dbh_cm,
     }
 }
 

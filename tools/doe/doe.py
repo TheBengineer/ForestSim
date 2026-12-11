@@ -87,8 +87,12 @@ SEARCH_RANGE = {
 # Growth-model parameters (light, carbon, leaf economy). Added in stage g1; stages s1-s4 do not use them.
 GROWTH = [
     "par_scale", "amax_ref", "lma", "construction_cost", "maint_g_c_per_g_dry_yr",
-    "theta", "alpha_g_c_per_mol", "extinction_per_m", "leaf_lifespan", "c3_max_fraction",
+    "theta", "alpha_g_c_per_mol", "extinction_per_m", "leaf_lifespan",
 ]
+# Parameters that only the C3 light model reads. The DOE runs c1 or c2, and the engine refuses
+# a --set name that the light never reads, so these are never passed as --set. A design that
+# has such a column (stage g1 did) keeps it, but the value is not applied.
+NOT_READ_BY_LIGHT = {"c3_max_fraction"}
 SEARCH_RANGE.update({
     "par_scale": (1.5, 6.0),              # light brightness scale (registry 0-10)
     "amax_ref": (200.0, 800.0),           # maximum photosynthesis (registry 100-1000)
@@ -211,6 +215,8 @@ def run_one(point_id: str, values: dict[str, float], years: int, observations: l
         # Voxel runs export their voxels so the run browser can show the voxel panel.
         cmd += ["--voxels-out", str(out_dir / "voxels.csv")]
     for name, value in values.items():
+        if name in NOT_READ_BY_LIGHT:
+            continue
         cmd += ["--set", f"{name}={value!r}"]
     (out_dir / "run_config.json").write_text(json.dumps({"light": LIGHT, "stage": stage}, indent=1), encoding="utf-8")
     t0 = time.time()
@@ -239,6 +245,15 @@ def load_results(stage: str) -> list[dict]:
         return list(csv.DictReader(fh))
 
 
+def is_failed(row: dict) -> bool:
+    """A point whose run exited non-zero, or that has no comparable loss (NaN)."""
+    return (row.get("returncode") or "0") != "0" or row.get("loss") == "nan"
+
+
+def failed_rows(stages: list[str]) -> list[tuple[str, dict]]:
+    return [(stage, r) for stage in stages for r in load_results(stage) if is_failed(r)]
+
+
 def append_result(stage: str, row: dict) -> None:
     p = results_path(stage)
     fields = list(row.keys())
@@ -262,6 +277,7 @@ def append_result(stage: str, row: dict) -> None:
 def cmd_design(args) -> int:
     reg = read_registry()
     names = TUNABLE + (GROWTH if args.growth else []) + (STRUCTURE if args.structure else []) + (CONTROL_EXTRA if args.control else [])
+    names = [n for n in names if n not in NOT_READ_BY_LIGHT]
     box = bounds(names, reg)
     points = latin_hypercube(args.n, names, box, args.seed)
     stage = args.stage
@@ -281,6 +297,7 @@ def cmd_run(args) -> int:
         todo = todo[: args.limit]
     observations = rh.load_observations(OBS)
     print(f"stage {args.stage}: {len(done)} done, {len(todo)} to run, {len(observations)} verified observations")
+    failed = 0
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         futures = {}
         for r in todo:
@@ -289,8 +306,14 @@ def cmd_run(args) -> int:
         for f in as_completed(futures):
             res = f.result()
             append_result(args.stage, res)
-            status = "ok" if res.get("returncode") == 0 else "FAILED"
+            if is_failed(res):
+                failed += 1
+                status = "FAILED: " + (res.get("error") or "no comparable loss").splitlines()[-1][:160]
+            else:
+                status = "ok"
             print(f"{res['point']}: {status} loss={res.get('loss')} {res['seconds']} s", flush=True)
+    if failed:
+        print(f"{failed} of {len(todo)} points failed in this run; they are listed in the analyze report", flush=True)
     return 0
 
 
@@ -340,6 +363,7 @@ def cmd_analyze(args) -> int:
             if r.get("loss") not in (None, "", "nan"):
                 r["_stage"] = stage
                 rows.append(r)
+    failed = failed_rows(args.stages)
     if not rows:
         print("no scored runs yet")
         return 1
@@ -370,6 +394,16 @@ def cmd_analyze(args) -> int:
                "| parameter | slope (loss per SD) |", "|---|---|"]
     for n, s in sorted(effects.items(), key=lambda kv: -abs(kv[1])):
         report.append(f"| {n} | {s:+.4f} |")
+    # Failed points are listed, not dropped, so a stage cannot look complete when it is not.
+    report += ["", "## Failed points", ""]
+    if failed:
+        report += [f"{len(failed)} points produced no loss and are not in the ranking above.", "",
+                   "| stage | point | error |", "|---|---|---|"]
+        for stage, r in failed:
+            err = (r.get("error") or "no comparable loss").replace("|", "/").replace("\n", " ")[-160:]
+            report.append(f"| {stage} | {r['point']} | {err} |")
+    else:
+        report.append("None.")
     out = DIR / "report.md"
     out.write_text("\n".join(report) + "\n", encoding="utf-8")
     with (DIR / "best_params.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -450,6 +484,9 @@ def run_window_means(stage: str, point: str) -> dict[str, dict[str, float]] | No
 def cmd_effects(args) -> int:
     """Rank correlation of each parameter with each output metric, per time window, over all scored runs."""
     rows = []
+    skipped = failed_rows(args.stages)
+    if skipped:
+        print(f"{len(skipped)} failed points left out (see the analyze report)")
     for stage in args.stages:
         names = stage_names(stage)
         for r in load_results(stage):

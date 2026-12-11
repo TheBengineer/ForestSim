@@ -1,0 +1,118 @@
+{
+ "root_leaf_ratio": [
+  0.5,
+  1.290637109775
+ ],
+ "fine_root_turnover": [
+  0.5,
+  1.4764136527
+ ],
+ "stem_fraction": [
+  0.320899456825,
+  0.8
+ ],
+ "clumping": [
+  0.6613292292249999,
+  0.9477383824750001
+ ],
+ "leaf_area_density_m2_m3": [
+  0.40477546912499995,
+  1.0
+ ],
+ "background_mortality": [
+  0.003,
+  0.011982059400000002
+ ],
+ "mort_intercept": [
+  -20.0,
+  5.0
+ ],
+ "mort_growth_slope": [
+  -50.0,
+  0.0
+ ],
+ "mort_reserve_slope": [
+  0.0,
+  50.0
+ ],
+ "mort_size_rate_at_ref": [
+  0.0032373239749999994,
+  0.05
+ ],
+ "seed_input": [
+  0.0604246173,
+  0.2
+ ],
+ "dispersal_scale_m": [
+  5.0,
+  100.0
+ ],
+ "local_fecundity_per_m2_ba": [
+  18.240747193474988,
+  800.0
+ ],
+ "mast_probability": [
+  0.02,
+  0.25
+ ],
+ "mast_multiplier": [
+  1.0,
+  4.0
+ ],
+ "spring_s_max": [
+  0.20345705550000004,
+  1.0
+ ],
+ "summer_s_max": [
+  0.4171903778999999,
+  1.0
+ ],
+ "spring_half_rel_light": [
+  0.0,
+  1.0
+ ],
+ "summer_half_rel_light": [
+  0.0,
+  0.5622973055
+ ],
+ "height_growth_max_m_per_yr": [
+  1.26551894875,
+  2.0
+ ],
+ "height_growth_half_rel_light": [
+  0.0,
+  1.0
+ ],
+ "hd_open_hd": [
+  50.0,
+  80.0
+ ],
+ "hd_shade_gain": [
+  0.0,
+  50.0
+ ],
+ "hd_lo": [
+  25.0,
+  35.816197658774996
+ ],
+ "hd_hi_conifer": [
+  108.17949210175001,
+  140.0
+ ],
+ "hd_hi_hardwood": [
+  91.058424301175,
+  117.281139566525
+ ],
+ "leaf_keep_margin_g_c": [
+  -10.0,
+  10.0
+ ],
+ "history_years": [
+  1.0,
+  12.0
+ ],
+ "lateral_penalty_exp": [
+  1.0,
+  3.0
+ ]
+}

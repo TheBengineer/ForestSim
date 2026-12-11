@@ -6,6 +6,9 @@ Commands
   run      run the simulator for every unevaluated point and score it (resumable)
   zoom     write the next stage: a narrower Latin hypercube around the best points
   analyze  rank the points, estimate each parameter's effect, write the report
+  score    write comparison.json for hand-run folders under runs/<stage>/ (no results row)
+
+Set DOE_LIGHT=c1 to run the voxel light engine (voxels are exported for the run browser).
 
 Ranges come from tools/tuning/registry.csv (lo, hi). Each point is one fixed-seed
 pasture run; the loss compares the simulated basal area and trees per acre with the
@@ -20,6 +23,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import random
 import subprocess
 import sys
@@ -111,7 +115,9 @@ INTEGER = {"history_years"}
 YEARS = 250
 START_YEAR = 2000
 SEED = 1
-LIGHT = "c2"
+LIGHT = os.environ.get("DOE_LIGHT", "c2")  # "c1" (voxel) or "c2" (fragment); set per run of the tool
+if LIGHT not in ("c1", "c2"):
+    sys.exit(f"DOE_LIGHT must be c1 or c2, got {LIGHT!r}")
 STAND = "pasture"
 THREADS = 8
 
@@ -174,28 +180,40 @@ def loss_from_comparison(cmp: dict) -> dict:
     return out
 
 
+TEST = {"start_year": START_YEAR, "compare": {
+    "tolerance_pct": 25.0, "age_window": [0, None], "metrics": ["ba", "tpa"]}}
+
+
+def score_run(out_dir: Path, observations: list[dict]) -> dict:
+    """Compare a finished run folder with the observations and write comparison.json."""
+    cmp = rh.compare_run(TEST, out_dir, observations)
+    (out_dir / "comparison.json").write_text(json.dumps(cmp, indent=1), encoding="utf-8")
+    return cmp
+
+
 def run_one(point_id: str, values: dict[str, float], years: int, observations: list[dict], stage: str) -> dict:
     out_dir = RUNS / stage / point_id
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd = [str(SIM), "run", "--registry", str(REGISTRY), "--light", LIGHT, "--years", str(years),
            "--seed", str(SEED), "--threads", str(THREADS), "--stand", STAND,
            "--start-year", str(START_YEAR), "--out", str(out_dir)]
+    if LIGHT == "c1":
+        # Voxel runs export their voxels so the run browser can show the voxel panel.
+        cmd += ["--voxels-out", str(out_dir / "voxels.csv")]
     for name, value in values.items():
         cmd += ["--set", f"{name}={value!r}"]
+    (out_dir / "run_config.json").write_text(json.dumps({"light": LIGHT, "stage": stage}, indent=1), encoding="utf-8")
     t0 = time.time()
     proc = subprocess.run(cmd, capture_output=True, text=True)
     elapsed = time.time() - t0
-    result = {"point": point_id, "stage": stage, "years": years, "seconds": round(elapsed, 1),
+    result = {"point": point_id, "stage": stage, "light": LIGHT, "years": years, "seconds": round(elapsed, 1),
               "returncode": proc.returncode, **{f"p_{k}": v for k, v in values.items()}}
     if proc.returncode != 0:
         result.update({"loss": float("nan"), "error": (proc.stderr or proc.stdout).strip()[-300:]})
         return result
-    test = {"start_year": START_YEAR, "compare": {
-        "tolerance_pct": 25.0, "age_window": [0, None], "metrics": ["ba", "tpa"]}}
-    cmp = rh.compare_run(test, out_dir, observations)
+    cmp = score_run(out_dir, observations)
     result.update(loss_from_comparison(cmp))
     result["n_compared"] = cmp["n_compared"]
-    (out_dir / "comparison.json").write_text(json.dumps(cmp, indent=1), encoding="utf-8")
     return result
 
 
@@ -215,6 +233,15 @@ def append_result(stage: str, row: dict) -> None:
     p = results_path(stage)
     fields = list(row.keys())
     new = not p.exists()
+    if not new:
+        with p.open(newline="", encoding="utf-8") as fh:
+            old = next(csv.reader(fh), [])
+        missing = [f for f in fields if f not in old]
+        # Older stage files have no light column; their rows are c2 (the only light they ran).
+        # Any other row with a column the file lacks must not be written under the old header.
+        if missing and row.get("light", "c2") != "c2":
+            raise SystemExit(f"{p.name} has columns {old}; use a new stage name for {row.get('light')} rows")
+        fields = old
     with p.open("a", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
         if new:
@@ -283,6 +310,19 @@ def cmd_zoom(args) -> int:
     return 0
 
 
+def cmd_score(args) -> int:
+    observations = rh.load_observations(OBS)
+    scored = 0
+    for run_dir in sorted(p for p in (RUNS / args.stage).iterdir() if p.is_dir()):
+        if not (run_dir / "stand_annual.csv").exists():
+            continue
+        cmp = score_run(run_dir, observations)
+        scored += 1
+        print(f"{run_dir.name}: {cmp['n_compared']} comparisons")
+    print(f"scored {scored} run folders in {args.stage}")
+    return 0
+
+
 def cmd_analyze(args) -> int:
     rows = []
     for stage in args.stages:
@@ -297,7 +337,7 @@ def cmd_analyze(args) -> int:
     best = rows[0]
     report = [
         "# Tuning results", "",
-        f"Runs scored: {len(rows)} (stages {', '.join(args.stages)}). Horizon {YEARS} years, seed {SEED}, light {LIGHT}, pasture start.", "",
+        f"Runs scored: {len(rows)} (stages {', '.join(args.stages)}). Horizon {YEARS} years, seed {SEED}, light {', '.join(sorted({r.get('light') or 'c2' for r in rows}))}, pasture start.", "",
         "## Best point", "",
         f"Stage {best['_stage']}, point {best['point']}: loss {float(best['loss']):.4f}, "
         f"RMSE log BA {float(best['rmse_log_ba']):.3f}, RMSE log TPA {float(best['rmse_log_tpa']):.3f}, "
@@ -475,6 +515,9 @@ def main(argv=None) -> int:
     e.add_argument("--stages", nargs="+", default=["s1", "s2", "s3", "s4", "g1"])
     e.add_argument("--top", type=int, default=6, help="rows per table")
     e.set_defaults(fn=cmd_effects)
+    sc = sub.add_parser("score", help="write comparison.json for finished run folders (hand runs)")
+    sc.add_argument("--stage", required=True, help="folder under runs/ to score, e.g. manual")
+    sc.set_defaults(fn=cmd_score)
     a = sub.add_parser("analyze")
     a.add_argument("--stages", nargs="+", default=["s1"])
     a.set_defaults(fn=cmd_analyze)

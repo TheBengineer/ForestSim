@@ -166,6 +166,20 @@ def build_voxels(run_dir, out_path):
     return True
 
 
+def run_light(run_dir, res):
+    """Light engine of a run: run_config.json (written by doe.py), else the results row,
+    else c1 when the run exported voxels (a hand run), else c2 (older DOE runs)."""
+    cfg = run_dir / "run_config.json"
+    if cfg.exists():
+        try:
+            return json.loads(cfg.read_text())["light"]
+        except (ValueError, KeyError):
+            pass
+    if res and res.get("light"):
+        return res["light"]
+    return "c1" if (run_dir / "voxels.csv").exists() else "c2"
+
+
 def main():
     DATA.mkdir(parents=True, exist_ok=True)
     results = read_results()
@@ -188,6 +202,7 @@ def main():
             if res and res.get("returncode") not in (None, "", "0"):
                 status = f"failed (exit {res.get('returncode')})"
             commit = manifest.get("git_commit", "")
+            light = run_light(run_dir, res)
             bad = [v for k, v in KNOWN_BAD.items() if k != "__note__" and commit.startswith(k)]
             entry = {
                 "stage": stage, "point": point, "status": status,
@@ -197,6 +212,7 @@ def main():
                 "n_ba": scored["n_ba"], "n_tpa": scored["n_tpa"],
                 "n_compared": comp["n_compared"] if comp else None,
                 "n_passed": comp["n_passed"] if comp else None,
+                "light": light,
                 "years": manifest.get("years"), "seed": manifest.get("seed"),
                 "git_commit": commit, "params_hash": manifest.get("params_hash"),
                 "registry_version": manifest.get("registry_version"),

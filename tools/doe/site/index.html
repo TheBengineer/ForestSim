@@ -68,7 +68,7 @@
       <table id="tbl">
         <thead><tr>
           <th></th>
-          <th data-k="stage">stage</th><th data-k="point">run</th><th data-k="loss">loss</th>
+          <th data-k="stage">stage</th><th data-k="point">run</th><th data-k="light">light</th><th data-k="loss">loss</th>
           <th data-k="rmse_log_ba">rmse BA</th><th data-k="rmse_log_tpa">rmse TPA</th>
           <th data-k="n_passed">passed</th><th data-k="git_commit">commit</th>
           <th data-k="params_hash">params</th><th data-k="registry_version">registry</th>
@@ -180,7 +180,7 @@ function renderBoard() {
       : `<span class="tag bad">${esc(r.status)}</span>`;
     return `<tr class="row" data-stage="${esc(r.stage)}" data-point="${esc(r.point)}">
       <td><input type="checkbox" class="pick" data-k="${esc(k)}" ${chk}></td>
-      <td>${esc(r.stage)}</td><td>${esc(r.point)}</td>
+      <td>${esc(r.stage)}</td><td>${esc(r.point)}</td><td>${esc(r.light ?? '–')}</td>
       <td class="num">${fmt(r.loss)}</td><td class="num">${fmt(r.rmse_log_ba)}</td><td class="num">${fmt(r.rmse_log_tpa)}</td>
       <td class="num">${r.n_passed ?? '–'}/${r.n_compared ?? '–'}</td>
       <td>${esc(short(r.git_commit))}</td><td>${esc(short(r.params_hash))}</td><td>${esc(short(r.registry_version))}</td>

@@ -377,6 +377,18 @@ impl Settings {
         if !(floor_cell_m.is_finite() && floor_cell_m > 0.0) || (n_cells.round() * floor_cell_m - site.block_side_m).abs() > 1e-9 {
             return Err(format!("floor_grid_m {floor_cell_m} must divide the {} m block", site.block_side_m));
         }
+        // C1 maps voxels and floor cells onto the ray grid, so both must be whole
+        // multiples of the ray spacing. `C1Voxel::compute` asserts this, so check it
+        // here and refuse the combination up front instead of panicking mid-run.
+        if options.light == LightKind::C1 {
+            let ratio_v = voxel_m / light_ray_m;
+            let ratio_f = floor_cell_m / light_ray_m;
+            if (ratio_v - ratio_v.round()).abs() > 1e-9 || (ratio_f - ratio_f.round()).abs() > 1e-9 {
+                return Err(format!(
+                    "voxel size {voxel_m} m and floor_grid_m {floor_cell_m} m must be whole multiples of light_ray_m {light_ray_m} m for the c1 light"
+                ));
+            }
+        }
         let wood_density_g_m3 = get("wood_density", WOOD_DENSITY_G_M3 / 1000.0)? * 1000.0;
         let demo_lad_m2_m3 = get("leaf_area_density_m2_m3", DEMO_LAD_M2_M3)?;
         let demo_initial_shade = get("demo_initial_shade", 0.3)?;
@@ -1491,6 +1503,23 @@ mod tests {
             let p = Params::parse(&format!("{good}\n"), &reg).expect("parameters parse");
             assert!(Settings::new(&p, opts.clone()).is_ok(), "{good} should build");
         }
+    }
+
+    /// Under C1, voxel and floor sizes that are not whole multiples of the ray spacing are
+    /// refused by Settings (both in range), instead of panicking in `C1Voxel::compute`.
+    /// The same values stay valid for the other light engines, which do not use the ray grid.
+    #[test]
+    fn c1_voxel_and_floor_must_be_multiples_of_ray_spacing() {
+        let reg = Registry::parse(include_str!("../../tuning/registry.csv")).expect("real registry parses");
+        let c1 = RunOptions { light: LightKind::C1, ..RunOptions::default() };
+        let p = Params::parse("light_ray_m = 1.0\nvoxel_m = 0.5\n", &reg).expect("parameters parse");
+        let err = Settings::new(&p, c1.clone()).unwrap_err();
+        assert!(err.contains("whole multiples of light_ray_m"), "{err}");
+        let p = Params::parse("light_ray_m = 0.25\nvoxel_m = 0.5\nfloor_grid_m = 1.0\n", &reg).expect("parameters parse");
+        assert!(Settings::new(&p, c1).is_ok(), "multiples of the ray spacing build");
+        let c2 = RunOptions { light: LightKind::C2, ..RunOptions::default() };
+        let p = Params::parse("light_ray_m = 1.0\nvoxel_m = 0.5\n", &reg).expect("parameters parse");
+        assert!(Settings::new(&p, c2).is_ok(), "the ray rule is C1 only");
     }
 
     #[test]
